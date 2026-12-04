@@ -106,7 +106,6 @@ fun HomeScreen(
     onOpenSearch: () -> Unit = {},
     onOpenLiveTv: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onOpenDownloads: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
@@ -137,7 +136,7 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = "My Movie House",
+                        text = "My-Movie-House",
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Black,
@@ -149,7 +148,7 @@ fun HomeScreen(
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "Apple Vision Pro • Liquid Glass",
+                            text = "Curated by Sakibur Rahman",
                             color = GlassColors.AccentCyan,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -163,14 +162,6 @@ fun HomeScreen(
                             imageVector = Icons.Filled.Search,
                             contentDescription = "Search",
                             tint = GlassColors.AccentHover,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
-                        )
-                    }
-                    GlassPillButton(onClick = onOpenDownloads) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "Downloads",
-                            tint = GlassColors.Emerald,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
                         )
                     }

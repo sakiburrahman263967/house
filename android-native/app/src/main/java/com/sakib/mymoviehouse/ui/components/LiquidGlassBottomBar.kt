@@ -74,7 +74,7 @@ fun LiquidGlassBottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppNavTab.entries.filter { it != AppNavTab.DOWNLOADS }.forEach { tab ->
+                AppNavTab.entries.filter { it != AppNavTab.ADDONS }.forEach { tab ->
                     val selected = currentRoute == tab.route
                     Column(
                         modifier = Modifier

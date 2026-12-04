@@ -8,7 +8,6 @@ on:
     branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
-  workflow_dispatch:
 
 jobs:
   build:
@@ -46,7 +45,7 @@ jobs:
         path: android-native/app/build/outputs/apk/debug/*.apk
 
     - name: Create GitHub Release with direct APKs
-      if: success() && github.event_name != 'pull_request'
+      if: success()
       uses: softprops/action-gh-release@v2
       with:
         tag_name: v1.0.${{ github.run_number }}
@@ -58,7 +57,9 @@ jobs:
           android-native/app/build/outputs/apk/debug/*.apk
         body: |
           Debug APK build (ABI splits; NOT a universal APK; not a ZIP).
+
           Pick ONE file matching your phone:
           - app-arm64-v8a-debug.apk  -> modern 64-bit phones (most current Android phones)
           - app-armeabi-v7a-debug.apk -> older 32-bit phones
+
           Tap the .apk asset below to download it directly (not a ZIP). You may need to allow "install unknown apps".
