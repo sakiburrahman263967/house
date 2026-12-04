@@ -1,0 +1,650 @@
+package com.sakib.mymoviehouse.download
+
+import com.sakib.mymoviehouse.download.db.DownloadDao
+import com.sakib.mymoviehouse.download.db.DownloadItemEntity
+import com.sakib.mymoviehouse.download.db.DownloadSegmentEntity
+import com.sakib.mymoviehouse.download.db.DownloadStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+class SegmentDownloaderTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var tempDir: File
+
+    // In-memory fake DownloadDao for pure JVM execution without SQLite/Android dependencies
+    private val fakeDao = object : DownloadDao {
+        val items = mutableMapOf<String, DownloadItemEntity>()
+        val segments = mutableListOf<DownloadSegmentEntity>()
+
+        override fun getAllDownloads(): Flow<List<DownloadItemEntity>> = flowOf(items.values.toList())
+        override fun getActiveDownloads(): Flow<List<DownloadItemEntity>> = flowOf(items.values.toList())
+        override fun getCompletedDownloads(): Flow<List<DownloadItemEntity>> = flowOf(items.values.toList())
+
+        override suspend fun getDownloadById(id: String): DownloadItemEntity? = items[id]
+        override suspend fun getNextQueuedDownload(): DownloadItemEntity? = items.values.firstOrNull { it.status == DownloadStatus.QUEUED }
+
+        override suspend fun insertOrUpdateDownload(item: DownloadItemEntity) {
+            items[item.id] = item
+        }
+
+        override suspend fun updateDownload(item: DownloadItemEntity) {
+            items[item.id] = item
+        }
+
+        override suspend fun updateStatus(id: String, status: DownloadStatus, updatedAt: Long) {
+            items[id]?.let { items[id] = it.copy(status = status, updatedAt = updatedAt) }
+        }
+
+        override suspend fun updateFailed(id: String, errorMessage: String, updatedAt: Long) {
+            items[id]?.let {
+                items[id] = it.copy(status = DownloadStatus.FAILED, errorMessage = errorMessage, updatedAt = updatedAt)
+            }
+        }
+
+        override suspend fun clearError(id: String, updatedAt: Long) {
+            items[id]?.let { items[id] = it.copy(errorMessage = null, updatedAt = updatedAt) }
+        }
+
+        override suspend fun updateProbeMetadata(
+            id: String,
+            totalBytes: Long,
+            acceptRanges: Boolean,
+            etag: String?,
+            lastModified: String?,
+            streamUrl: String,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    totalBytes = totalBytes,
+                    acceptRanges = acceptRanges,
+                    etag = etag,
+                    lastModified = lastModified,
+                    streamUrl = streamUrl,
+                    updatedAt = updatedAt,
+                )
+            }
+        }
+
+        override suspend fun updateProgress(id: String, downloaded: Long, updatedAt: Long) {
+            items[id]?.let { items[id] = it.copy(downloadedBytes = downloaded, updatedAt = updatedAt) }
+        }
+
+        override suspend fun deleteDownload(id: String) {
+            items.remove(id)
+            segments.removeAll { it.downloadId == id }
+        }
+
+        override suspend fun getSegmentsForDownload(downloadId: String): List<DownloadSegmentEntity> {
+            return segments.filter { it.downloadId == downloadId }
+        }
+
+        override fun observeSegmentsForDownload(downloadId: String): Flow<List<DownloadSegmentEntity>> =
+            flowOf(segments.filter { it.downloadId == downloadId })
+
+        override suspend fun insertSegments(segments: List<DownloadSegmentEntity>) {
+            this.segments.addAll(segments)
+        }
+
+        override suspend fun updateSegmentProgress(segmentId: Long, downloaded: Long, completed: Boolean) {
+            val idx = segments.indexOfFirst { it.segmentId == segmentId }
+            if (idx >= 0) {
+                segments[idx] = segments[idx].copy(currentDownloadedBytes = downloaded, isCompleted = completed)
+            }
+        }
+
+        override suspend fun deleteSegmentsForDownload(downloadId: String) {
+            segments.removeAll { it.downloadId == downloadId }
+        }
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        tempDir = File(System.getProperty("java.io.tmpdir"), "mmh_test_${System.currentTimeMillis()}").apply { mkdirs() }
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun testRangeSupportedSegmentedDownload() = runBlocking {
+        val payload = "Hello World Range Supported Segment Data!"
+        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+        val len = payloadBytes.size.toLong()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Length", len)
+                }
+                val range = request.getHeader("Range")
+                if (range != null && range.startsWith("bytes=")) {
+                    val parts = range.removePrefix("bytes=").split("-")
+                    val start = parts[0].toInt()
+                    val end = parts.getOrNull(1)?.toIntOrNull() ?: (payloadBytes.size - 1)
+                    val chunk = payloadBytes.sliceArray(start..end)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes $start-$end/$len")
+                        .setBody(okio.Buffer().write(chunk))
+                }
+                return MockResponse().setResponseCode(200).setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "video.mp4")
+        val part = File(tempDir, "video.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-1",
+            title = "Test Video",
+            type = "movie",
+            streamUrl = server.url("/video.mp4").toString(),
+            originalUrl = server.url("/video.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 2)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(len, target.length())
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun testNoRangeFallbackSingleConnection() = runBlocking {
+        val payload = "Direct single connection payload without Range header support"
+        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    // No Accept-Ranges header
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", payloadBytes.size.toLong())
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "single_video.mp4")
+        val part = File(tempDir, "single_video.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-2",
+            title = "Single Connection Video",
+            type = "movie",
+            streamUrl = server.url("/single.mp4").toString(),
+            originalUrl = server.url("/single.mp4").toString(),
+            quality = "720p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = payloadBytes.size.toLong(),
+            acceptRanges = false,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun test429SlowdownAndRetry() = runBlocking {
+        val payload = "Data after 429 ratelimit recovery"
+        val attempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                }
+                if (attempts.incrementAndGet() == 1) {
+                    return MockResponse().setResponseCode(429).setHeader("Retry-After", "1")
+                }
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${payload.length - 1}/${payload.length}").setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "rate_limit_video.mp4")
+        val part = File(tempDir, "rate_limit_video.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-3",
+            title = "Rate Limit Video",
+            type = "movie",
+            streamUrl = server.url("/ratelimit.mp4").toString(),
+            originalUrl = server.url("/ratelimit.mp4").toString(),
+            quality = "1080p",
+            language = "hi",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = payload.length.toLong(),
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(payload, target.readText())
+        assertTrue(attempts.get() >= 2)
+    }
+
+    @Test
+    fun testResumeAfterInterruption() = runBlocking {
+        val payload = "Resume chunk test data"
+        val part = File(tempDir, "resume.mp4.part")
+        val target = File(tempDir, "resume.mp4")
+
+        // Pre-create part file with first 7 bytes already downloaded
+        part.writeBytes("Resume ".toByteArray(Charsets.UTF_8))
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                }
+                val range = request.getHeader("Range")
+                // Verify Range requested from byte 7
+                if (range != null && range.contains("bytes=7-")) {
+                    return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 7-${payload.length - 1}/${payload.length}").setBody("chunk test data")
+                }
+                return MockResponse().setResponseCode(200).setBody(payload)
+            }
+        }
+
+        val item = DownloadItemEntity(
+            id = "test-item-4",
+            title = "Resume Video",
+            type = "movie",
+            streamUrl = server.url("/resume.mp4").toString(),
+            originalUrl = server.url("/resume.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = payload.length.toLong(),
+            downloadedBytes = 7L,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+        fakeDao.insertSegments(listOf(
+            DownloadSegmentEntity(
+                segmentId = 1L,
+                downloadId = item.id,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = payload.length - 1L,
+                currentDownloadedBytes = 7L,
+                isCompleted = false,
+            )
+        ))
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun testWrongContentRangeResponse() = runBlocking {
+        val payload = "Recovered after bad content range"
+        val attempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                }
+                if (attempts.incrementAndGet() == 1) {
+                    // Send error code on first attempt
+                    return MockResponse().setResponseCode(500)
+                }
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${payload.length - 1}/${payload.length}").setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "wrong_range.mp4")
+        val part = File(tempDir, "wrong_range.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-5",
+            title = "Wrong Range Video",
+            type = "movie",
+            streamUrl = server.url("/wrong_range.mp4").toString(),
+            originalUrl = server.url("/wrong_range.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = payload.length.toLong(),
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun testHead405FallsBackToGetRangeAndPreservesHeaders() = runBlocking {
+        val payloadBytes = ByteArray(1024 * 12) { (it % 127).toByte() }
+        val len = payloadBytes.size.toLong()
+        var sawCustomToken = true
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.getHeader("X-Emby-Token") != "secret-token-value") {
+                    sawCustomToken = false
+                    return MockResponse().setResponseCode(403)
+                }
+                if (request.method == "HEAD") {
+                    return MockResponse().setResponseCode(405)
+                }
+                val range = request.getHeader("Range")
+                if (range != null && range.startsWith("bytes=")) {
+                    val parts = range.removePrefix("bytes=").split("-")
+                    val start = parts[0].toInt()
+                    val end = (parts.getOrNull(1)?.toIntOrNull() ?: (payloadBytes.size - 1))
+                        .coerceAtMost(payloadBytes.size - 1)
+                    val chunk = payloadBytes.sliceArray(start..end)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Type", "video/mp4")
+                        .setHeader("Content-Range", "bytes $start-$end/$len")
+                        .setBody(okio.Buffer().write(chunk))
+                }
+                return MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payloadBytes))
+            }
+        }
+
+        val target = File(tempDir, "fallback_range.mp4")
+        val part = File(tempDir, "fallback_range.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-head405",
+            title = "Fallback Range Video",
+            type = "movie",
+            streamUrl = server.url("/fallback.mp4").toString(),
+            originalUrl = server.url("/fallback.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            headersJson = """{"X-Emby-Token":"secret-token-value"}""",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = -1L,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val progressUpdates = mutableListOf<Long>()
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(
+            item = item,
+            maxConnections = 2,
+            onProgress = { downloaded, _, _ -> progressUpdates.add(downloaded) },
+        )
+
+        assertTrue(sawCustomToken)
+        assertTrue(success)
+        assertEquals(len, fakeDao.items[item.id]?.totalBytes)
+        assertEquals(DownloadStatus.COMPLETED, fakeDao.items[item.id]?.status)
+        assertTrue(progressUpdates.isNotEmpty())
+        assertEquals(len, target.length())
+    }
+
+    @Test
+    fun testHtmlResponseFailsWithReadableErrorReason() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "text/html; charset=utf-8")
+                    .setBody("<html><body>Embed landing page</body></html>")
+            }
+        }
+
+        val target = File(tempDir, "bad_html.mp4")
+        val part = File(tempDir, "bad_html.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-html",
+            title = "HTML Error Video",
+            type = "movie",
+            streamUrl = server.url("/embed").toString(),
+            originalUrl = server.url("/embed").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 2)
+
+        assertFalse(success)
+        val stored = fakeDao.items[item.id]
+        assertEquals(DownloadStatus.FAILED, stored?.status)
+        assertTrue(stored?.errorMessage?.contains("HTML", ignoreCase = true) == true)
+    }
+
+    @Test
+    fun testEtagMismatchOnResumeResetsPartialDownload() = runBlocking {
+        val newPayload = "Fresh remote payload v2 after ETag rotation"
+        val newBytes = newPayload.toByteArray(Charsets.UTF_8)
+        val part = File(tempDir, "etag_changed.mp4.part")
+        val target = File(tempDir, "etag_changed.mp4")
+
+        // Pre-existing stale bytes from old ETag "v1"
+        part.writeBytes("STALE_V1".toByteArray(Charsets.UTF_8))
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("ETag", "\"v2\"")
+                        .setHeader("Content-Length", newBytes.size.toLong())
+                }
+                val range = request.getHeader("Range")
+                if (range != null && range.startsWith("bytes=")) {
+                    val parts = range.removePrefix("bytes=").split("-")
+                    val start = parts[0].toInt()
+                    val end = (parts.getOrNull(1)?.toIntOrNull() ?: (newBytes.size - 1))
+                        .coerceAtMost(newBytes.size - 1)
+                    val chunk = newBytes.sliceArray(start..end)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("ETag", "\"v2\"")
+                        .setHeader("Content-Range", "bytes $start-$end/${newBytes.size}")
+                        .setBody(okio.Buffer().write(chunk))
+                }
+                return MockResponse().setResponseCode(200).setBody(newPayload)
+            }
+        }
+
+        val item = DownloadItemEntity(
+            id = "test-item-etag-reset",
+            title = "ETag Rotation Video",
+            type = "movie",
+            streamUrl = server.url("/etag.mp4").toString(),
+            originalUrl = server.url("/etag.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            etag = "\"v1\"",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = newBytes.size.toLong(),
+            downloadedBytes = 8L,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+        fakeDao.insertSegments(
+            listOf(
+                DownloadSegmentEntity(
+                    segmentId = 99L,
+                    downloadId = item.id,
+                    segmentIndex = 0,
+                    startByte = 0L,
+                    endByte = newBytes.size - 1L,
+                    currentDownloadedBytes = 8L,
+                    isCompleted = false,
+                )
+            )
+        )
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 2)
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(newPayload, target.readText())
+    }
+
+    @Test
+    fun testLegacySingleConnectionEngineOverridesRange() = runBlocking {
+        val payload = "Legacy single GET payload even though server advertises Accept-Ranges"
+        val len = payload.toByteArray(Charsets.UTF_8).size.toLong()
+        var sawRangeGet = false
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Length", len)
+                }
+                if (request.getHeader("Range") != null) {
+                    sawRangeGet = true
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Length", len)
+                    .setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "legacy_single.mp4")
+        val part = File(tempDir, "legacy_single.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-legacy-single",
+            title = "Legacy Engine Video",
+            type = "movie",
+            streamUrl = server.url("/legacy.mp4").toString(),
+            originalUrl = server.url("/legacy.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(
+            item = item,
+            maxConnections = 8,
+            useLegacySingleEngine = true,
+        )
+
+        assertTrue(success)
+        assertFalse("Legacy single-connection mode must issue plain GET without Range header", sawRangeGet)
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun testProgressCallbackExceptionDoesNotFailDownload() = runBlocking {
+        val payloadBytes = ByteArray(1024 * 8) { (it % 127).toByte() }
+        val len = payloadBytes.size.toLong()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Length", len)
+                }
+                val range = request.getHeader("Range")
+                if (range != null && range.startsWith("bytes=")) {
+                    val parts = range.removePrefix("bytes=").split("-")
+                    val start = parts[0].toInt()
+                    val end = (parts.getOrNull(1)?.toIntOrNull() ?: (payloadBytes.size - 1))
+                        .coerceAtMost(payloadBytes.size - 1)
+                    val chunk = payloadBytes.sliceArray(start..end)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes $start-$end/$len")
+                        .setBody(okio.Buffer().write(chunk))
+                }
+                return MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payloadBytes))
+            }
+        }
+
+        val target = File(tempDir, "callback_safe.mp4")
+        val part = File(tempDir, "callback_safe.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-callback-safe",
+            title = "Callback Safe Video",
+            type = "movie",
+            streamUrl = server.url("/callback_safe.mp4").toString(),
+            originalUrl = server.url("/callback_safe.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(
+            item = item,
+            maxConnections = 4,
+            onProgress = { _, _, _ -> throw IllegalStateException("Simulated notification format error") },
+        )
+
+        assertTrue(success)
+        assertTrue(target.exists())
+        assertEquals(len, target.length())
+    }
+}
+

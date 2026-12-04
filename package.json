@@ -1,0 +1,17 @@
+{
+  "name": "my-movie-house",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "My-Movie-House-frontend",
+    "backend"
+  ],
+  "scripts": {
+    "build:frontend": "npm --prefix My-Movie-House-frontend run build",
+    "build": "npm --prefix My-Movie-House-frontend run build",
+    "dev": "npm --prefix My-Movie-House-frontend run build && node backend/server.js",
+    "start": "node backend/server.js",
+    "lint": "node --check backend/server.js"
+  }
+}

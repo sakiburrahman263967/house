@@ -1,0 +1,6 @@
+{
+  "name": "My-Movie-House",
+  "description": "Apple VisionOS Spatial UI Cinema streaming portal with TMDB, Stremio addons, CloudStream, and IPTV support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

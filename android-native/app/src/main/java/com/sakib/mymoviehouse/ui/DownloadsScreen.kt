@@ -1,0 +1,1160 @@
+package com.sakib.mymoviehouse.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.download.DeviceStorageInfo
+import com.sakib.mymoviehouse.download.DownloadManager
+import com.sakib.mymoviehouse.download.NetworkBinder
+import com.sakib.mymoviehouse.download.NetworkSpeedStats
+import com.sakib.mymoviehouse.download.db.DownloadItemEntity
+import com.sakib.mymoviehouse.download.db.DownloadSegmentEntity
+import com.sakib.mymoviehouse.download.db.DownloadStatus
+import com.sakib.mymoviehouse.ui.theme.AccentPillButton
+import com.sakib.mymoviehouse.ui.theme.GlassCard
+import com.sakib.mymoviehouse.ui.theme.GlassColors
+import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.PillShape
+import java.io.File
+import java.util.Locale
+
+enum class DownloadTab(val label: String) {
+    DOWNLOADING("Downloading"),
+    COMPLETED("Completed"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DownloadsScreen(
+    onPlayOffline: (DownloadItemEntity) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    var selectedTab by remember { mutableStateOf(DownloadTab.DOWNLOADING) }
+
+    val activeDownloads by DownloadManager.observeActiveDownloads(context).collectAsStateWithLifecycle(emptyList())
+    val completedDownloads by DownloadManager.observeCompletedDownloads(context).collectAsStateWithLifecycle(emptyList())
+    val speedMap by DownloadManager.speedMap.collectAsStateWithLifecycle()
+    val networkSpeedMap by DownloadManager.networkSpeedMap.collectAsStateWithLifecycle()
+    val connectionsMap by DownloadManager.connectionsMap.collectAsStateWithLifecycle()
+    val aggregateSpeed by DownloadManager.aggregateSpeedBps.collectAsStateWithLifecycle()
+    val wifiOnlyHosts by PrefsStore.downloadWifiOnlyHosts.collectAsStateWithLifecycle()
+    val multiNetworkBoostEnabled by PrefsStore.downloadMultiNetworkBoost.collectAsStateWithLifecycle()
+
+    var storageInfo by remember { mutableStateOf<DeviceStorageInfo?>(null) }
+    var detailSheetItem by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var expandedSeriesKeys by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        storageInfo = DownloadManager.getStorageInfo(context)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (onBack != null) {
+                    GlassPillButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Downloads",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    val speedMb = aggregateSpeed / (1024f * 1024f)
+                    Text(
+                        text = if (speedMb > 0.05f) String.format(Locale.US, "⚡ %.2f MB/s Total Speed", speedMb) else "Segmented Range Engine",
+                        color = if (speedMb > 0.05f) GlassColors.AccentCyan else GlassColors.TextTertiary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            // Top action buttons: Retry Failed, Pause All, Resume All, Clear Completed
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (selectedTab == DownloadTab.DOWNLOADING && activeDownloads.isNotEmpty()) {
+                    val hasFailed = activeDownloads.any { it.status == DownloadStatus.FAILED }
+                    if (hasFailed) {
+                        GlassPillButton(onClick = { DownloadManager.retryFailed(context) }) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                                Text("Retry Failed", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    val anyActive = activeDownloads.any {
+                        it.status == DownloadStatus.DOWNLOADING ||
+                            it.status == DownloadStatus.QUEUED ||
+                            it.status == DownloadStatus.PROBING
+                    }
+                    GlassPillButton(
+                        onClick = {
+                            if (anyActive) DownloadManager.pauseAll(context) else DownloadManager.resumeAll(context)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (anyActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = GlassColors.AccentHover,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (anyActive) "Pause All" else "Resume All",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                } else if (selectedTab == DownloadTab.COMPLETED && completedDownloads.isNotEmpty()) {
+                    GlassPillButton(
+                        onClick = { DownloadManager.clearWatchedOrCompleted(context, deleteFiles = false) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.DeleteSweep, null, tint = GlassColors.TextSecondary, modifier = Modifier.size(14.dp))
+                            Text("Clear List", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                GlassPillButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, "Settings", tint = GlassColors.TextSecondary, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        // Segmented Multi-Connection Engine Status Banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(GlassColors.Accent.copy(alpha = 0.15f))
+                .border(1.dp, GlassColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Speed,
+                    contentDescription = null,
+                    tint = GlassColors.AccentHover,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MMH Multi-Connection Engine",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (multiNetworkBoostEnabled) {
+                            "Up to 16 Parallel Connections • Wi-Fi + Mobile Boost ON"
+                        } else {
+                            "Up to 16 Parallel HTTP/1.1 Range Connections • Work-Stealing"
+                        },
+                        color = GlassColors.AccentCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+
+        // Tabs: Downloading vs Completed
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DownloadTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                val count = if (tab == DownloadTab.DOWNLOADING) activeDownloads.size else completedDownloads.size
+                Surface(
+                    onClick = { selectedTab = tab },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (selected) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                    border = BorderStroke(1.dp, if (selected) GlassColors.Accent else GlassColors.GlassBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${tab.label} ($count)",
+                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Main List Content
+        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) activeDownloads else completedDownloads
+
+        if (currentItems.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (selectedTab == DownloadTab.DOWNLOADING) Icons.Filled.Schedule else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = GlassColors.TextTertiary,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = if (selectedTab == DownloadTab.DOWNLOADING) "No Active Downloads" else "No Completed Downloads Yet",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (selectedTab == DownloadTab.DOWNLOADING)
+                            "Tap the download button on any movie or series stream to start."
+                        else
+                            "Downloaded videos will appear here and can be played 100% offline.",
+                        color = GlassColors.TextTertiary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 40.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            // Group by series if applicable
+            val movieItems = currentItems.filter { it.type != "series" }
+            val seriesGroups = currentItems.filter { it.type == "series" }.groupBy { it.title }
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Movies Section
+                items(movieItems, key = { "dl_${it.id}" }) { item ->
+                    val hostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
+                    val isUserMarkedWifi = hostKey.isNotBlank() && wifiOnlyHosts.contains(hostKey)
+                    val isAutoFallbackWifi = NetworkBinder.isHostAutoFallbackWifiOnly(item.streamUrl)
+                    DownloadItemCard(
+                        item = item,
+                        speedBps = speedMap[item.id] ?: 0L,
+                        netStats = networkSpeedMap[item.id],
+                        showNetworkSpeeds = multiNetworkBoostEnabled,
+                        isUserMarkedWifiOnly = isUserMarkedWifi,
+                        isAutoFallbackWifiOnly = isAutoFallbackWifi,
+                        onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
+                        connections = connectionsMap[item.id] ?: item.connectionCount,
+                        onOpenDetails = { detailSheetItem = item },
+                        onPlayOffline = { onPlayOffline(item) },
+                        onPause = { DownloadManager.pauseDownload(context, item.id) },
+                        onResume = { DownloadManager.resumeDownload(context, item.id) },
+                        onCancel = { DownloadManager.cancelDownload(context, item.id, deleteFiles = true) },
+                    )
+                }
+
+                // Series Groups Accordion
+                seriesGroups.forEach { (seriesTitle, episodeItems) ->
+                    val isExpanded = expandedSeriesKeys.contains(seriesTitle)
+                    item(key = "series_grp_$seriesTitle") {
+                        SeriesGroupAccordionCard(
+                            seriesTitle = seriesTitle,
+                            episodes = episodeItems,
+                            isExpanded = isExpanded,
+                            onToggleExpand = {
+                                expandedSeriesKeys = if (isExpanded) {
+                                    expandedSeriesKeys - seriesTitle
+                                } else {
+                                    expandedSeriesKeys + seriesTitle
+                                }
+                            },
+                        )
+                    }
+
+                    if (isExpanded) {
+                        items(episodeItems, key = { "ep_dl_${it.id}" }) { epItem ->
+                            val epHostKey = NetworkBinder.extractNormalizedHost(epItem.streamUrl)
+                            val epUserWifi = epHostKey.isNotBlank() && wifiOnlyHosts.contains(epHostKey)
+                            val epAutoWifi = NetworkBinder.isHostAutoFallbackWifiOnly(epItem.streamUrl)
+                            Box(modifier = Modifier.padding(start = 12.dp)) {
+                                DownloadItemCard(
+                                    item = epItem,
+                                    speedBps = speedMap[epItem.id] ?: 0L,
+                                    netStats = networkSpeedMap[epItem.id],
+                                    showNetworkSpeeds = multiNetworkBoostEnabled,
+                                    isUserMarkedWifiOnly = epUserWifi,
+                                    isAutoFallbackWifiOnly = epAutoWifi,
+                                    onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(epItem.streamUrl) },
+                                    connections = connectionsMap[epItem.id] ?: epItem.connectionCount,
+                                    onOpenDetails = { detailSheetItem = epItem },
+                                    onPlayOffline = { onPlayOffline(epItem) },
+                                    onPause = { DownloadManager.pauseDownload(context, epItem.id) },
+                                    onResume = { DownloadManager.resumeDownload(context, epItem.id) },
+                                    onCancel = { DownloadManager.cancelDownload(context, epItem.id, deleteFiles = true) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Storage Bar
+        storageInfo?.let { info ->
+            DeviceStorageBar(info = info)
+        }
+    }
+
+    // Details Bottom Sheet
+    detailSheetItem?.let { item ->
+        val sheetHostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
+        val sheetUserWifi = sheetHostKey.isNotBlank() && wifiOnlyHosts.contains(sheetHostKey)
+        val sheetAutoWifi = NetworkBinder.isHostAutoFallbackWifiOnly(item.streamUrl)
+        DownloadDetailBottomSheet(
+            item = item,
+            speedBps = speedMap[item.id] ?: 0L,
+            netStats = networkSpeedMap[item.id],
+            isUserMarkedWifiOnly = sheetUserWifi,
+            isAutoFallbackWifiOnly = sheetAutoWifi,
+            onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
+            activeConns = connectionsMap[item.id] ?: item.connectionCount,
+            onDismiss = { detailSheetItem = null },
+            onPause = {
+                DownloadManager.pauseDownload(context, item.id)
+                detailSheetItem = null
+            },
+            onResume = {
+                DownloadManager.resumeDownload(context, item.id)
+                detailSheetItem = null
+            },
+            onDelete = {
+                DownloadManager.deleteDownload(context, item.id, deleteFiles = true)
+                detailSheetItem = null
+            },
+            onPlay = {
+                onPlayOffline(item)
+                detailSheetItem = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun DownloadItemCard(
+    item: DownloadItemEntity,
+    speedBps: Long,
+    netStats: NetworkSpeedStats?,
+    showNetworkSpeeds: Boolean,
+    isUserMarkedWifiOnly: Boolean,
+    isAutoFallbackWifiOnly: Boolean,
+    onToggleWifiOnlyHost: () -> Unit,
+    connections: Int,
+    onOpenDetails: () -> Unit,
+    onPlayOffline: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val progressPct = if (item.totalBytes > 0) {
+        ((item.downloadedBytes * 100) / item.totalBytes).coerceIn(0, 100).toInt()
+    } else 0
+
+    val segments by DownloadManager.observeSegments(context, item.id).collectAsStateWithLifecycle(emptyList())
+
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenDetails() },
+        contentPadding = 12.dp,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Poster
+                Box(
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 90.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GlassColors.GlassFillStrong),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!item.posterUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(item.posterUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = item.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary)
+                    }
+                }
+
+                // Info Column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (!item.episodeLabel.isNullOrBlank()) "${item.title} • ${item.episodeLabel}" else item.title,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    // Badges: Quality, Language, Source
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(PlayerDesignTokens.AmberTint)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(item.quality, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (item.language.isNotBlank() && !item.language.equals("Unknown", true)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GlassColors.GlassFill)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(item.language, color = GlassColors.AccentCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        Text(
+                            text = item.sourceName.ifBlank { "Direct" },
+                            color = GlassColors.TextTertiary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    // Size and Status Line
+                    val downloadedMb = item.downloadedBytes / (1024f * 1024f)
+                    val totalMb = if (item.totalBytes > 0) item.totalBytes / (1024f * 1024f) else 0f
+                    val sizeLine = when {
+                        totalMb > 0f -> String.format(Locale.US, "%.1f / %.1f MB (%d%%)", downloadedMb, totalMb, progressPct)
+                        item.downloadedBytes > 0L -> String.format(Locale.US, "%.1f MB downloaded", downloadedMb)
+                        else -> "Preparing download..."
+                    }
+
+                    Text(
+                        text = sizeLine,
+                        color = GlassColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+
+                    when (item.status) {
+                        DownloadStatus.QUEUED -> {
+                            Text(
+                                text = "Queued • Waiting to start...",
+                                color = GlassColors.AccentHover,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        DownloadStatus.PROBING -> {
+                            Text(
+                                text = "Probing server & headers...",
+                                color = GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        DownloadStatus.DOWNLOADING -> {
+                            val speedMb = speedBps / (1024f * 1024f)
+                            val etaText = if (speedBps > 1024 && item.totalBytes > item.downloadedBytes) {
+                                val remainingSec = (item.totalBytes - item.downloadedBytes) / speedBps
+                                val mins = remainingSec / 60
+                                val secs = remainingSec % 60
+                                String.format(Locale.US, " • ETA: %dm %02ds", mins, secs)
+                            } else ""
+
+                            Text(
+                                text = String.format(Locale.US, "⚡ %.2f MB/s • Connections: %d%s", speedMb, connections, etaText),
+                                color = GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+
+                            val hasSplitSpeeds = showNetworkSpeeds ||
+                                (netStats != null && (netStats.wifiSpeedBps > 0L || netStats.cellularSpeedBps > 0L))
+                            if (hasSplitSpeeds) {
+                                val wifiMb = (netStats?.wifiSpeedBps ?: 0L) / (1024f * 1024f)
+                                val cellMb = (netStats?.cellularSpeedBps ?: 0L) / (1024f * 1024f)
+                                val fallbackNote = if (netStats?.fallbackWifiOnly == true || isAutoFallbackWifiOnly) {
+                                    " • Fallback: Wi-Fi only"
+                                } else ""
+                                Text(
+                                    text = String.format(Locale.US, "Wi-Fi: %.2f MB/s • Mobile: %.2f MB/s%s", wifiMb, cellMb, fallbackNote),
+                                    color = GlassColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        DownloadStatus.PAUSED -> {
+                            Text("Paused • Tap ▶ to resume", color = PlayerDesignTokens.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        DownloadStatus.FAILED -> {
+                            val errText = item.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed"
+                            Text(
+                                text = "Failed: $errText",
+                                color = PlayerDesignTokens.Danger,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        DownloadStatus.COMPLETED -> Unit
+                    }
+
+                    // Per-host BDIX / Wi-Fi-only toggle on item
+                    val isLanUrl = NetworkBinder.isPrivateOrLanHost(item.streamUrl)
+                    if (item.status != DownloadStatus.COMPLETED && !isLanUrl) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                onClick = onToggleWifiOnlyHost,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan.copy(alpha = 0.2f) else GlassColors.GlassFill,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isUserMarkedWifiOnly) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                ),
+                            ) {
+                                Text(
+                                    text = if (isUserMarkedWifiOnly) "BDIX / Wi-Fi only ✓" else "Mark BDIX / Wi-Fi only",
+                                    color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan else GlassColors.TextTertiary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            if (isAutoFallbackWifiOnly && !isUserMarkedWifiOnly) {
+                                Text(
+                                    text = "Auto Wi-Fi fallback",
+                                    color = PlayerDesignTokens.Amber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    } else if (isLanUrl && item.status != DownloadStatus.COMPLETED) {
+                        Text(
+                            text = "LAN/BDIX • Wi-Fi only",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+
+                // Action Controls on Right
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (item.status == DownloadStatus.COMPLETED) {
+                        AccentPillButton(onClick = onPlayOffline) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Text("Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        val isActiveState = item.status == DownloadStatus.DOWNLOADING ||
+                            item.status == DownloadStatus.QUEUED ||
+                            item.status == DownloadStatus.PROBING
+                        GlassPillButton(onClick = if (isActiveState) onPause else onResume) {
+                            Icon(
+                                imageVector = when {
+                                    isActiveState -> Icons.Filled.Pause
+                                    item.status == DownloadStatus.FAILED -> Icons.Filled.Refresh
+                                    else -> Icons.Filled.PlayArrow
+                                },
+                                contentDescription = if (isActiveState) "Pause" else "Resume",
+                                tint = if (item.status == DownloadStatus.FAILED) PlayerDesignTokens.Amber else GlassColors.AccentHover,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+
+                        GlassPillButton(onClick = onCancel) {
+                            Icon(Icons.Filled.Delete, "Cancel", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
+            // Progress Bar & 1DM-Style Segment Blocks Map
+            if (item.status != DownloadStatus.COMPLETED) {
+                val isIndeterminate = (item.status == DownloadStatus.QUEUED ||
+                    item.status == DownloadStatus.PROBING ||
+                    (item.status == DownloadStatus.DOWNLOADING && item.totalBytes <= 0L))
+                if (isIndeterminate) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = GlassColors.AccentCyan,
+                        trackColor = GlassColors.GlassBorder,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { progressPct / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = if (item.status == DownloadStatus.FAILED) PlayerDesignTokens.Danger else GlassColors.AccentCyan,
+                        trackColor = GlassColors.GlassBorder,
+                    )
+                }
+
+                if (segments.isNotEmpty()) {
+                    SegmentBlockMap(segments = segments)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 1DM-Style Multi-Connection Segment Block Map:
+ * Visual strip showing all allocated parallel socket connections and their live progress.
+ */
+@Composable
+private fun SegmentBlockMap(segments: List<DownloadSegmentEntity>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xFF0F172A)),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        segments.forEach { seg ->
+            val segTotal = (seg.endByte - seg.startByte + 1).coerceAtLeast(1L)
+            val segProgress = (seg.currentDownloadedBytes.toFloat() / segTotal.toFloat()).coerceIn(0f, 1f)
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        when {
+                            seg.isCompleted || segProgress >= 0.999f -> Color(0xFF10B981) // Finished Green
+                            segProgress > 0f -> GlassColors.AccentCyan // Downloading Cyan
+                            else -> Color(0xFF334155) // Pending Gray
+                        }
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeriesGroupAccordionCard(
+    seriesTitle: String,
+    episodes: List<DownloadItemEntity>,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+) {
+    val completedCount = episodes.count { it.status == DownloadStatus.COMPLETED }
+    val totalCount = episodes.size
+    val totalPct = if (totalCount > 0) (completedCount * 100) / totalCount else 0
+
+    Surface(
+        onClick = onToggleExpand,
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF131D32),
+        border = BorderStroke(1.dp, GlassColors.GlassBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.Folder, null, tint = GlassColors.AccentHover, modifier = Modifier.size(20.dp))
+                Column {
+                    Text(
+                        text = seriesTitle,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$completedCount of $totalCount episodes completed ($totalPct%)",
+                        color = GlassColors.AccentCyan,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = GlassColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeviceStorageBar(info: DeviceStorageInfo) {
+    val totalGb = info.totalBytes / (1024f * 1024f * 1024f)
+    val freeGb = info.freeBytes / (1024f * 1024f * 1024f)
+    val appUsedGb = info.usedByDownloadsBytes / (1024f * 1024f * 1024f)
+
+    Surface(
+        color = Color(0xFF090D18),
+        border = BorderStroke(1.dp, GlassColors.GlassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.Storage, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Device Storage",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = String.format(Locale.US, "%.1f GB Free of %.0f GB", freeGb, totalGb),
+                    color = GlassColors.TextSecondary,
+                    fontSize = 11.sp,
+                )
+            }
+
+            // Progress bar
+            val usedFraction = if (info.totalBytes > 0) {
+                ((info.totalBytes - info.freeBytes).toFloat() / info.totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+
+            LinearProgressIndicator(
+                progress = { usedFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = GlassColors.Accent,
+                trackColor = GlassColors.GlassBorder,
+            )
+
+            Text(
+                text = String.format(Locale.US, "MyMovieHouse downloads: %.2f GB", appUsedGb),
+                color = GlassColors.TextTertiary,
+                fontSize = 10.sp,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadDetailBottomSheet(
+    item: DownloadItemEntity,
+    speedBps: Long,
+    netStats: NetworkSpeedStats?,
+    isUserMarkedWifiOnly: Boolean,
+    isAutoFallbackWifiOnly: Boolean,
+    onToggleWifiOnlyHost: () -> Unit,
+    activeConns: Int,
+    onDismiss: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onDelete: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val context = LocalContext.current
+    val segments by DownloadManager.observeSegments(context, item.id).collectAsStateWithLifecycle(emptyList())
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF0F172A),
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    item.episodeLabel?.let {
+                        Text(it, color = GlassColors.AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PlayerDesignTokens.AmberTint)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(item.quality, color = PlayerDesignTokens.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            HorizontalDivider(color = GlassColors.GlassBorder)
+
+            // Connection & Source details
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DetailRow("Host", item.hostName.ifBlank { "Direct CDN" })
+                DetailRow("Source Provider", item.sourceName.ifBlank { "Direct Source" })
+                DetailRow("Audio Language", item.language.ifBlank { "Default Audio" })
+                DetailRow("Status", item.status.name)
+                if (!item.errorMessage.isNullOrBlank()) {
+                    DetailRow("Error Reason", item.errorMessage)
+                }
+                DetailRow("Active TCP Sockets", "$activeConns / ${item.connectionCount.coerceAtLeast(1)} (HTTP/1.1 Parallel Sockets)")
+                DetailRow("Target File", item.targetFilePath.substringAfterLast('/'))
+                if (speedBps > 0) {
+                    DetailRow("Current Speed", String.format(Locale.US, "%.2f MB/s", speedBps / (1024f * 1024f)))
+                }
+                if (netStats != null && (netStats.wifiSpeedBps > 0L || netStats.cellularSpeedBps > 0L)) {
+                    val wMb = netStats.wifiSpeedBps / (1024f * 1024f)
+                    val cMb = netStats.cellularSpeedBps / (1024f * 1024f)
+                    DetailRow("Per-Network Speed", String.format(Locale.US, "Wi-Fi %.2f MB/s • Mobile %.2f MB/s", wMb, cMb))
+                }
+                val isLanHost = NetworkBinder.isPrivateOrLanHost(item.streamUrl)
+                val routingLabel = when {
+                    isLanHost -> "Private / BDIX LAN (Wi-Fi only)"
+                    isUserMarkedWifiOnly -> "Marked BDIX / Wi-Fi only"
+                    isAutoFallbackWifiOnly -> "Auto fallback to Wi-Fi only"
+                    else -> "Public host (Auto)"
+                }
+                DetailRow("Network Policy", routingLabel)
+                if (!isLanHost) {
+                    Surface(
+                        onClick = onToggleWifiOnlyHost,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan.copy(alpha = 0.2f) else GlassColors.GlassFill,
+                        border = BorderStroke(1.dp, if (isUserMarkedWifiOnly) GlassColors.AccentCyan else GlassColors.GlassBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (isUserMarkedWifiOnly) {
+                                "BDIX / Wi-Fi Only Host: ON (Tap to allow mobile data)"
+                            } else {
+                                "Mark host as BDIX / Wi-Fi Only"
+                            },
+                            color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (item.retryCount > 0) {
+                    DetailRow("Retry Count", "${item.retryCount} attempts")
+                }
+            }
+
+            // Segments overview
+            if (segments.isNotEmpty()) {
+                Text("Segment Progress (${segments.size} parts)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                SegmentBlockMap(segments = segments)
+                LazyColumn(
+                    modifier = Modifier.height(110.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(segments) { idx, seg ->
+                        val segMb = seg.currentDownloadedBytes / (1024f * 1024f)
+                        val totalSegMb = (seg.endByte - seg.startByte + 1) / (1024f * 1024f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Part ${idx + 1}", color = GlassColors.TextSecondary, fontSize = 11.sp)
+                            Text(
+                                text = String.format(Locale.US, "%.1f / %.1f MB %s", segMb, totalSegMb, if (seg.isCompleted) "✓" else ""),
+                                color = if (seg.isCompleted) Color(0xFF10B981) else GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (item.status == DownloadStatus.COMPLETED) {
+                    AccentPillButton(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play Offline", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    val isDownloading = item.status == DownloadStatus.DOWNLOADING ||
+                        item.status == DownloadStatus.QUEUED ||
+                        item.status == DownloadStatus.PROBING
+                    AccentPillButton(
+                        onClick = if (isDownloading) onPause else onResume,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                when {
+                                    isDownloading -> Icons.Filled.Pause
+                                    item.status == DownloadStatus.FAILED -> Icons.Filled.Refresh
+                                    else -> Icons.Filled.PlayArrow
+                                },
+                                null,
+                                tint = Color.White,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isDownloading -> "Pause"
+                                    item.status == DownloadStatus.FAILED -> "Retry"
+                                    else -> "Resume"
+                                },
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                GlassPillButton(onClick = onDelete) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.Danger)
+                        Text("Delete", color = PlayerDesignTokens.Danger, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = GlassColors.TextTertiary, fontSize = 12.sp)
+        Text(
+            value,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
