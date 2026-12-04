@@ -688,6 +688,36 @@ object LocalSourcesStore {
         }
     }
 
+    /**
+     * Produces a stable signature representing the currently enabled addons, direct providers,
+     * CloudStream repos/plugins, FTP/Emby servers, and TMDB key presence so persistent caches
+     * stay valid across app restarts while automatically invalidating when source settings change.
+     */
+    fun computeSourcesSignature(): String {
+        val enabledAddons = getAddons()
+            .filter { it.enabled }
+            .joinToString(",") { "${it.id}:${it.manifestUrl}" }
+        val directStates = getDirectProviderStates()
+            .entries.sortedBy { it.key }
+            .joinToString(",") { "${it.key}=${it.value}" }
+        val csEnabled = isCloudStreamMasterEnabled()
+        val csRepos = if (csEnabled) {
+            getCloudStreamRepos().filter { it.enabled }.joinToString(";") { r ->
+                val enabledPlugins = r.plugins.filter { it.enabled }.joinToString(",") { it.pluginKey }
+                "${r.id}[$enabledPlugins]"
+            }
+        } else "off"
+        val ftps = getFtpServers().joinToString(",")
+        val embys = getEmbyServers().filter { it.enabled }.joinToString(",") { "${it.id}:${it.serverUrl}" }
+        val tmdbHash = PrefsStore.getTmdbApiKey().trim().hashCode()
+        val raw = "$enabledAddons|$directStates|$csEnabled|$csRepos|$ftps|$embys|$tmdbHash"
+        return runCatching {
+            val bytes = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray(Charsets.UTF_8))
+            bytes.take(8).joinToString("") { "%02x".format(it) }
+        }.getOrElse { raw.hashCode().toString(16) }
+    }
+
     const val PROVIDER_MOVIEBOX = "direct-moviebox"
     const val PROVIDER_DRAMACHI = "direct-dramachi"
     const val PROVIDER_BDIX_FTP = "direct-bdix-ftp"

@@ -165,6 +165,7 @@ object DownloadEngine {
                 val acceptRanges = code == HttpURLConnection.HTTP_PARTIAL ||
                     conn.getHeaderField("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true ||
                     headAcceptRanges
+                runCatching { conn.inputStream?.close() }
                 AppLogger.dl(
                     "probe GET 0-0 host=${AppLogger.maskUrl(finalUrl)} code=$code len=$totalLen acceptRanges=$acceptRanges type=$contentType"
                 )
@@ -180,10 +181,27 @@ object DownloadEngine {
                 )
             }
 
+            if (code == 416) {
+                val rangeLen = parseContentLengthFromRange(conn.getHeaderField("Content-Range"))
+                if (rangeLen > 0) {
+                    AppLogger.dl("probe GET 0-0 returned 416 with total=$rangeLen -> falling back to single connection")
+                    return DownloadProbeResult(
+                        contentLength = rangeLen,
+                        acceptRanges = false,
+                        etag = etag,
+                        lastModified = lastMod,
+                        suggestedFileName = fileName,
+                        responseCode = 200,
+                        contentType = contentType,
+                        resolvedUrl = finalUrl,
+                    )
+                }
+            }
+
             val err = "HTTP $code (${contentType ?: "error"})"
             AppLogger.dlError("probe GET 0-0 failed host=${AppLogger.maskUrl(finalUrl)} code=$code err=$err")
             return DownloadProbeResult(
-                contentLength = -1L,
+                contentLength = headLength,
                 acceptRanges = false,
                 etag = etag,
                 lastModified = lastMod,

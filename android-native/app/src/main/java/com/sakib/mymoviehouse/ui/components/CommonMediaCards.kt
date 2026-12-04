@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
@@ -76,15 +78,19 @@ fun PosterGlassCard(
             Box(modifier = Modifier.fillMaxSize()) {
                 val img = meta.poster?.takeIf { it.isNotBlank() } ?: meta.backdrop
                 if (!img.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
+                    val imageRequest = remember(context, img) {
+                        ImageRequest.Builder(context)
                             .data(img)
                             .size(280, 420)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = meta.displayTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -291,15 +297,19 @@ fun LandscapePlatformCard(
                     ?: meta.background?.takeIf { it.isNotBlank() }
                     ?: meta.poster
                 if (!img.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
+                    val imageRequest = remember(context, img) {
+                        ImageRequest.Builder(context)
                             .data(img)
                             .size(480, 270)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = meta.displayTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,

@@ -465,13 +465,39 @@ fun SettingsScreen(
 
                 item(key = "sec_local_storage") {
                     val isExp = state.sectionExpandedMap["sec_local_storage"] ?: false
+                    val cacheMbLabel = if (state.apiCacheBytes >= 1024L * 1024L) {
+                        val tenths = (state.apiCacheBytes * 10L) / (1024L * 1024L)
+                        "${tenths / 10}.${tenths % 10} MB"
+                    } else if (state.apiCacheBytes > 0L) {
+                        "${(state.apiCacheBytes + 1023L) / 1024L} KB"
+                    } else {
+                        "0 KB"
+                    }
                     SettingsAccordionCard(
-                        title = "Local History & Watchlist",
-                        subtitle = "${continueWatching.size} history • ${watchlist.size} saved",
+                        title = "Local History, Cache & Watchlist",
+                        subtitle = "${continueWatching.size} history • ${watchlist.size} saved • ${state.apiCacheEntryCount} cached ($cacheMbLabel)",
                         isExpanded = isExp,
-                        onToggle = { viewModel.toggleSectionExpanded("sec_local_storage", defaultExpanded = false) },
+                        onToggle = {
+                            if (!isExp) viewModel.refreshApiCacheStats()
+                            viewModel.toggleSectionExpanded("sec_local_storage", defaultExpanded = false)
+                        },
                     ) {
+                        Text(
+                            text = "API responses, addon manifests, Home catalogs & scanned stream resources stay cached across app restarts so opening screens loads immediately.",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 11.sp,
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassPillButton(onClick = { viewModel.clearApiCache() }) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Filled.DeleteOutline, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
+                                    Text("Clear API Cache ($cacheMbLabel)", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             GlassPillButton(onClick = { viewModel.clearContinueWatching() }) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

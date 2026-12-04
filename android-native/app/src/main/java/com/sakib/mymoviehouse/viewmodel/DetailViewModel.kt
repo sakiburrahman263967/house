@@ -673,7 +673,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         val targetId = _uiState.value.selectedEpisodeId
             ?: _uiState.value.meta?.id?.ifBlank { currentId }
             ?: currentId
-        loadStreams(currentType, targetId, label = _uiState.value.selectedEpisodeLabel)
+        loadStreams(
+            type = currentType,
+            streamId = targetId,
+            label = _uiState.value.selectedEpisodeLabel,
+            forceRefresh = true,
+        )
     }
 
     fun toggleShowAllStreams() {
@@ -797,7 +802,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         )
     }
 
-    private fun loadStreams(type: String, streamId: String, label: String?) {
+    private fun loadStreams(
+        type: String,
+        streamId: String,
+        label: String?,
+        forceRefresh: Boolean = false,
+    ) {
         streamsJob?.cancel()
         _uiState.value = _uiState.value.copy(
             selectedEpisodeId = streamId,
@@ -820,31 +830,43 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 }.getOrDefault(emptyList())
             }
             try {
-                val rawStreams = repository.fetchStreamsStreaming(
-                    type = type,
-                    id = streamId,
-                    meta = _uiState.value.meta,
-                    onStreamsBatch = { batch ->
-                        val resolvedBatch = batch.mapNotNull { StreamUrlResolver.resolve(it) }
-                        if (resolvedBatch.isNotEmpty()) {
-                            val merged = (_uiState.value.streams + resolvedBatch)
-                            val autoPick = _uiState.value.selectedStreamUrl
-                                ?: StreamUrlResolver.sortStreamsForResourceBox(merged, null).firstOrNull { it.isPlayable }?.playableUrl
-                            val sorted = StreamUrlResolver.sortStreamsForResourceBox(merged, autoPick)
-                            AppLogger.streams("onStreamsBatch raw=${batch.size} resolved=${resolvedBatch.size} displayed=${sorted.size}")
-                            _uiState.value = _uiState.value.copy(
-                                streams = sorted,
-                                selectedStreamUrl = autoPick,
-                            )
-                        }
-                    },
-                    onAddonStatus = { status ->
-                        val currentList = _uiState.value.addonStatuses.toMutableList()
-                        val idx = currentList.indexOfFirst { it.id == status.id }
-                        if (idx >= 0) currentList[idx] = status else currentList.add(status)
-                        _uiState.value = _uiState.value.copy(addonStatuses = currentList)
-                    },
-                )
+                val onBatchCallback: suspend (List<com.sakib.mymoviehouse.data.model.Stream>) -> Unit = { batch ->
+                    val resolvedBatch = batch.mapNotNull { StreamUrlResolver.resolve(it) }
+                    if (resolvedBatch.isNotEmpty()) {
+                        val merged = (_uiState.value.streams + resolvedBatch)
+                        val autoPick = _uiState.value.selectedStreamUrl
+                            ?: StreamUrlResolver.sortStreamsForResourceBox(merged, null).firstOrNull { it.isPlayable }?.playableUrl
+                        val sorted = StreamUrlResolver.sortStreamsForResourceBox(merged, autoPick)
+                        AppLogger.streams("onStreamsBatch raw=${batch.size} resolved=${resolvedBatch.size} displayed=${sorted.size}")
+                        _uiState.value = _uiState.value.copy(
+                            streams = sorted,
+                            selectedStreamUrl = autoPick,
+                        )
+                    }
+                }
+                val onStatusCallback: suspend (AddonScanStatus) -> Unit = { status ->
+                    val currentList = _uiState.value.addonStatuses.toMutableList()
+                    val idx = currentList.indexOfFirst { it.id == status.id }
+                    if (idx >= 0) currentList[idx] = status else currentList.add(status)
+                    _uiState.value = _uiState.value.copy(addonStatuses = currentList)
+                }
+                val rawStreams = if (forceRefresh) {
+                    repository.refreshStreamsStreaming(
+                        type = type,
+                        id = streamId,
+                        meta = _uiState.value.meta,
+                        onStreamsBatch = onBatchCallback,
+                        onAddonStatus = onStatusCallback,
+                    )
+                } else {
+                    repository.fetchStreamsStreaming(
+                        type = type,
+                        id = streamId,
+                        meta = _uiState.value.meta,
+                        onStreamsBatch = onBatchCallback,
+                        onAddonStatus = onStatusCallback,
+                    )
+                }
 
                 val allResolved = _uiState.value.streams + rawStreams.mapNotNull { StreamUrlResolver.resolve(it) }
                 val finalSelected = _uiState.value.selectedStreamUrl

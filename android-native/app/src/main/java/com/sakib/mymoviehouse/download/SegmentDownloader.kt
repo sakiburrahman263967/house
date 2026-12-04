@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -35,9 +36,17 @@ class SegmentDownloader(
     private val downloadDao: DownloadDao,
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .protocols(listOf(Protocol.HTTP_1_1)) // Force real parallel TCP sockets, avoiding HTTP/2 multiplexing bottleneck
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            }
+        )
         .connectionPool(ConnectionPool(32, 2, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .build(),
@@ -68,6 +77,13 @@ class SegmentDownloader(
         val effectiveRetries = maxRetries.coerceIn(1, 20)
         val effectiveStallMs = stallTimeoutMs.coerceIn(5_000L, 120_000L)
         val rateLimiter = SharedDownloadRateLimiter(speedLimitKbps)
+        val activeOkHttp = if (effectiveStallMs != 30_000L) {
+            okHttpClient.newBuilder()
+                .readTimeout(effectiveStallMs, TimeUnit.MILLISECONDS)
+                .build()
+        } else {
+            okHttpClient
+        }
 
         val headersMap = parseHeaders(item.headersJson)
         var currentUrl = item.streamUrl.trim()
@@ -102,6 +118,7 @@ class SegmentDownloader(
             }
 
             val isBadProbe = probe.responseCode >= 400 ||
+                probe.responseCode <= 0 ||
                 probe.contentType?.contains("text/html", ignoreCase = true) == true ||
                 probe.contentType?.contains("mpegurl", ignoreCase = true) == true ||
                 (probe.contentLength <= 0 && !probe.acceptRanges && probe.responseCode !in 200..299)
@@ -115,13 +132,6 @@ class SegmentDownloader(
                         currentUrl = it
                     }
                 }
-            }
-
-            if (probe.responseCode >= 400) {
-                val reason = probe.errorReason ?: "Server returned HTTP ${probe.responseCode}"
-                AppLogger.dlError("probe HTTP error id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
-                downloadDao.updateFailed(item.id, reason)
-                return@withContext false
             }
 
             if (probe.contentType?.contains("text/html", ignoreCase = true) == true) {
@@ -140,8 +150,19 @@ class SegmentDownloader(
                 return@withContext false
             }
 
+            // Hard-fail only on definitive 404/410 missing resource; ambiguous 403/405/416/5xx/-1 can still succeed via direct GET
+            if (probe.responseCode == 404 || probe.responseCode == 410) {
+                val reason = probe.errorReason ?: "Server returned HTTP ${probe.responseCode}"
+                AppLogger.dlError("probe HTTP error id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
+                downloadDao.updateFailed(item.id, reason)
+                return@withContext false
+            }
+
             val totalSize = probe.contentLength.takeIf { it > 0 } ?: item.totalBytes.takeIf { it > 0 } ?: -1L
-            val acceptRanges = !useLegacySingleEngine && probe.acceptRanges && probe.contentLength > 0L
+            val acceptRanges = !useLegacySingleEngine &&
+                probe.responseCode in 200..299 &&
+                probe.acceptRanges &&
+                probe.contentLength > 0L
 
             val targetFile = File(item.targetFilePath)
             val partFile = File(item.partFilePath)
@@ -175,8 +196,8 @@ class SegmentDownloader(
                 streamUrl = currentUrl,
             )
 
-            // 1. Pre-allocate .part file if size is known
-            if (totalSize > 0) {
+            // 1. Pre-allocate .part file if multi-segment mode is used
+            if (acceptRanges && totalSize > 0) {
                 RandomAccessFile(partFile, "rw").use { raf ->
                     if (raf.length() != totalSize) {
                         raf.setLength(totalSize)
@@ -206,7 +227,7 @@ class SegmentDownloader(
                 "downloading id=${item.id} totalBytes=$totalSize acceptRanges=$acceptRanges conns=${if (acceptRanges) effectiveConnections else 1} boundNets=${boundClients.size}"
             )
 
-            // 3. Single-connection fallback if Range is not supported or legacy single-connection engine toggled
+            // 3. Single-connection path if Range is unsupported, probe was inconclusive, or legacy single-connection engine toggled
             if (!acceptRanges || totalSize <= 0) {
                 val singleBound = NetworkBinder.selectBoundClientForWorker(
                     url = currentUrl,
@@ -220,11 +241,13 @@ class SegmentDownloader(
                     partFile = partFile,
                     targetFile = targetFile,
                     totalSize = totalSize,
-                    client = singleBound?.client ?: okHttpClient,
+                    client = singleBound?.client ?: activeOkHttp,
                     transportType = singleBound?.transportType ?: NetworkBinder.TRANSPORT_WIFI,
                     boundClients = boundClients,
                     userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
                     rateLimiter = rateLimiter,
+                    maxRetries = effectiveRetries,
+                    useLegacySingleEngine = useLegacySingleEngine,
                     onProgress = onProgress,
                     onNetworkSpeed = onNetworkSpeed,
                 )
@@ -248,6 +271,8 @@ class SegmentDownloader(
             val wifiBytesSinceTick = AtomicLong(0L)
             val cellBytesSinceTick = AtomicLong(0L)
             val lastFailureReason = AtomicReference<String?>(null)
+            val rangeIgnoredByServer = AtomicBoolean(false)
+            val fatalHtmlError = AtomicBoolean(false)
 
             suspend fun flushProgress(emitCallback: Boolean = true) {
                 val currentDownloaded = totalDownloaded.get().coerceAtMost(totalSize)
@@ -280,15 +305,15 @@ class SegmentDownloader(
 
             coroutineScope {
                 val progressFlusherJob = launch {
-                    while (isActive && !isPaused.get() && !isCancelled.get()) {
-                        delay(700)
+                    while (isActive && !isPaused.get() && !isCancelled.get() && !rangeIgnoredByServer.get()) {
+                        delay(600)
                         flushProgress(emitCallback = true)
                     }
                 }
 
                 val workers = (0 until effectiveConnections).map { workerIdx ->
                     async(Dispatchers.IO) {
-                        while (isActive && !isPaused.get() && !isCancelled.get()) {
+                        while (isActive && !isPaused.get() && !isCancelled.get() && !rangeIgnoredByServer.get() && !fatalHtmlError.get()) {
                             var targetSegment: DownloadSegment? = null
                             segmentsLock.withLock {
                                 targetSegment = mutableSegments.firstOrNull { !it.isCompleted && it.startByte <= it.endByte }
@@ -327,7 +352,10 @@ class SegmentDownloader(
                                 wifiBytesSinceTick = wifiBytesSinceTick,
                                 cellBytesSinceTick = cellBytesSinceTick,
                                 lastFailureReason = lastFailureReason,
+                                rangeIgnoredByServer = rangeIgnoredByServer,
+                                fatalHtmlError = fatalHtmlError,
                                 workerIndex = workerIdx,
+                                defaultClient = activeOkHttp,
                                 boundClients = boundClients,
                                 userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
                                 maxRetries = effectiveRetries,
@@ -364,8 +392,11 @@ class SegmentDownloader(
             }
 
             // 5. Final integrity check & atomic rename
-            val finalSize = partFile.length()
             val allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+            if (allDone && totalSize > 0 && partFile.length() > totalSize) {
+                RandomAccessFile(partFile, "rw").use { it.setLength(totalSize) }
+            }
+            val finalSize = partFile.length()
             if (allDone && (totalSize <= 0 || finalSize == totalSize)) {
                 if (targetFile.exists()) targetFile.delete()
                 val renamed = partFile.renameTo(targetFile)
@@ -380,6 +411,41 @@ class SegmentDownloader(
                 AppLogger.dlError("rename failed id=${item.id}: $renameErr")
                 downloadDao.updateFailed(item.id, renameErr)
                 return@withContext false
+            }
+
+            // 6. Automatic graceful fallback to Single-Connection with retries if server ignored Range
+            //    or rejected/throttled parallel TCP connections (429/503/403/EOF)
+            if (!fatalHtmlError.get() && (rangeIgnoredByServer.get() || !allDone)) {
+                AppLogger.dlWarn(
+                    "multi-connection incomplete (rangeIgnored=${rangeIgnoredByServer.get()}, reason=${lastFailureReason.get()}) -> falling back to single-connection retry for id=${item.id}"
+                )
+                downloadDao.deleteSegmentsForDownload(item.id)
+                downloadDao.updateProgress(item.id, 0L)
+                if (partFile.exists()) {
+                    RandomAccessFile(partFile, "rw").use { it.setLength(0L) }
+                }
+                val singleBound = NetworkBinder.selectBoundClientForWorker(
+                    url = currentUrl,
+                    boundClients = boundClients,
+                    workerIndex = 0,
+                    userMarkedWifiHosts = userMarkedWifiHostsProvider(),
+                )
+                return@withContext downloadSingleConnection(
+                    item = item.copy(streamUrl = currentUrl, totalBytes = totalSize),
+                    headersMap = headersMap,
+                    partFile = partFile,
+                    targetFile = targetFile,
+                    totalSize = totalSize,
+                    client = singleBound?.client ?: activeOkHttp,
+                    transportType = singleBound?.transportType ?: NetworkBinder.TRANSPORT_WIFI,
+                    boundClients = boundClients,
+                    userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                    rateLimiter = rateLimiter,
+                    maxRetries = effectiveRetries,
+                    useLegacySingleEngine = useLegacySingleEngine,
+                    onProgress = onProgress,
+                    onNetworkSpeed = onNetworkSpeed,
+                )
             }
 
             val reason = lastFailureReason.get()
@@ -414,7 +480,10 @@ class SegmentDownloader(
         wifiBytesSinceTick: AtomicLong,
         cellBytesSinceTick: AtomicLong,
         lastFailureReason: AtomicReference<String?>,
+        rangeIgnoredByServer: AtomicBoolean,
+        fatalHtmlError: AtomicBoolean,
         workerIndex: Int,
+        defaultClient: OkHttpClient,
         boundClients: List<BoundNetworkClient>,
         userMarkedWifiHostsProvider: () -> Set<String>,
         maxRetries: Int,
@@ -425,7 +494,14 @@ class SegmentDownloader(
         var retry = 0
         var stallDelayMs = 0L
 
-        while (retry < maxRetries && segment.startByte <= segment.endByte && !isPaused.get() && !isCancelled.get()) {
+        while (
+            retry < maxRetries &&
+            segment.startByte <= segment.endByte &&
+            !isPaused.get() &&
+            !isCancelled.get() &&
+            !rangeIgnoredByServer.get() &&
+            !fatalHtmlError.get()
+        ) {
             if (stallDelayMs > 0) {
                 delay(stallDelayMs)
                 stallDelayMs = 0
@@ -438,7 +514,7 @@ class SegmentDownloader(
                 workerIndex = workerIndex,
                 userMarkedWifiHosts = userMarkedWifiHostsProvider(),
             )
-            val client = selectedBound?.client ?: okHttpClient
+            val client = selectedBound?.client ?: defaultClient
             val transportType = selectedBound?.transportType ?: NetworkBinder.TRANSPORT_WIFI
             val hasWifiFallback = boundClients.any { it.transportType == NetworkBinder.TRANSPORT_WIFI }
 
@@ -455,12 +531,12 @@ class SegmentDownloader(
                 val code = response.code
 
                 if (code == 429 || code == 503) {
-                    val retryAfter = response.header("Retry-After")?.toLongOrNull() ?: (2L shl retry.coerceAtMost(5))
+                    val retryAfter = response.header("Retry-After")?.toLongOrNull() ?: (1L shl retry.coerceAtMost(4))
                     lastFailureReason.set("Server busy (HTTP $code)")
                     if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                         NetworkBinder.markHostCellularFailed(currentUrl)
                     }
-                    stallDelayMs = (retryAfter * 1000L) + Random.nextLong(100, 500)
+                    stallDelayMs = (retryAfter * 1000L) + Random.nextLong(100, 450)
                     retry++
                     response.close()
                     continue
@@ -482,11 +558,15 @@ class SegmentDownloader(
                     lastFailureReason.set("Server ignored Range header (HTTP 200 on offset ${segment.startByte})")
                     if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                         NetworkBinder.markHostCellularFailed(currentUrl)
+                        retry++
+                        response.close()
+                        delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 150))
+                        continue
                     }
-                    retry++
+                    // Stop waiting across 8 workers and immediately fall back to single-connection mode
+                    rangeIgnoredByServer.set(true)
                     response.close()
-                    delay((500L shl retry.coerceAtMost(5)) + Random.nextLong(50, 200))
-                    continue
+                    return false
                 }
 
                 if (code != 206 && code != 200) {
@@ -496,7 +576,7 @@ class SegmentDownloader(
                     }
                     retry++
                     response.close()
-                    delay((500L shl retry.coerceAtMost(5)) + Random.nextLong(50, 200))
+                    delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 200))
                     continue
                 }
 
@@ -509,6 +589,7 @@ class SegmentDownloader(
                         retry++
                         continue
                     }
+                    fatalHtmlError.set(true)
                     return false
                 }
 
@@ -517,31 +598,43 @@ class SegmentDownloader(
                     lastFailureReason.set("Empty response body from server")
                     response.close()
                     retry++
-                    delay((500L shl retry.coerceAtMost(5)) + Random.nextLong(50, 200))
+                    delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 200))
                     continue
                 }
 
                 body.byteStream().use { stream ->
                     RandomAccessFile(partFile, "rw").use { raf ->
                         raf.seek(segment.startByte)
-                        val buffer = ByteArray(32 * 1024)
+                        val buffer = ByteArray(64 * 1024)
                         var bytesRead: Int
                         var lastByteTime = System.currentTimeMillis()
 
                         while (stream.read(buffer).also { bytesRead = it } != -1) {
-                            if (isPaused.get() || isCancelled.get()) break
+                            if (isPaused.get() || isCancelled.get() || rangeIgnoredByServer.get()) break
 
-                            raf.write(buffer, 0, bytesRead)
-                            segment.startByte += bytesRead
-                            segment.downloadedBytes += bytesRead
-                            totalDownloaded.addAndGet(bytesRead.toLong())
-                            bytesSinceLastTick.addAndGet(bytesRead.toLong())
-                            if (transportType == NetworkBinder.TRANSPORT_CELLULAR) {
-                                cellBytesSinceTick.addAndGet(bytesRead.toLong())
-                            } else {
-                                wifiBytesSinceTick.addAndGet(bytesRead.toLong())
+                            val remainingInSegment = segment.endByte - segment.startByte + 1L
+                            if (remainingInSegment <= 0L) {
+                                segment.isCompleted = true
+                                break
                             }
-                            rateLimiter.throttleIfNeeded(bytesRead)
+
+                            val toWrite = minOf(bytesRead.toLong(), remainingInSegment).toInt()
+                            raf.write(buffer, 0, toWrite)
+                            segment.startByte += toWrite
+                            segment.downloadedBytes += toWrite
+                            totalDownloaded.addAndGet(toWrite.toLong())
+                            bytesSinceLastTick.addAndGet(toWrite.toLong())
+                            if (transportType == NetworkBinder.TRANSPORT_CELLULAR) {
+                                cellBytesSinceTick.addAndGet(toWrite.toLong())
+                            } else {
+                                wifiBytesSinceTick.addAndGet(toWrite.toLong())
+                            }
+                            rateLimiter.throttleIfNeeded(toWrite)
+
+                            if (segment.startByte > segment.endByte) {
+                                segment.isCompleted = true
+                                break
+                            }
 
                             val now = System.currentTimeMillis()
                             if (now - lastByteTime > stallTimeoutMs) {
@@ -551,11 +644,6 @@ class SegmentDownloader(
                                 break
                             }
                             lastByteTime = now
-
-                            if (segment.startByte > segment.endByte) {
-                                segment.isCompleted = true
-                                break
-                            }
                         }
                     }
                 }
@@ -565,13 +653,16 @@ class SegmentDownloader(
                     segment.isCompleted = true
                     return true
                 }
+                // Stream ended cleanly before reaching endByte -> retry remainder
+                retry++
+                delay((300L shl retry.coerceAtMost(4)) + Random.nextLong(40, 150))
             } catch (e: Exception) {
                 lastFailureReason.set(e.localizedMessage ?: "Socket error")
                 if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                     NetworkBinder.markHostCellularFailed(currentUrl)
                 }
                 retry++
-                delay((500L shl retry.coerceAtMost(5)) + Random.nextLong(50, 200))
+                delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 200))
             }
         }
         return segment.isCompleted
@@ -588,148 +679,241 @@ class SegmentDownloader(
         boundClients: List<BoundNetworkClient>,
         userMarkedWifiHostsProvider: () -> Set<String>,
         rateLimiter: SharedDownloadRateLimiter,
+        maxRetries: Int,
+        useLegacySingleEngine: Boolean,
         onProgress: ((downloaded: Long, total: Long, speedBps: Long) -> Unit)?,
         onNetworkSpeed: ((wifiSpeedBps: Long, cellularSpeedBps: Long, fallbackWifiOnly: Boolean) -> Unit)?,
     ): Boolean {
-        try {
-            var activeClient = client
-            var activeTransport = transportType
-            val wifiClient = boundClients.firstOrNull { it.transportType == NetworkBinder.TRANSPORT_WIFI }
-            val reqBuilder = Request.Builder().url(item.streamUrl)
-            applyHeaders(reqBuilder, headersMap)
-            var response = try {
-                activeClient.newCall(reqBuilder.build()).execute()
-            } catch (e: Exception) {
-                if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
+        var attempt = 0
+        var lastError = "Download failed"
+        val wifiClient = boundClients.firstOrNull { it.transportType == NetworkBinder.TRANSPORT_WIFI }
+        var activeClient = client
+        var activeTransport = transportType
+
+        while (attempt < maxRetries && !isPaused.get() && !isCancelled.get()) {
+            try {
+                val existingBytes = if (!useLegacySingleEngine && partFile.exists()) {
+                    partFile.length().coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                if (totalSize > 0L && existingBytes >= totalSize) {
+                    if (existingBytes > totalSize) {
+                        RandomAccessFile(partFile, "rw").use { it.setLength(totalSize) }
+                    }
+                    if (targetFile.exists()) targetFile.delete()
+                    if (partFile.renameTo(targetFile)) {
+                        downloadDao.updateProgress(item.id, totalSize)
+                        downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
+                        runCatching { onProgress?.invoke(totalSize, totalSize, 0L) }
+                        return true
+                    }
+                }
+
+                val reqBuilder = Request.Builder().url(item.streamUrl)
+                applyHeaders(reqBuilder, headersMap)
+                if (!useLegacySingleEngine && existingBytes > 0L) {
+                    reqBuilder.addHeader("Range", "bytes=$existingBytes-")
+                }
+
+                var response = try {
+                    activeClient.newCall(reqBuilder.build()).execute()
+                } catch (e: Exception) {
+                    if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
+                        NetworkBinder.markHostCellularFailed(item.streamUrl)
+                        activeClient = wifiClient.client
+                        activeTransport = NetworkBinder.TRANSPORT_WIFI
+                        activeClient.newCall(reqBuilder.build()).execute()
+                    } else {
+                        throw e
+                    }
+                }
+
+                if (!response.isSuccessful && activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
+                    response.close()
                     NetworkBinder.markHostCellularFailed(item.streamUrl)
                     activeClient = wifiClient.client
                     activeTransport = NetworkBinder.TRANSPORT_WIFI
-                    activeClient.newCall(reqBuilder.build()).execute()
-                } else {
-                    throw e
+                    response = activeClient.newCall(reqBuilder.build()).execute()
                 }
-            }
-            if (!response.isSuccessful && activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
-                response.close()
-                NetworkBinder.markHostCellularFailed(item.streamUrl)
-                activeClient = wifiClient.client
-                activeTransport = NetworkBinder.TRANSPORT_WIFI
-                response = activeClient.newCall(reqBuilder.build()).execute()
-            }
-            if (!response.isSuccessful) {
-                val reason = "Server returned HTTP ${response.code}"
-                AppLogger.dlError("single-connection failed id=${item.id}: $reason")
-                response.close()
-                downloadDao.updateFailed(item.id, reason)
-                return false
-            }
 
-            val cType = response.header("Content-Type").orEmpty()
-            if (cType.contains("text/html", ignoreCase = true) || cType.contains("mpegurl", ignoreCase = true)) {
-                val reason = if (cType.contains("mpegurl", ignoreCase = true)) {
-                    "HLS playlist stream cannot be downloaded directly."
-                } else {
-                    "Server returned HTML page instead of video stream."
+                if (response.code == 416 && existingBytes > 0L) {
+                    // Existing .part is likely complete or range invalid -> reset and retry full GET
+                    response.close()
+                    runCatching { partFile.delete() }
+                    attempt++
+                    continue
                 }
-                AppLogger.dlError("single-connection rejected id=${item.id}: $reason")
-                response.close()
-                downloadDao.updateFailed(item.id, reason)
-                return false
-            }
 
-            val responseTotal = response.body?.contentLength()?.takeIf { it > 0 } ?: totalSize
-            if (responseTotal > 0 && responseTotal != totalSize) {
-                downloadDao.updateProbeMetadata(
-                    id = item.id,
-                    totalBytes = responseTotal,
-                    acceptRanges = false,
-                    etag = response.header("ETag"),
-                    lastModified = response.header("Last-Modified"),
-                    streamUrl = item.streamUrl,
-                )
-            }
+                if (response.code == 429 || response.code == 503) {
+                    val retryAfter = response.header("Retry-After")?.toLongOrNull() ?: (1L shl attempt.coerceAtMost(4))
+                    lastError = "Server busy (HTTP ${response.code})"
+                    response.close()
+                    attempt++
+                    delay((retryAfter * 1000L) + Random.nextLong(100, 400))
+                    continue
+                }
 
-            val body = response.body ?: run {
-                response.close()
-                downloadDao.updateFailed(item.id, "Empty response body")
-                return false
-            }
+                if (!response.isSuccessful) {
+                    lastError = "Server returned HTTP ${response.code}"
+                    AppLogger.dlError("single-connection HTTP error id=${item.id}: $lastError (attempt ${attempt + 1}/$maxRetries)")
+                    val code = response.code
+                    response.close()
+                    if (code == 404 || code == 410) {
+                        downloadDao.updateFailed(item.id, lastError)
+                        return false
+                    }
+                    attempt++
+                    delay((500L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
+                    continue
+                }
 
-            var downloaded = 0L
-            body.byteStream().use { inputStream ->
-                partFile.outputStream().use { outputStream ->
-                    val buffer = ByteArray(64 * 1024)
-                    var bytesRead: Int
-                    var lastTickTime = System.currentTimeMillis()
-                    var bytesSinceTick = 0L
+                val cType = response.header("Content-Type").orEmpty()
+                if (cType.contains("text/html", ignoreCase = true) || cType.contains("mpegurl", ignoreCase = true)) {
+                    val reason = if (cType.contains("mpegurl", ignoreCase = true)) {
+                        "HLS playlist stream cannot be downloaded directly."
+                    } else {
+                        "Server returned HTML page instead of video stream."
+                    }
+                    AppLogger.dlError("single-connection rejected id=${item.id}: $reason")
+                    response.close()
+                    downloadDao.updateFailed(item.id, reason)
+                    return false
+                }
 
-                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                        if (isPaused.get() || isCancelled.get()) break
-                        outputStream.write(buffer, 0, bytesRead)
-                        downloaded += bytesRead
-                        bytesSinceTick += bytesRead
-                        rateLimiter.throttleIfNeeded(bytesRead)
+                val isResuming206 = response.code == 206 && existingBytes > 0L && !useLegacySingleEngine
+                val bodyLen = response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
+                val responseTotal = when {
+                    isResuming206 && bodyLen > 0L -> existingBytes + bodyLen
+                    bodyLen > 0L -> bodyLen
+                    else -> totalSize
+                }
+                if (responseTotal > 0 && responseTotal != totalSize) {
+                    downloadDao.updateProbeMetadata(
+                        id = item.id,
+                        totalBytes = responseTotal,
+                        acceptRanges = response.code == 206,
+                        etag = response.header("ETag"),
+                        lastModified = response.header("Last-Modified"),
+                        streamUrl = item.streamUrl,
+                    )
+                }
 
-                        val now = System.currentTimeMillis()
-                        if (now - lastTickTime >= 600L || downloaded == bytesRead.toLong()) {
-                            val delta = (now - lastTickTime).coerceAtLeast(1L)
-                            val speed = (bytesSinceTick * 1000L) / delta
-                            lastTickTime = now
-                            bytesSinceTick = 0L
-                            downloadDao.updateProgress(item.id, downloaded)
-                            val forcedWifi = NetworkBinder.shouldForceWifiOnly(
-                                url = item.streamUrl,
-                                userMarkedWifiHosts = userMarkedWifiHostsProvider(),
-                            )
-                            if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR) {
-                                runCatching { onNetworkSpeed?.invoke(0L, speed, forcedWifi) }
-                            } else {
-                                runCatching { onNetworkSpeed?.invoke(speed, 0L, forcedWifi) }
+                val body = response.body
+                if (body == null) {
+                    response.close()
+                    lastError = "Empty response body"
+                    attempt++
+                    delay(500L)
+                    continue
+                }
+
+                var downloaded = if (isResuming206) existingBytes else 0L
+                body.byteStream().use { inputStream ->
+                    RandomAccessFile(partFile, "rw").use { raf ->
+                        if (isResuming206) {
+                            raf.seek(existingBytes)
+                        } else {
+                            raf.seek(0L)
+                            raf.setLength(0L)
+                        }
+                        val buffer = ByteArray(64 * 1024)
+                        var bytesRead: Int
+                        var lastTickTime = System.currentTimeMillis()
+                        var bytesSinceTick = 0L
+
+                        while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                            if (isPaused.get() || isCancelled.get()) break
+                            raf.write(buffer, 0, bytesRead)
+                            downloaded += bytesRead
+                            bytesSinceTick += bytesRead
+                            rateLimiter.throttleIfNeeded(bytesRead)
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastTickTime >= 600L || downloaded == bytesRead.toLong()) {
+                                val delta = (now - lastTickTime).coerceAtLeast(1L)
+                                val speed = (bytesSinceTick * 1000L) / delta
+                                lastTickTime = now
+                                bytesSinceTick = 0L
+                                downloadDao.updateProgress(item.id, downloaded)
+                                val forcedWifi = NetworkBinder.shouldForceWifiOnly(
+                                    url = item.streamUrl,
+                                    userMarkedWifiHosts = userMarkedWifiHostsProvider(),
+                                )
+                                if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR) {
+                                    runCatching { onNetworkSpeed?.invoke(0L, speed, forcedWifi) }
+                                } else {
+                                    runCatching { onNetworkSpeed?.invoke(speed, 0L, forcedWifi) }
+                                }
+                                runCatching { onProgress?.invoke(downloaded, responseTotal, speed) }
                             }
-                            runCatching { onProgress?.invoke(downloaded, responseTotal, speed) }
                         }
                     }
-                    outputStream.flush()
+                }
+                response.close()
+
+                downloadDao.updateProgress(item.id, downloaded)
+                runCatching {
+                    onNetworkSpeed?.invoke(0L, 0L, NetworkBinder.shouldForceWifiOnly(item.streamUrl, userMarkedWifiHostsProvider()))
+                    onProgress?.invoke(downloaded, responseTotal, 0L)
+                }
+
+                if (isPaused.get()) {
+                    AppLogger.dl("single-connection paused id=${item.id} downloaded=$downloaded")
+                    downloadDao.updateStatus(item.id, DownloadStatus.PAUSED)
+                    return false
+                }
+                if (isCancelled.get()) {
+                    downloadDao.updateFailed(item.id, "Cancelled by user")
+                    return false
+                }
+                if (downloaded <= 0L) {
+                    lastError = "Downloaded 0 bytes from server"
+                    attempt++
+                    delay((500L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
+                    continue
+                }
+
+                // If server told us Content-Length and stream truncated early, retry resuming from current offset
+                if (responseTotal > 0L && downloaded < responseTotal && !useLegacySingleEngine) {
+                    AppLogger.dlWarn("single-connection truncated at $downloaded/$responseTotal -> retrying resume (attempt ${attempt + 1}/$maxRetries)")
+                    lastError = "Incomplete stream ($downloaded / $responseTotal bytes)"
+                    attempt++
+                    delay((400L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
+                    continue
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                val renamed = partFile.renameTo(targetFile)
+                if (renamed) {
+                    downloadDao.updateProgress(item.id, downloaded)
+                    downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
+                    AppLogger.dl("single-connection COMPLETED id=${item.id} bytes=$downloaded")
+                    return true
+                }
+                downloadDao.updateFailed(item.id, "Failed to save downloaded file")
+                return false
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastError = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                AppLogger.dlWarn("single-connection retry ${attempt + 1}/$maxRetries id=${item.id}: $lastError")
+                attempt++
+                if (attempt < maxRetries && !isPaused.get() && !isCancelled.get()) {
+                    delay((500L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
                 }
             }
-            response.close()
-
-            downloadDao.updateProgress(item.id, downloaded)
-            runCatching {
-                onNetworkSpeed?.invoke(0L, 0L, NetworkBinder.shouldForceWifiOnly(item.streamUrl, userMarkedWifiHostsProvider()))
-                onProgress?.invoke(downloaded, responseTotal, 0L)
-            }
-
-            if (isPaused.get()) {
-                AppLogger.dl("single-connection paused id=${item.id} downloaded=$downloaded")
-                downloadDao.updateStatus(item.id, DownloadStatus.PAUSED)
-                return false
-            }
-            if (isCancelled.get()) {
-                downloadDao.updateFailed(item.id, "Cancelled by user")
-                return false
-            }
-            if (downloaded <= 0L) {
-                val reason = "Downloaded 0 bytes from server"
-                AppLogger.dlError("single-connection failed id=${item.id}: $reason")
-                downloadDao.updateFailed(item.id, reason)
-                return false
-            }
-
-            if (targetFile.exists()) targetFile.delete()
-            val renamed = partFile.renameTo(targetFile)
-            if (renamed) {
-                downloadDao.updateProgress(item.id, downloaded)
-                downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
-                AppLogger.dl("single-connection COMPLETED id=${item.id} bytes=$downloaded")
-                return true
-            }
-            downloadDao.updateFailed(item.id, "Failed to save downloaded file")
-        } catch (e: Exception) {
-            val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-            AppLogger.dlError("single-connection exception id=${item.id}: $reason", e)
-            downloadDao.updateFailed(item.id, reason)
         }
+
+        if (isPaused.get()) {
+            downloadDao.updateStatus(item.id, DownloadStatus.PAUSED)
+            return false
+        }
+        if (isCancelled.get()) {
+            downloadDao.updateFailed(item.id, "Cancelled by user")
+            return false
+        }
+        downloadDao.updateFailed(item.id, lastError)
         return false
     }
 

@@ -2,6 +2,7 @@ package com.sakib.mymoviehouse.data.remote
 
 import android.util.Base64
 import com.google.gson.JsonParser
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.model.AzNudeCelebRef
 import com.sakib.mymoviehouse.data.model.AzNudeImageItem
 import com.sakib.mymoviehouse.data.model.AzNudeMovieGroup
@@ -41,6 +42,9 @@ object DirectSiteScrapers {
 
     private val customMetaCache = ConcurrentHashMap<String, Meta>()
     private val azNudeDetailCache = ConcurrentHashMap<String, AzNudePageDetail>()
+    private const val NS_DIRECT_META = "direct_custom_meta"
+    private const val NS_AZNUDE_DETAIL = "direct_aznude_detail"
+    private const val TTL_DIRECT_24H = 24L * 60L * 60L * 1000L
 
     private const val CHROME_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -447,6 +451,10 @@ object DirectSiteScrapers {
         if (pageUrl.isNullOrBlank()) return null
 
         azNudeDetailCache[pageUrl]?.let { return it }
+        PersistentApiCache.get(NS_AZNUDE_DETAIL, pageUrl, AzNudePageDetail::class.java)?.let { cached ->
+            azNudeDetailCache[pageUrl] = cached.value
+            return cached.value
+        }
 
         val html = HttpClients.getString(
             url = pageUrl,
@@ -621,10 +629,11 @@ object DirectSiteScrapers {
             allImages = allImages.distinctBy { it.fullUrl },
         )
         azNudeDetailCache[pageUrl] = detail
+        PersistentApiCache.put(NS_AZNUDE_DETAIL, pageUrl, detail, TTL_DIRECT_24H)
 
         // Keep customMetaCache warm for title / poster
         val cacheId = "cs:aznude:${enc(pageUrl)}"
-        customMetaCache[cacheId] = Meta(
+        val warmedMeta = Meta(
             id = cacheId,
             name = pageTitle,
             title = pageTitle,
@@ -638,6 +647,8 @@ object DirectSiteScrapers {
             addonName = "AzNude",
             genres = listOf("Adult", "AzNude", if (kind == "celeb") "Actress" else "Movie"),
         )
+        customMetaCache[cacheId] = warmedMeta
+        PersistentApiCache.put(NS_DIRECT_META, cacheId, warmedMeta, TTL_DIRECT_24H)
         return detail
     }
 
@@ -875,6 +886,13 @@ object DirectSiteScrapers {
         customMetaCache[id]?.let { existing ->
             if (!id.startsWith("cs:aznude:") || !existing.poster.isNullOrBlank()) return existing
         }
+        PersistentApiCache.get(NS_DIRECT_META, id, Meta::class.java)?.let { cached ->
+            val existing = cached.value
+            if (!id.startsWith("cs:aznude:") || !existing.poster.isNullOrBlank()) {
+                customMetaCache[id] = existing
+                return existing
+            }
+        }
         if (id.startsWith("cs:aznude:")) {
             runCatching { scrapeAzNudeDetail(id) }.getOrNull()?.let { det ->
                 val resolvedId = encodeAzNudeId(det.pageUrl)
@@ -894,6 +912,8 @@ object DirectSiteScrapers {
                 )
                 customMetaCache[id] = meta
                 customMetaCache[resolvedId] = meta
+                PersistentApiCache.put(NS_DIRECT_META, id, meta, TTL_DIRECT_24H)
+                PersistentApiCache.put(NS_DIRECT_META, resolvedId, meta, TTL_DIRECT_24H)
                 return meta
             }
         }

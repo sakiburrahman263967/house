@@ -107,8 +107,8 @@ object StremioAddonManager {
         return removed
     }
 
-    suspend fun checkHealth(): List<AddonHealthItem> =
-        client.checkAddonsHealth(LocalSourcesStore.getAddons())
+    suspend fun checkHealth(forceRefresh: Boolean = false): List<AddonHealthItem> =
+        client.checkAddonsHealth(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
     suspend fun refreshAllManifests(): List<AddonInfo> {
         client.invalidateManifestCache(null)
@@ -136,17 +136,18 @@ object StremioAddonManager {
             cat.safeGenres.any { it.contains("adult", true) || it.contains("erotica", true) || it.contains("nsfw", true) }
     }
 
-    suspend fun fetchCatalogDefinitions(): List<Catalog> =
-        client.fetchAllCatalogDefinitions(LocalSourcesStore.getAddons())
+    suspend fun fetchCatalogDefinitions(forceRefresh: Boolean = false): List<Catalog> =
+        client.fetchAllCatalogDefinitions(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
-    suspend fun fetchAddonHomeCatalogs(): List<Catalog> =
-        client.fetchAddonHomeCatalogs(LocalSourcesStore.getAddons())
+    suspend fun fetchAddonHomeCatalogs(forceRefresh: Boolean = false): List<Catalog> =
+        client.fetchAddonHomeCatalogs(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
     suspend fun fetchCatalog(
         addonId: String,
         type: String,
         catalogId: String,
         extra: Map<String, String> = emptyMap(),
+        forceRefresh: Boolean = false,
     ): List<Meta> {
         val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
         var addon = enabledAddons.firstOrNull {
@@ -162,7 +163,7 @@ object StremioAddonManager {
             }
         }
         if (addon == null) return emptyList()
-        return client.fetchCatalogItems(addon, type, catalogId, extra)
+        return client.fetchCatalogItems(addon, type, catalogId, extra, forceRefresh = forceRefresh)
     }
 
     suspend fun fetchMetaFromAddons(type: String, id: String): Meta? = coroutineScope {

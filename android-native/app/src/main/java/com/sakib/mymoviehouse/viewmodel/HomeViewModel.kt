@@ -3,6 +3,7 @@ package com.sakib.mymoviehouse.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Meta
@@ -12,6 +13,7 @@ import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class HomeCategoryFilter(val key: String, val label: String) {
     ALL("all", "All Content"),
@@ -170,39 +173,90 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         cachedHomeRows = emptyList()
         allCatalogDefs = emptyList()
         cloudStreamDefs = emptyList()
-        load(keepExistingRows = _uiState.value is HomeUiState.Success)
+        load(keepExistingRows = _uiState.value is HomeUiState.Success, forceRefresh = false)
     }
 
-    fun load(keepExistingRows: Boolean = false) {
+    fun load(keepExistingRows: Boolean = false, forceRefresh: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val current = _uiState.value
-            if (keepExistingRows && current is HomeUiState.Success) {
-                _uiState.value = current.copy(isUpdatingRows = true)
+            val cachedSnapshot = if (!forceRefresh) {
+                withContext(Dispatchers.IO) { repository.getCachedHomeSnapshot(allowStale = true) }
             } else {
-                _uiState.value = HomeUiState.Loading
+                null
             }
+
+            if (cachedSnapshot != null) {
+                cachedHomeRows = cachedSnapshot.value.homeRows
+                allCatalogDefs = cachedSnapshot.value.catalogDefs.filterNot { it.isSearchRequired }
+                liveTvCount = cachedSnapshot.value.iptvCount
+                AppLogger.addon("HomeViewModel CACHE HIT -> rows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}, expired=${cachedSnapshot.isExpired}")
+                applyCategoryFilter(_categoryFilter.value, isUpdatingRows = cachedSnapshot.isExpired)
+                if (!cachedSnapshot.isExpired) {
+                    return@launch
+                }
+            } else {
+                val current = _uiState.value
+                if (keepExistingRows && current is HomeUiState.Success) {
+                    _uiState.value = current.copy(isUpdatingRows = true)
+                } else {
+                    _uiState.value = HomeUiState.Loading
+                }
+            }
+
+            if (forceRefresh) {
+                withContext(Dispatchers.IO) {
+                    PersistentApiCache.invalidateNamespace("home_snapshot")
+                    PersistentApiCache.invalidateNamespace("cs_catalog")
+                    PersistentApiCache.invalidateNamespace("tmdb_catalog")
+                    PersistentApiCache.invalidateNamespace("tmdb_platform")
+                }
+                if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                    loadPlatformContent(_platformState.value.selectedPlatform)
+                }
+            }
+
+            val networkForce = forceRefresh || (cachedSnapshot?.isExpired == true)
             try {
                 cloudStreamDefs = emptyList()
                 val (homeRows, catalogDefs, iptvCount) = coroutineScope {
-                    val homeDeferred = async { repository.fetchCatalogRows() }
+                    val homeDeferred = async { repository.fetchCatalogRows(forceRefresh = networkForce) }
                     val defsDeferred = async {
-                        runCatching { repository.fetchAllCatalogDefinitions() }.getOrDefault(emptyList())
+                        runCatching { repository.fetchAllCatalogDefinitions(forceRefresh = networkForce) }.getOrDefault(emptyList())
                     }
                     val iptvDeferred = async {
                         runCatching { repository.fetchIptvChannels().total }.getOrDefault(0)
                     }
                     Triple(homeDeferred.await(), defsDeferred.await(), iptvDeferred.await())
                 }
-                cachedHomeRows = homeRows
-                allCatalogDefs = catalogDefs.filterNot { it.isSearchRequired }
-                liveTvCount = iptvCount
-                AppLogger.addon("HomeViewModel rows reloaded -> homeRows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}")
-                applyCategoryFilter(_categoryFilter.value)
+                val filteredDefs = catalogDefs.filterNot { it.isSearchRequired }
+                if (homeRows.isNotEmpty() || filteredDefs.isNotEmpty() || cachedHomeRows.isEmpty()) {
+                    cachedHomeRows = homeRows
+                    allCatalogDefs = filteredDefs
+                    liveTvCount = iptvCount
+                    withContext(Dispatchers.IO) {
+                        repository.saveHomeSnapshot(homeRows, filteredDefs, iptvCount)
+                    }
+                    AppLogger.addon("HomeViewModel rows reloaded -> homeRows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}")
+                    applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
+                } else {
+                    val current = _uiState.value
+                    if (current is HomeUiState.Success) {
+                        _uiState.value = current.copy(isUpdatingRows = false)
+                    } else {
+                        applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
+                    }
+                }
             } catch (e: Exception) {
-                _uiState.value = HomeUiState.Error(
-                    ApiErrorParser.format(e, "Failed to load Home catalogs")
-                )
+                if (cachedHomeRows.isNotEmpty() || _uiState.value is HomeUiState.Success) {
+                    val current = _uiState.value
+                    if (current is HomeUiState.Success) {
+                        _uiState.value = current.copy(isUpdatingRows = false)
+                    }
+                } else {
+                    _uiState.value = HomeUiState.Error(
+                        ApiErrorParser.format(e, "Failed to load Home catalogs")
+                    )
+                }
             }
         }
     }
@@ -224,7 +278,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         }
     }
 
-    private fun applyCategoryFilter(filter: HomeCategoryFilter) {
+    private fun applyCategoryFilter(filter: HomeCategoryFilter, isUpdatingRows: Boolean = false) {
         filterJob?.cancel()
         filterJob = viewModelScope.launch {
             val allAdultDefs = allCatalogDefs.filter { isAdultCatalog(it) }
@@ -300,7 +354,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 totalCatalogCount = allCatalogDefs.size.coerceAtLeast(cachedHomeRows.size),
                 totalAdultCatalogCount = allAdultDefs.size,
                 liveTvChannelCount = liveTvCount,
-                isUpdatingRows = false,
+                isUpdatingRows = isUpdatingRows,
             )
         }
     }

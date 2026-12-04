@@ -485,7 +485,14 @@ private fun DownloadItemCard(
         ((item.downloadedBytes * 100) / item.totalBytes).coerceIn(0, 100).toInt()
     } else 0
 
-    val segments by DownloadManager.observeSegments(context, item.id).collectAsStateWithLifecycle(emptyList())
+    val isRunningOrPaused = item.status == DownloadStatus.DOWNLOADING ||
+        item.status == DownloadStatus.PROBING ||
+        item.status == DownloadStatus.PAUSED
+    val segments by if (isRunningOrPaused) {
+        DownloadManager.observeSegments(context, item.id).collectAsStateWithLifecycle(emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
 
     GlassCard(
         modifier = Modifier
@@ -508,12 +515,20 @@ private fun DownloadItemCard(
                         .background(GlassColors.GlassFillStrong),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!item.posterUrl.isNullOrBlank()) {
+                    val posterUrl = item.posterUrl
+                    if (!posterUrl.isNullOrBlank()) {
+                        val posterReq = remember(context, posterUrl) {
+                            ImageRequest.Builder(context)
+                                .data(posterUrl)
+                                .size(160, 225)
+                                .allowRgb565(true)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(item.posterUrl)
-                                .crossfade(true)
-                                .build(),
+                            model = posterReq,
                             contentDescription = item.title,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,

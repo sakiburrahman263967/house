@@ -5,11 +5,17 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +66,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PrefsStore.init(applicationContext)
         enableEdgeToEdge()
+        enableHighRefreshRate120Hz()
         setContent {
             LiquidGlassTheme {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -124,6 +131,22 @@ class MainActivity : ComponentActivity() {
                             navController = navController,
                             startDestination = AppNavTab.HOME.route,
                             modifier = Modifier.fillMaxSize(),
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = 0.98f,
+                                        animationSpec = tween(150, easing = FastOutSlowInEasing),
+                                    )
+                            },
+                            exitTransition = {
+                                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
+                            },
+                            popEnterTransition = {
+                                fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                            },
+                            popExitTransition = {
+                                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
+                            },
                         ) {
                             composable(AppNavTab.HOME.route) {
                                 HomeScreen(
@@ -434,6 +457,46 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        enableHighRefreshRate120Hz()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableHighRefreshRate120Hz()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableHighRefreshRate120Hz() {
+        runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display ?: windowManager?.defaultDisplay
+            } else {
+                windowManager?.defaultDisplay
+            } ?: return
+
+            val currentMode = activeDisplay.mode
+            val supportedModes = activeDisplay.supportedModes
+            if (supportedModes.isEmpty()) return
+
+            val sameResolutionModes = supportedModes.filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }.ifEmpty { supportedModes.toList() }
+
+            val bestMode = sameResolutionModes.maxByOrNull { it.refreshRate } ?: return
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != bestMode.modeId || attrs.preferredRefreshRate != bestMode.refreshRate) {
+                attrs.preferredDisplayModeId = bestMode.modeId
+                attrs.preferredRefreshRate = bestMode.refreshRate
+                window.attributes = attrs
             }
         }
     }

@@ -3,6 +3,7 @@ package com.sakib.mymoviehouse.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddIptvPlaylistRequest
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
@@ -14,6 +15,7 @@ import com.sakib.mymoviehouse.data.model.EmbyServerConfig
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.model.ProviderResourceItem
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
+import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +143,9 @@ data class SettingsUiState(
     val isLoadingCatalogs: Boolean = false,
     val catalogMessage: String? = null,
     val sectionSearch: String = "",
+    // Persistent API/Addon/Resource Cache
+    val apiCacheEntryCount: Int = 0,
+    val apiCacheBytes: Long = 0L,
 ) {
     val filteredProviders: List<ProviderResourceItem>
         get() {
@@ -276,6 +281,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                     val loadedCs3 = runCatching { repository.getLoadedCs3Keys() }.getOrDefault(emptySet())
                     val ftps = runCatching { repository.fetchFtpServers() }.getOrDefault(emptyList())
                     val embys = runCatching { repository.fetchEmbyServers() }.getOrDefault(emptyList())
+                    val cacheStats = runCatching { PersistentApiCache.getCacheStats() }.getOrDefault(0 to 0L)
 
                     SettingsLoadedSnapshot(
                         config = config,
@@ -291,6 +297,8 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                         browseable = browseable,
                         effectiveKeys = effectiveKeys,
                         defaultExpanded = defaultExpanded,
+                        apiCacheEntryCount = cacheStats.first,
+                        apiCacheBytes = cacheStats.second,
                     )
                 }
 
@@ -311,6 +319,8 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                     allCatalogs = loaded.browseable,
                     enabledSectionKeys = loaded.effectiveKeys,
                     expandedCatalogGroups = loaded.defaultExpanded,
+                    apiCacheEntryCount = loaded.apiCacheEntryCount,
+                    apiCacheBytes = loaded.apiCacheBytes,
                     isLoadingCatalogs = false,
                 )
             } catch (e: Exception) {
@@ -336,6 +346,8 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
         val browseable: List<Catalog>,
         val effectiveKeys: Set<String>,
         val defaultExpanded: Set<String>,
+        val apiCacheEntryCount: Int,
+        val apiCacheBytes: Long,
     )
 
     private data class FiveTuple<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
@@ -402,8 +414,8 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
             _uiState.value = _uiState.value.copy(isRefreshingAddons = true)
             try {
                 val updated = repository.refreshAddons()
-                val health = repository.fetchAddonsHealth()
-                val browseable = runCatching { repository.fetchAllCatalogDefinitions() }
+                val health = repository.fetchAddonsHealth(forceRefresh = true)
+                val browseable = runCatching { repository.fetchAllCatalogDefinitions(forceRefresh = true) }
                     .getOrDefault(_uiState.value.allCatalogs)
                     .filterNot { it.isSearchRequired }
                     .distinctBy { it.catalogKey }
@@ -850,6 +862,33 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun setPreferredAudio(a: String) = PrefsStore.setPreferredAudio(a)
     fun clearWatchlist() = PrefsStore.clearWatchlist()
     fun clearContinueWatching() = PrefsStore.clearWatchProgress()
+
+    fun refreshApiCacheStats() {
+        viewModelScope.launch {
+            val stats = withContext(Dispatchers.IO) {
+                runCatching { PersistentApiCache.getCacheStats() }.getOrDefault(0 to 0L)
+            }
+            _uiState.value = _uiState.value.copy(
+                apiCacheEntryCount = stats.first,
+                apiCacheBytes = stats.second,
+            )
+        }
+    }
+
+    fun clearApiCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                PersistentApiCache.clearAll()
+                StremioAddonManager.invalidateManifestCache(null)
+            }
+            _uiState.value = _uiState.value.copy(
+                apiCacheEntryCount = 0,
+                apiCacheBytes = 0L,
+                statusMessage = "Cleared cached API, addon & resource data.",
+                isStatusError = false,
+            )
+        }
+    }
 
     // Download engine setters
     fun setDownloadQuality(q: String) = PrefsStore.setDownloadQuality(q)

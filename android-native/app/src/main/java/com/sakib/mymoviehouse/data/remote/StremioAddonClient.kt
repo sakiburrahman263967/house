@@ -1,5 +1,6 @@
 package com.sakib.mymoviehouse.data.remote
 
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.model.AddonConfig
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
 import com.sakib.mymoviehouse.data.model.AddonManifest
@@ -47,37 +48,67 @@ class StremioAddonClient {
         if (manifestUrl.isNullOrBlank()) {
             val size = manifestCache.size
             manifestCache.clear()
+            PersistentApiCache.invalidateNamespace(NS_MANIFEST)
+            PersistentApiCache.invalidateNamespace(NS_CATALOG_ITEMS)
             AppLogger.addon("manifestCache cleared (entries=$size)")
         } else {
             val clean = manifestUrl.trim()
             manifestCache.remove(clean)
+            PersistentApiCache.invalidate(NS_MANIFEST, clean)
             AppLogger.addon("manifestCache invalidated host=${AppLogger.maskUrl(clean)}")
         }
     }
 
     suspend fun fetchManifest(addon: AddonConfig, forceRefresh: Boolean = false): AddonManifest? {
         val now = System.currentTimeMillis()
+        var staleDiskFallback: AddonManifest? = null
         if (!forceRefresh) {
             manifestCache[addon.manifestUrl]?.let {
                 if (now - it.timestamp < MANIFEST_TTL_MS) return it.manifest
+                staleDiskFallback = it.manifest
+            }
+            PersistentApiCache.get(
+                namespace = NS_MANIFEST,
+                key = addon.manifestUrl,
+                clazz = AddonManifest::class.java,
+                allowStale = true,
+            )?.let { cached ->
+                if (!cached.isExpired) {
+                    manifestCache[addon.manifestUrl] = CachedManifest(cached.value, cached.savedAtMs)
+                    return cached.value
+                }
+                staleDiskFallback = cached.value
             }
         }
         return try {
-            val manifest = HttpClients.getJson<AddonManifest>(addon.manifestUrl) ?: return null
+            val manifest = HttpClients.getJson<AddonManifest>(addon.manifestUrl)
+                ?: return staleDiskFallback
             manifestCache[addon.manifestUrl] = CachedManifest(manifest, now)
+            PersistentApiCache.put(NS_MANIFEST, addon.manifestUrl, manifest, MANIFEST_TTL_MS)
             AppLogger.addon("fetchManifest ok name=${manifest.name ?: addon.name} catalogs=${manifest.safeCatalogs.size} host=${AppLogger.maskUrl(addon.manifestUrl)}")
             manifest
         } catch (e: Exception) {
             AppLogger.addonError("fetchManifest failed host=${AppLogger.maskUrl(addon.manifestUrl)}: ${e.localizedMessage}", e)
-            null
+            staleDiskFallback
         }
     }
 
-    suspend fun checkAddonsHealth(addons: List<AddonConfig>): List<AddonHealthItem> = coroutineScope {
+    suspend fun checkAddonsHealth(
+        addons: List<AddonConfig>,
+        forceRefresh: Boolean = false,
+    ): List<AddonHealthItem> = coroutineScope {
         addons.map { addon ->
             async {
+                val healthKey = "${addon.id}|${addon.manifestUrl}|${addon.enabled}"
+                if (!forceRefresh) {
+                    PersistentApiCache.get(
+                        namespace = NS_HEALTH,
+                        key = healthKey,
+                        clazz = AddonHealthItem::class.java,
+                    )?.let { return@async it.value }
+                }
                 val (ok, latency, err) = HttpClients.timedGetString(addon.manifestUrl)
-                AddonHealthItem(
+                val item = AddonHealthItem(
                     id = addon.id,
                     name = addon.name,
                     status = if (ok) "ok" else "error",
@@ -85,14 +116,21 @@ class StremioAddonClient {
                     error = if (ok) null else (err ?: "Unreachable"),
                     enabled = addon.enabled,
                 )
+                if (ok) {
+                    PersistentApiCache.put(NS_HEALTH, healthKey, item, HEALTH_TTL_MS)
+                }
+                item
             }
         }.awaitAll()
     }
 
-    suspend fun fetchAllCatalogDefinitions(addons: List<AddonConfig>): List<Catalog> = coroutineScope {
+    suspend fun fetchAllCatalogDefinitions(
+        addons: List<AddonConfig>,
+        forceRefresh: Boolean = false,
+    ): List<Catalog> = coroutineScope {
         addons.filter { it.enabled }.map { addon ->
             async {
-                val manifest = fetchManifest(addon) ?: return@async emptyList()
+                val manifest = fetchManifest(addon, forceRefresh = forceRefresh) ?: return@async emptyList()
                 val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
                 val base = baseUrlOf(addon.manifestUrl)
                 manifest.safeCatalogs
@@ -120,7 +158,10 @@ class StremioAddonClient {
      * Fetches Home catalog rows EXCLUSIVELY from the manifests of enabled Stremio/Nuvio addons.
      * Works completely independently of TMDB API keys and never mixes external default sources.
      */
-    suspend fun fetchAddonHomeCatalogs(addons: List<AddonConfig>): List<Catalog> = coroutineScope {
+    suspend fun fetchAddonHomeCatalogs(
+        addons: List<AddonConfig>,
+        forceRefresh: Boolean = false,
+    ): List<Catalog> = coroutineScope {
         val enabled = addons.filter { it.enabled }
         if (enabled.isEmpty()) {
             AppLogger.addon("fetchAddonHomeCatalogs skipped (0 enabled addons)")
@@ -129,7 +170,7 @@ class StremioAddonClient {
 
         val rows = enabled.map { addon ->
             async {
-                val manifest = fetchManifest(addon) ?: return@async emptyList()
+                val manifest = fetchManifest(addon, forceRefresh = forceRefresh) ?: return@async emptyList()
                 val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
                 val base = baseUrlOf(addon.manifestUrl)
                 val browseableDefs = manifest.safeCatalogs
@@ -139,7 +180,12 @@ class StremioAddonClient {
 
                 browseableDefs.map { cat ->
                     async {
-                        val items = fetchCatalogItems(addon, cat.type, cat.id).take(25).map { meta ->
+                        val items = fetchCatalogItems(
+                            addon = addon,
+                            type = cat.type,
+                            catalogId = cat.id,
+                            forceRefresh = forceRefresh,
+                        ).take(25).map { meta ->
                             meta.copy(
                                 type = meta.type.ifBlank { cat.type },
                                 addonId = meta.addonId ?: addon.id,
@@ -173,12 +219,13 @@ class StremioAddonClient {
         type: String,
         catalogId: String,
         extra: Map<String, String> = emptyMap(),
+        forceRefresh: Boolean = false,
     ): List<Meta> {
         val base = baseUrlOf(addon.manifestUrl)
         val extraSuffix = if (extra.isEmpty()) {
             ""
         } else {
-            val parts = extra.entries.joinToString("&") { (k, v) ->
+            val parts = extra.entries.sortedBy { it.key }.joinToString("&") { (k, v) ->
                 "${URLEncoder.encode(k, StandardCharsets.UTF_8.name())}=${URLEncoder.encode(v, StandardCharsets.UTF_8.name())}"
             }
             "/$parts"
@@ -186,10 +233,30 @@ class StremioAddonClient {
         val cleanType = URLEncoder.encode(type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val cleanCatalogId = URLEncoder.encode(catalogId, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val url = "$base/catalog/$cleanType/$cleanCatalogId$extraSuffix.json"
+        val cacheKey = "${addon.id}|$url"
+        var staleFallback: List<Meta>? = null
+        if (!forceRefresh) {
+            PersistentApiCache.getTyped<List<Meta>>(
+                namespace = NS_CATALOG_ITEMS,
+                key = cacheKey,
+                allowStale = true,
+            )?.let { cached ->
+                if (!cached.isExpired && cached.value.isNotEmpty()) {
+                    return cached.value
+                }
+                if (cached.value.isNotEmpty()) staleFallback = cached.value
+            }
+        }
         return try {
-            HttpClients.getJson<CatalogResponse>(url)?.metas.orEmpty()
+            val metas = HttpClients.getJson<CatalogResponse>(url)?.metas.orEmpty()
+            if (metas.isNotEmpty()) {
+                PersistentApiCache.put(NS_CATALOG_ITEMS, cacheKey, metas, CATALOG_TTL_MS)
+                metas
+            } else {
+                staleFallback.orEmpty()
+            }
         } catch (_: Exception) {
-            emptyList()
+            staleFallback.orEmpty()
         }
     }
 
@@ -520,6 +587,11 @@ class StremioAddonClient {
     }
 
     companion object {
-        private const val MANIFEST_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val NS_MANIFEST = "addon_manifest"
+        private const val NS_HEALTH = "addon_health"
+        private const val NS_CATALOG_ITEMS = "addon_catalog_items"
+        private const val MANIFEST_TTL_MS = 24L * 60L * 60L * 1000L
+        private const val HEALTH_TTL_MS = 30L * 60L * 1000L
+        private const val CATALOG_TTL_MS = 6L * 60L * 60L * 1000L
     }
 }

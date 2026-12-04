@@ -170,7 +170,7 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
             _uiState.value = _uiState.value.copy(isRefreshingHealth = true)
             try {
                 val updated = repository.refreshAddons()
-                val health = repository.fetchAddonsHealth()
+                val health = repository.fetchAddonsHealth(forceRefresh = true)
                 _uiState.value = _uiState.value.copy(
                     isRefreshingHealth = false,
                     addons = updated,

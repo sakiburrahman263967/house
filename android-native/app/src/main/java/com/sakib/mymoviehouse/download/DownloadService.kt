@@ -11,9 +11,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.sakib.mymoviehouse.MainActivity
@@ -28,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,16 +45,20 @@ class DownloadService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val activeDownloaders = ConcurrentHashMap<String, SegmentDownloader>()
     private val isQueueProcessing = AtomicBoolean(false)
     private val rescanRequested = AtomicBoolean(false)
+    private val lastNotificationUpdateMs = AtomicLong(0L)
+    private val foregroundEntered = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        isRunningFlag.set(true)
         createNotificationChannel()
-        acquireWakeLock()
+        acquireLocks()
         AppLogger.dl("DownloadService onCreate")
     }
 
@@ -66,13 +73,20 @@ class DownloadService : Service() {
             ACTION_RETRY_FAILED -> "Retrying failed downloads..."
             ACTION_PAUSE, ACTION_PAUSE_ALL, ACTION_CANCEL -> "Updating download queue..."
             ACTION_CLEAR_COMPLETED -> "Cleaning completed list..."
-            else -> "Starting download..."
+            else -> "Preparing download..."
         }
-        startForegroundCompat(
-            NOTIFICATION_ID,
-            createProgressNotification(initialTitle, 0, 0, 0),
-        )
-        AppLogger.dl("DownloadService onStartCommand action=$action id=$downloadId")
+        val startedFg = runCatching {
+            startForegroundCompat(
+                NOTIFICATION_ID,
+                createProgressNotification(initialTitle, 0, 0, 0),
+            )
+            foregroundEntered.set(true)
+            true
+        }.getOrElse { e ->
+            AppLogger.dlWarn("startForegroundCompat deferred/skipped: ${e.localizedMessage ?: e.javaClass.simpleName}")
+            false
+        }
+        AppLogger.dl("DownloadService onStartCommand action=$action id=$downloadId fg=$startedFg")
 
         when (action) {
             ACTION_PAUSE -> {
@@ -82,8 +96,9 @@ class DownloadService : Service() {
                     DownloadManager.clearProgress(it)
                 }
                 if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopForegroundSafely()
                     stopSelf(startId)
+                    return START_NOT_STICKY
                 }
             }
             ACTION_CANCEL -> {
@@ -93,8 +108,9 @@ class DownloadService : Service() {
                     DownloadManager.clearProgress(it)
                 }
                 if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopForegroundSafely()
                     stopSelf(startId)
+                    return START_NOT_STICKY
                 }
             }
             ACTION_PAUSE_ALL -> {
@@ -116,12 +132,13 @@ class DownloadService : Service() {
                             }
                         }
                     } finally {
-                        if (activeDownloaders.isEmpty()) {
-                            stopForeground(STOP_FOREGROUND_REMOVE)
+                        if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
+                            stopForegroundSafely()
                             stopSelf(startId)
                         }
                     }
                 }
+                return START_NOT_STICKY
             }
             ACTION_RESUME_ALL -> {
                 serviceScope.launch {
@@ -133,7 +150,7 @@ class DownloadService : Service() {
                             dao.updateStatus(it.id, DownloadStatus.QUEUED)
                         }
                     }
-                    triggerQueue()
+                    triggerQueue(requeueInterrupted = activeDownloaders.isEmpty())
                 }
             }
             ACTION_RETRY_FAILED -> {
@@ -144,7 +161,7 @@ class DownloadService : Service() {
                         dao.clearError(it.id)
                         dao.updateStatus(it.id, DownloadStatus.QUEUED)
                     }
-                    triggerQueue()
+                    triggerQueue(requeueInterrupted = activeDownloaders.isEmpty())
                 }
             }
             ACTION_CLEAR_COMPLETED -> {
@@ -161,35 +178,64 @@ class DownloadService : Service() {
                         }
                     } finally {
                         if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
-                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopForegroundSafely()
                             stopSelf(startId)
                         }
                     }
                 }
+                return START_NOT_STICKY
             }
             ACTION_START, ACTION_RESUME, null -> {
-                triggerQueue()
+                // If restarted by system (intent == null) or starting cold, recover any stuck PROBING/DOWNLOADING rows
+                triggerQueue(requeueInterrupted = (action == null || activeDownloaders.isEmpty()) && !isQueueProcessing.get())
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
-    private fun triggerQueue() {
+    private fun triggerQueue(requeueInterrupted: Boolean = false) {
         rescanRequested.set(true)
         if (isQueueProcessing.compareAndSet(false, true)) {
             serviceScope.launch {
-                processDownloadQueue()
+                processDownloadQueue(requeueInterrupted = requeueInterrupted)
             }
         }
     }
 
-    private fun checkNetworkPolicyError(): String? {
+    private suspend fun waitAndCheckNetworkPolicyError(): String? {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
-        val net = cm.activeNetwork ?: return "No active network connection"
-        val caps = cm.getNetworkCapabilities(net) ?: return "Network unavailable"
-        val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        val hasCell = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        // Allow brief transient gap (e.g., network handoff / VPN handshake) before failing
+        var attempts = 0
+        while (attempts < 8) {
+            val activeNet = cm.activeNetwork
+            val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return evaluateTransportPolicy(cm, caps)
+            }
+            // Fallback scan of allNetworks in case activeNetwork lags behind VPN/network switch
+            val anyValidCaps = cm.allNetworks.asSequence()
+                .mapNotNull { cm.getNetworkCapabilities(it) }
+                .firstOrNull { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+            if (anyValidCaps != null) {
+                return evaluateTransportPolicy(cm, anyValidCaps)
+            }
+            attempts++
+            delay(500L)
+        }
+        return "No active network connection"
+    }
+
+    private fun evaluateTransportPolicy(cm: ConnectivityManager, activeCaps: NetworkCapabilities): String? {
+        val allCaps = cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }
+        val hasWifi = activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            allCaps.any {
+                (it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        val hasCell = activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+
         if (PrefsStore.downloadWifiOnly.value && !hasWifi) {
             return "Waiting for Wi-Fi (Wi-Fi Only is enabled in Settings)"
         }
@@ -199,20 +245,24 @@ class DownloadService : Service() {
         return null
     }
 
-    private suspend fun processDownloadQueue() {
+    private suspend fun processDownloadQueue(requeueInterrupted: Boolean = false) {
         val database = DownloadDatabase.getInstance(applicationContext)
         val dao = database.downloadDao()
         val dequeueMutex = Mutex()
         var networkSession: BoundNetworkSession? = null
 
         try {
-            val policyError = checkNetworkPolicyError()
-            if (policyError != null) {
-                AppLogger.dlWarn("DownloadService paused queue due to policy: $policyError")
-                val pending = dao.getNextQueuedDownload()
-                if (pending != null) {
-                    dao.updateFailed(pending.id, policyError)
-                }
+            if (requeueInterrupted) {
+                runCatching { dao.requeueInterruptedDownloads() }
+            }
+
+            // Tiny yield to let any concurrently finishing Room insert from enqueueDownload commit cleanly
+            if (dao.getNextQueuedDownload() == null) {
+                delay(120L)
+            }
+
+            if (dao.getNextQueuedDownload() == null && !rescanRequested.get()) {
+                AppLogger.dl("DownloadService queue empty at startup, exiting cleanly")
                 return
             }
 
@@ -221,11 +271,13 @@ class DownloadService : Service() {
                 PrefsStore.downloadAllowMobile.value
             val stallTimeoutSec = PrefsStore.downloadStallTimeout.value.coerceIn(5, 120)
             if (multiBoost) {
-                networkSession = NetworkBinder.acquireSession(
-                    context = applicationContext,
-                    enableCellularBoost = true,
-                    readTimeoutSec = stallTimeoutSec.toLong(),
-                )
+                networkSession = runCatching {
+                    NetworkBinder.acquireSession(
+                        context = applicationContext,
+                        enableCellularBoost = true,
+                        readTimeoutSec = stallTimeoutSec.toLong(),
+                    )
+                }.getOrNull()
             }
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
@@ -249,10 +301,11 @@ class DownloadService : Service() {
                                     }
                                 } ?: break
 
-                                val netPolicyErr = checkNetworkPolicyError()
+                                val netPolicyErr = waitAndCheckNetworkPolicyError()
                                 if (netPolicyErr != null) {
+                                    AppLogger.dlWarn("DownloadService policy blocked id=${nextItem.id}: $netPolicyErr")
                                     dao.updateFailed(nextItem.id, netPolicyErr)
-                                    break
+                                    continue
                                 }
 
                                 AppLogger.dl("DownloadService dequeued id=${nextItem.id} title=${nextItem.title}")
@@ -314,17 +367,25 @@ class DownloadService : Service() {
             }
         } finally {
             runCatching { networkSession?.release() }
+            val hasPending = runCatching { dao.getNextQueuedDownload() != null }.getOrDefault(false)
             isQueueProcessing.set(false)
-            if (rescanRequested.get()) {
-                triggerQueue()
+            if (rescanRequested.get() || hasPending) {
+                triggerQueue(requeueInterrupted = false)
             } else if (activeDownloaders.isEmpty()) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopForegroundSafely()
                 stopSelf()
             }
         }
     }
 
     private fun updateProgressNotification(title: String, progressPct: Int, downloadedBytes: Long, speedBps: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastNotificationUpdateMs.get()
+        if (progressPct in 1..99 && now - prev < 650L) {
+            return
+        }
+        lastNotificationUpdateMs.set(now)
+
         runCatching {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val speedMb = speedBps / (1024f * 1024f)
@@ -335,10 +396,19 @@ class DownloadService : Service() {
                 String.format(Locale.US, "%.1f MB • %.2f MB/s", mb, speedMb)
             }
 
+            val intent = Intent(this, MainActivity::class.java)
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Downloading $title")
                 .setContentText(contentText)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentIntent(pendingIntent)
                 .setProgress(100, progressPct, progressPct == 0 && downloadedBytes > 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -361,10 +431,11 @@ class DownloadService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
-            .setContentText("Initializing download...")
+            .setContentText("Connecting to server...")
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
     }
 
@@ -373,6 +444,12 @@ class DownloadService : Service() {
             startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(id, notification)
+        }
+    }
+
+    private fun stopForegroundSafely() {
+        if (foregroundEntered.compareAndSet(true, false)) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         }
     }
 
@@ -397,17 +474,19 @@ class DownloadService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val timeoutNotification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Download Paused (System Budget)")
-            .setContentText("Tap to resume download")
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentIntent(resumePending)
-            .setAutoCancel(true)
-            .build()
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val timeoutNotification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Download Paused (System Budget)")
+                .setContentText("Tap to resume download")
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentIntent(resumePending)
+                .setAutoCancel(true)
+                .build()
 
-        manager.notify(TIMEOUT_NOTIFICATION_ID, timeoutNotification)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+            manager.notify(TIMEOUT_NOTIFICATION_ID, timeoutNotification)
+        }
+        stopForegroundSafely()
         stopSelf(startId)
     }
 
@@ -425,20 +504,37 @@ class DownloadService : Service() {
         }
     }
 
-    private fun acquireWakeLock() {
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyMovieHouse:DownloadWakeLock")?.apply {
             setReferenceCounted(false)
             acquire(6 * 60 * 60 * 1000L)
         }
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = runCatching {
+            wm?.createWifiLock(wifiMode, "MyMovieHouse:DownloadWifiLock")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
     }
 
     override fun onDestroy() {
+        isRunningFlag.set(false)
+        foregroundEntered.set(false)
         super.onDestroy()
         AppLogger.dl("DownloadService onDestroy")
         serviceScope.cancel()
-        wakeLock?.let { if (it.isHeld) it.release() }
+        runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
         wakeLock = null
+        runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
+        wifiLock = null
     }
 
     companion object {
@@ -457,6 +553,10 @@ class DownloadService : Service() {
 
         const val EXTRA_DOWNLOAD_ID = "download_id"
         const val EXTRA_DELETE_FILES = "delete_files"
+
+        private val isRunningFlag = AtomicBoolean(false)
+
+        fun isServiceRunning(): Boolean = isRunningFlag.get()
 
         fun startDownload(context: Context, downloadId: String) {
             sendAction(context, ACTION_START, downloadId)
@@ -487,12 +587,13 @@ class DownloadService : Service() {
         }
 
         fun clearCompleted(context: Context, deleteFiles: Boolean) {
-            val intent = Intent(context, DownloadService::class.java).apply {
+            val appCtx = context.applicationContext
+            val intent = Intent(appCtx, DownloadService::class.java).apply {
                 action = ACTION_CLEAR_COMPLETED
                 putExtra(EXTRA_DELETE_FILES, deleteFiles)
             }
             runCatching {
-                ContextCompat.startForegroundService(context.applicationContext, intent)
+                ContextCompat.startForegroundService(appCtx, intent)
             }.onFailure { e ->
                 AppLogger.dlError("DownloadService.clearCompleted failed: ${e.localizedMessage}", e)
             }
@@ -508,7 +609,12 @@ class DownloadService : Service() {
             runCatching {
                 ContextCompat.startForegroundService(appCtx, intent)
             }.onFailure { e ->
-                AppLogger.dlError("startForegroundService failed action=$action: ${e.localizedMessage}", e)
+                AppLogger.dlWarn("startForegroundService failed action=$action (${e.localizedMessage}) -> trying startService")
+                runCatching {
+                    appCtx.startService(intent)
+                }.onFailure { e2 ->
+                    AppLogger.dlError("startService fallback failed action=$action: ${e2.localizedMessage}", e2)
+                }
             }
         }
     }

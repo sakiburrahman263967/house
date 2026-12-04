@@ -41,6 +41,9 @@ interface DownloadDao {
     @Query("UPDATE download_items SET errorMessage = NULL, updatedAt = :updatedAt WHERE id = :id")
     suspend fun clearError(id: String, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE download_items SET status = 'QUEUED', updatedAt = :updatedAt WHERE status IN ('PROBING', 'DOWNLOADING')")
+    suspend fun requeueInterruptedDownloads(updatedAt: Long = System.currentTimeMillis())
+
     @Query(
         "UPDATE download_items SET totalBytes = :totalBytes, acceptRanges = :acceptRanges, " +
             "etag = :etag, lastModified = :lastModified, streamUrl = :streamUrl, " +

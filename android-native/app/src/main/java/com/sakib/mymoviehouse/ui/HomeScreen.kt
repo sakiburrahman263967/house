@@ -96,6 +96,14 @@ import com.sakib.mymoviehouse.viewmodel.PlatformShelfState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val HeroScrimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.14f),
+        Color(0xFF070B14).copy(alpha = 0.64f),
+        Color(0xFF070B14).copy(alpha = 0.96f),
+    )
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
@@ -165,7 +173,7 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
                         )
                     }
-                    GlassPillButton(onClick = { viewModel.load() }) {
+                    GlassPillButton(onClick = { viewModel.load(keepExistingRows = state is HomeUiState.Success, forceRefresh = true) }) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +250,7 @@ fun HomeScreen(
                 ) {
                     BackendErrorCard(
                         message = s.message,
-                        onRetry = { viewModel.load() },
+                        onRetry = { viewModel.load(forceRefresh = true) },
                         onOpenSettings = onOpenSettings,
                     )
                 }
@@ -702,15 +710,18 @@ private fun HeroSlideCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (!imageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val heroRequest = remember(context, imageUrl) {
+                    ImageRequest.Builder(context)
                         .data(imageUrl)
                         .size(720, 405)
                         .allowRgb565(true)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .crossfade(false)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = heroRequest,
                     contentDescription = meta.displayTitle,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -720,15 +731,7 @@ private fun HeroSlideCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.14f),
-                                Color(0xFF070B14).copy(alpha = 0.64f),
-                                Color(0xFF070B14).copy(alpha = 0.96f),
-                            )
-                        )
-                    )
+                    .background(HeroScrimBrush)
             )
 
             Column(
@@ -925,12 +928,18 @@ private fun ContinueWatchingRow(
                         ) {
                             val img = entry.backdrop ?: entry.poster
                             if (!img.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
+                                val cwRequest = remember(context, img) {
+                                    ImageRequest.Builder(context)
                                         .data(img)
+                                        .size(420, 212)
+                                        .allowRgb565(true)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
                                         .diskCachePolicy(CachePolicy.ENABLED)
-                                        .build(),
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = cwRequest,
                                     contentDescription = entry.title,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,

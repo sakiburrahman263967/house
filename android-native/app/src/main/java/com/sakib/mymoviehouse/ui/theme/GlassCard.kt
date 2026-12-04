@@ -24,6 +24,10 @@ import androidx.compose.ui.unit.dp
 
 val PillShape = RoundedCornerShape(50)
 
+private val DefaultGlassFillBrush = Brush.verticalGradient(
+    listOf(GlassColors.GlassFillStrong, GlassColors.GlassFill)
+)
+
 /**
  * Apple VisionOS "Liquid Glass Neumorphism" container:
  * - Translucent vertical glass sheen
@@ -36,9 +40,7 @@ fun GlassCard(
     shape: Shape = RoundedCornerShape(24.dp),
     @Suppress("UNUSED_PARAMETER") blur: Dp = 0.dp,
     contentPadding: Dp = 16.dp,
-    fillBrush: Brush = Brush.verticalGradient(
-        listOf(GlassColors.GlassFillStrong, GlassColors.GlassFill)
-    ),
+    fillBrush: Brush = DefaultGlassFillBrush,
     borderColor: Color = GlassColors.GlassBorder,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,

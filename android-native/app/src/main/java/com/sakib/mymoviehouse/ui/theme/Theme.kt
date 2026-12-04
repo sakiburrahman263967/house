@@ -2,18 +2,29 @@ package com.sakib.mymoviehouse.ui.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+private val BackgroundVerticalBrush = Brush.verticalGradient(
+    colors = listOf(
+        GlassColors.BackgroundTop,
+        GlassColors.BackgroundMid,
+        GlassColors.BackgroundBottom,
+    )
+)
+
+private val OrbBlueStops = listOf(GlassColors.OrbBlue.copy(alpha = 0.55f), Color.Transparent)
+private val OrbCyanStops = listOf(GlassColors.OrbCyan.copy(alpha = 0.45f), Color.Transparent)
+private val OrbIndigoStops = listOf(GlassColors.OrbIndigo.copy(alpha = 0.50f), Color.Transparent)
 
 /** Apple VisionOS "Liquid Glass Neumorphism" theme. */
 @Composable
@@ -34,52 +45,36 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
 }
 
-/** Deep spatial gradient backdrop with soft radial ambient light orbs behind glass layers. */
+/** Deep spatial gradient backdrop with cached radial ambient light orbs behind glass layers. */
 @Composable
 fun LiquidGlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        GlassColors.BackgroundTop,
-                        GlassColors.BackgroundMid,
-                        GlassColors.BackgroundBottom,
-                    )
-                )
-            )
+            .background(BackgroundVerticalBrush)
     ) {
-        // Radial gradients naturally feather to transparent without heavy blur passes
-        Box(
+        Spacer(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(x = (-80).dp, y = (-60).dp)
-                .size(320.dp)
-                .background(
-                    Brush.radialGradient(listOf(GlassColors.OrbBlue.copy(alpha = 0.55f), Color.Transparent)),
-                    shape = CircleShape
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 90.dp, y = 140.dp)
-                .size(280.dp)
-                .background(
-                    Brush.radialGradient(listOf(GlassColors.OrbCyan.copy(alpha = 0.45f), Color.Transparent)),
-                    shape = CircleShape
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = 120.dp)
-                .size(340.dp)
-                .background(
-                    Brush.radialGradient(listOf(GlassColors.OrbIndigo.copy(alpha = 0.50f), Color.Transparent)),
-                    shape = CircleShape
-                )
+                .fillMaxSize()
+                .drawWithCache {
+                    val blueRadius = 160.dp.toPx()
+                    val blueCenter = Offset(80.dp.toPx(), 100.dp.toPx())
+                    val blueBrush = Brush.radialGradient(OrbBlueStops, center = blueCenter, radius = blueRadius)
+
+                    val cyanRadius = 140.dp.toPx()
+                    val cyanCenter = Offset(size.width - 50.dp.toPx(), 280.dp.toPx())
+                    val cyanBrush = Brush.radialGradient(OrbCyanStops, center = cyanCenter, radius = cyanRadius)
+
+                    val indigoRadius = 170.dp.toPx()
+                    val indigoCenter = Offset(size.width * 0.5f, size.height - 50.dp.toPx())
+                    val indigoBrush = Brush.radialGradient(OrbIndigoStops, center = indigoCenter, radius = indigoRadius)
+
+                    onDrawBehind {
+                        drawCircle(brush = blueBrush, radius = blueRadius, center = blueCenter)
+                        drawCircle(brush = cyanBrush, radius = cyanRadius, center = cyanCenter)
+                        drawCircle(brush = indigoBrush, radius = indigoRadius, center = indigoCenter)
+                    }
+                }
         )
         content()
     }

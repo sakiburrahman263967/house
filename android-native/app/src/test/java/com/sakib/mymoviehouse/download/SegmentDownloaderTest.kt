@@ -59,6 +59,14 @@ class SegmentDownloaderTest {
             items[id]?.let { items[id] = it.copy(errorMessage = null, updatedAt = updatedAt) }
         }
 
+        override suspend fun requeueInterruptedDownloads(updatedAt: Long) {
+            items.forEach { (id, item) ->
+                if (item.status == DownloadStatus.PROBING || item.status == DownloadStatus.DOWNLOADING) {
+                    items[id] = item.copy(status = DownloadStatus.QUEUED, updatedAt = updatedAt)
+                }
+            }
+        }
+
         override suspend fun updateProbeMetadata(
             id: String,
             totalBytes: Long,
@@ -645,6 +653,170 @@ class SegmentDownloaderTest {
         assertTrue(success)
         assertTrue(target.exists())
         assertEquals(len, target.length())
+    }
+
+    @Test
+    fun testMultiConnectionFallsBackToSingleConnectionWhenRangeIgnored() = runBlocking {
+        val payloadBytes = ByteArray(1024 * 32) { ((it * 7) % 127).toByte() }
+        val len = payloadBytes.size.toLong()
+        val getCount = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Length", len)
+                }
+                val n = getCount.incrementAndGet()
+                val range = request.getHeader("Range")
+                // Initial multi-connection workers request Range; simulate server ignoring Range with 200 OK
+                if (range != null && n <= 4) {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", len)
+                        .setBody(okio.Buffer().write(payloadBytes))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Length", len)
+                    .setBody(okio.Buffer().write(payloadBytes))
+            }
+        }
+
+        val target = File(tempDir, "range_ignored_fallback.mp4")
+        val part = File(tempDir, "range_ignored_fallback.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-range-ignored",
+            title = "Range Ignored Fallback",
+            type = "movie",
+            streamUrl = server.url("/range_ignored.mp4").toString(),
+            originalUrl = server.url("/range_ignored.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 4)
+
+        assertTrue("Multi-connection must fall back cleanly to single-connection when Range is ignored", success)
+        assertTrue(target.exists())
+        assertEquals(len, target.length())
+        assertEquals(DownloadStatus.COMPLETED, fakeDao.items[item.id]?.status)
+    }
+
+    @Test
+    fun testProbe403Or416StillSucceedsViaSingleConnectionRetry() = runBlocking {
+        val payload = "Direct GET payload when HEAD=405 and Range 0-0=403"
+        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse().setResponseCode(405)
+                }
+                if (request.getHeader("Range") == "bytes=0-0") {
+                    return MockResponse().setResponseCode(403)
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "video/mp4")
+                    .setHeader("Content-Length", payloadBytes.size.toLong())
+                    .setBody(payload)
+            }
+        }
+
+        val target = File(tempDir, "probe_strict_cdn.mp4")
+        val part = File(tempDir, "probe_strict_cdn.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-probe-strict",
+            title = "Strict CDN Video",
+            type = "movie",
+            streamUrl = server.url("/strict.mp4").toString(),
+            originalUrl = server.url("/strict.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 8)
+
+        assertTrue("Should fall through inconclusive 403/405 probe and succeed via direct GET", success)
+        assertEquals(payload, target.readText())
+    }
+
+    @Test
+    fun testSingleConnectionTruncatedStreamRetriesAndResumes() = runBlocking {
+        val fullPayload = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        val fullBytes = fullPayload.toByteArray(Charsets.UTF_8)
+        val len = fullBytes.size.toLong()
+        val getAttempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", len)
+                }
+                if (request.getHeader("Range") == "bytes=0-0") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", len)
+                }
+                val attempt = getAttempts.incrementAndGet()
+                val range = request.getHeader("Range")
+                if (attempt == 1 && range == null) {
+                    // Simulate server advertising full Content-Length=36 but dropping connection after 10 bytes
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", len)
+                        .setBody(okio.Buffer().write(fullBytes, 0, 10))
+                }
+                if (range != null && range.startsWith("bytes=10-")) {
+                    val rest = fullBytes.sliceArray(10 until fullBytes.size)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 10-${len - 1}/$len")
+                        .setHeader("Content-Length", rest.size.toLong())
+                        .setBody(okio.Buffer().write(rest))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Length", len)
+                    .setBody(fullPayload)
+            }
+        }
+
+        val target = File(tempDir, "single_resume.mp4")
+        val part = File(tempDir, "single_resume.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-single-resume",
+            title = "Single Resume Video",
+            type = "movie",
+            streamUrl = server.url("/single_resume.mp4").toString(),
+            originalUrl = server.url("/single_resume.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue("Single-connection truncated stream should resume via Range and complete", success)
+        assertEquals(fullPayload, target.readText())
+        assertTrue(getAttempts.get() >= 2)
     }
 }
 

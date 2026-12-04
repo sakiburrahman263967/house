@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -173,7 +174,9 @@ object DownloadManager {
             clearProgress(downloadId)
             val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
             dao.updateStatus(downloadId, DownloadStatus.PAUSED)
-            DownloadService.pauseDownload(appCtx, downloadId)
+            if (DownloadService.isServiceRunning()) {
+                DownloadService.pauseDownload(appCtx, downloadId)
+            }
         }
     }
 
@@ -189,10 +192,14 @@ object DownloadManager {
     }
 
     fun cancelDownload(context: Context, downloadId: String, deleteFiles: Boolean = true) {
+        val appCtx = context.applicationContext
         scope.launch {
             clearProgress(downloadId)
-            DownloadService.cancelDownload(context, downloadId)
-            val dao = DownloadDatabase.getInstance(context).downloadDao()
+            if (DownloadService.isServiceRunning()) {
+                DownloadService.cancelDownload(appCtx, downloadId)
+                kotlinx.coroutines.delay(150)
+            }
+            val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
             val item = dao.getDownloadById(downloadId)
             if (item != null && deleteFiles) {
                 runCatching { File(item.partFilePath).delete() }
@@ -207,33 +214,57 @@ object DownloadManager {
     }
 
     fun pauseAll(context: Context) {
+        val appCtx = context.applicationContext
         scope.launch {
-            val dao = DownloadDatabase.getInstance(context).downloadDao()
-            val all = dao.getDownloadById("") // placeholder
             _speedMap.value = emptyMap()
             _networkSpeedMap.value = emptyMap()
             _connectionsMap.value = emptyMap()
-            DownloadService.pauseAll(context)
+            val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+            val active = dao.getActiveDownloads().firstOrNull() ?: emptyList()
+            active.forEach {
+                if (it.status == DownloadStatus.DOWNLOADING ||
+                    it.status == DownloadStatus.QUEUED ||
+                    it.status == DownloadStatus.PROBING
+                ) {
+                    dao.updateStatus(it.id, DownloadStatus.PAUSED)
+                }
+            }
+            if (DownloadService.isServiceRunning()) {
+                DownloadService.pauseAll(appCtx)
+            }
         }
     }
 
     fun resumeAll(context: Context) {
+        val appCtx = context.applicationContext
         scope.launch {
-            DownloadService.resumeAll(context)
+            DownloadService.resumeAll(appCtx)
         }
     }
 
     fun retryFailed(context: Context) {
+        val appCtx = context.applicationContext
         scope.launch {
-            DownloadService.retryFailed(context)
+            DownloadService.retryFailed(appCtx)
         }
     }
 
     fun clearWatchedOrCompleted(context: Context, deleteFiles: Boolean = false) {
+        val appCtx = context.applicationContext
         scope.launch {
-            val dao = DownloadDatabase.getInstance(context).downloadDao()
-            // We can iterate completed items and delete
-            DownloadService.clearCompleted(context, deleteFiles)
+            if (DownloadService.isServiceRunning()) {
+                DownloadService.clearCompleted(appCtx, deleteFiles)
+            } else {
+                val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+                val completed = dao.getCompletedDownloads().firstOrNull() ?: emptyList()
+                completed.forEach { item ->
+                    if (deleteFiles) {
+                        runCatching { File(item.targetFilePath).delete() }
+                        runCatching { File(item.partFilePath).delete() }
+                    }
+                    dao.deleteDownload(item.id)
+                }
+            }
         }
     }
 
@@ -269,21 +300,30 @@ object DownloadManager {
     ): DownloadItemEntity {
         val downloadDir = getDownloadDir(context)
         val cleanTitle = DownloadEngine.cleanFilename(title)
+        val cleanQuality = DownloadEngine.cleanFilename(stream.qualityBadge).ifBlank { "HD" }
         val cleanHost = DownloadEngine.maskHostName(stream.playableUrl)
+        val itemId = UUID.randomUUID().toString()
+        val shortId = itemId.take(6)
 
         val fileBaseName = if (type == "series" && seasonNumber != null && episodeNumber != null) {
-            "${cleanTitle}_S${seasonNumber}E${episodeNumber}_${stream.qualityBadge}"
+            "${cleanTitle}_S${seasonNumber}E${episodeNumber}_${cleanQuality}"
         } else {
-            "${cleanTitle}_${stream.qualityBadge}"
+            "${cleanTitle}_${cleanQuality}"
         }
 
-        val targetFile = File(downloadDir, "$fileBaseName.mp4")
-        val partFile = File(downloadDir, "$fileBaseName.mp4.part")
+        val defaultTarget = File(downloadDir, "$fileBaseName.mp4")
+        val targetFile = if (defaultTarget.exists()) {
+            File(downloadDir, "${fileBaseName}_$shortId.mp4")
+        } else {
+            defaultTarget
+        }
+        // Always keep .part path unique per download ID so retries or mirrors never corrupt each other
+        val partFile = File(downloadDir, "${fileBaseName}_$shortId.mp4.part")
 
         val initialSize = com.sakib.mymoviehouse.data.remote.StreamUrlResolver.parseSizeBytes(stream.sizeBadge)
 
         return DownloadItemEntity(
-            id = UUID.randomUUID().toString(),
+            id = itemId,
             title = title,
             type = type,
             seasonNumber = seasonNumber,

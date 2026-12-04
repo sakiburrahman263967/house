@@ -1,6 +1,7 @@
 package com.sakib.mymoviehouse.data.repository
 
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddIptvPlaylistRequest
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
@@ -46,6 +47,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 100% standalone on-device repository orchestrating TMDB, Stremio/Nuvio Addons,
@@ -89,6 +91,8 @@ open class HomeRepository {
                 }
                 PrefsStore.setTmdbApiKey(trimmed)
             }
+            PersistentApiCache.invalidateNamespace("tmdb_catalog")
+            PersistentApiCache.invalidateNamespace("tmdb_platform")
         }
         if (homeCatalogSections != null) {
             PrefsStore.setEnabledHomeSections(homeCatalogSections)
@@ -98,15 +102,47 @@ open class HomeRepository {
 
     suspend fun validateTmdbKey(key: String): Boolean = tmdbClient.validateKey(key)
 
+    data class HomeSnapshotCache(
+        val homeRows: List<Catalog> = emptyList(),
+        val catalogDefs: List<Catalog> = emptyList(),
+        val iptvCount: Int = 0,
+    )
+
+    data class CachedStreamScanResult(
+        val streams: List<Stream> = emptyList(),
+        val addonStatuses: List<AddonScanStatus> = emptyList(),
+    )
+
+    fun getCachedHomeSnapshot(allowStale: Boolean = true): PersistentApiCache.CacheResult<HomeSnapshotCache>? {
+        val sig = LocalSourcesStore.computeSourcesSignature()
+        return PersistentApiCache.get(
+            namespace = NS_HOME_SNAPSHOT,
+            key = sig,
+            clazz = HomeSnapshotCache::class.java,
+            allowStale = allowStale,
+        )?.takeIf { it.value.homeRows.isNotEmpty() || it.value.catalogDefs.isNotEmpty() }
+    }
+
+    fun saveHomeSnapshot(homeRows: List<Catalog>, catalogDefs: List<Catalog>, iptvCount: Int) {
+        if (homeRows.isEmpty() && catalogDefs.isEmpty()) return
+        val sig = LocalSourcesStore.computeSourcesSignature()
+        PersistentApiCache.put(
+            namespace = NS_HOME_SNAPSHOT,
+            key = sig,
+            value = HomeSnapshotCache(homeRows = homeRows, catalogDefs = catalogDefs, iptvCount = iptvCount),
+            ttlMs = TTL_HOME_6H,
+        )
+    }
+
     // ─── Home, Catalogs & Streaming Platforms ───
     suspend fun fetchHome(): HomeResponse {
         val rows = fetchCatalogRows()
         return HomeResponse(catalogs = rows, rows = rows)
     }
 
-    suspend fun fetchCatalogRows(): List<Catalog> = coroutineScope {
+    suspend fun fetchCatalogRows(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
         val stremioJob = async {
-            runCatching { StremioAddonManager.fetchAddonHomeCatalogs() }
+            runCatching { StremioAddonManager.fetchAddonHomeCatalogs(forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
                 .filter { it.safeItems.isNotEmpty() }
         }
@@ -120,7 +156,7 @@ open class HomeRepository {
             userRepoDefs.map { def ->
                 async {
                     val items = runCatching {
-                        fetchCatalogItems(def.addonId.orEmpty(), def.type, def.id)
+                        fetchCatalogItems(def.addonId.orEmpty(), def.type, def.id, forceRefresh = forceRefresh)
                     }.getOrDefault(emptyList())
                     def.copy(items = items)
                 }
@@ -129,9 +165,10 @@ open class HomeRepository {
         (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
     }
 
-    suspend fun fetchAllCatalogDefinitions(): List<Catalog> = coroutineScope {
+    suspend fun fetchAllCatalogDefinitions(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
         val stremioJob = async {
-            runCatching { StremioAddonManager.fetchCatalogDefinitions() }.getOrDefault(emptyList())
+            runCatching { StremioAddonManager.fetchCatalogDefinitions(forceRefresh = forceRefresh) }
+                .getOrDefault(emptyList())
         }
         val csJob = async {
             runCatching { fetchCloudStreamCatalogDefinitions() }.getOrDefault(emptyList())
@@ -237,6 +274,7 @@ open class HomeRepository {
         type: String,
         catalogId: String,
         extra: Map<String, String> = emptyMap(),
+        forceRefresh: Boolean = false,
     ): List<Meta> {
         val page = extra["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         if (addonId == "tmdb-native" || catalogId.startsWith("tmdb_")) {
@@ -245,6 +283,13 @@ open class HomeRepository {
             } else emptyList()
         }
         if (addonId.startsWith("cloudstream-", ignoreCase = true) || catalogId.startsWith("cs_")) {
+            val extraKey = extra.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
+            val csCacheKey = "$addonId|$type|$catalogId|$extraKey"
+            if (!forceRefresh) {
+                PersistentApiCache.getTyped<List<Meta>>(NS_CS_CATALOG, csCacheKey)?.let { cached ->
+                    if (cached.value.isNotEmpty()) return cached.value
+                }
+            }
             val targetKey = addonId.removePrefix("cloudstream-").ifBlank {
                 catalogId.removePrefix("cs_").removeSuffix("_series")
             }
@@ -266,7 +311,7 @@ open class HomeRepository {
                 name = targetKey,
                 tvTypes = if (targetKey.contains("film1k", true) || targetKey.contains("aznude", true)) listOf("NSFW") else listOf("Movie"),
             )
-            return DirectSiteScrapers.fetchCloudStreamPluginCatalog(
+            val scraped = DirectSiteScrapers.fetchCloudStreamPluginCatalog(
                 plugin = plugin,
                 repoName = matchedRepoName,
                 type = type,
@@ -274,8 +319,12 @@ open class HomeRepository {
                 extra = extra,
                 tmdbClient = tmdbClient,
             )
+            if (scraped.isNotEmpty()) {
+                PersistentApiCache.put(NS_CS_CATALOG, csCacheKey, scraped, TTL_HOME_6H)
+            }
+            return scraped
         }
-        return StremioAddonManager.fetchCatalog(addonId, type, catalogId, extra)
+        return StremioAddonManager.fetchCatalog(addonId, type, catalogId, extra, forceRefresh = forceRefresh)
     }
 
     suspend fun fetchPlatformContent(
@@ -295,6 +344,10 @@ open class HomeRepository {
     suspend fun search(query: String): List<Meta> = coroutineScope {
         val q = query.trim()
         if (q.isBlank()) return@coroutineScope emptyList()
+        val searchKey = "${q.lowercase()}|${LocalSourcesStore.computeSourcesSignature()}"
+        PersistentApiCache.getTyped<List<Meta>>(NS_SEARCH, searchKey)?.let { cached ->
+            if (cached.value.isNotEmpty()) return@coroutineScope cached.value
+        }
         val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
         val tmdbDef = async {
             if (PrefsStore.getTmdbApiKey().isNotBlank()) {
@@ -311,19 +364,38 @@ open class HomeRepository {
                 runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
             } else emptyList()
         }
-        (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
+        val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
             .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+        if (combined.isNotEmpty()) {
+            PersistentApiCache.put(NS_SEARCH, searchKey, combined, TTL_SEARCH_1H)
+        }
+        combined
     }
 
     open suspend fun fetchMeta(type: String, id: String): Meta {
+        val metaCacheKey = "$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
+        PersistentApiCache.get(NS_META, metaCacheKey, Meta::class.java)?.let { cached ->
+            return cached.value
+        }
         if (DirectSiteScrapers.isCustomScrapedId(id)) {
-            DirectSiteScrapers.getCustomMeta(id)?.let { return it }
+            DirectSiteScrapers.getCustomMeta(id)?.let {
+                PersistentApiCache.put(NS_META, metaCacheKey, it, TTL_META_24H)
+                return it
+            }
         }
         if (id.startsWith("mb:")) {
-            MovieBoxDramachiClient.getMovieBoxMeta(id)?.let { return normalizeMetaSeasons(it) }
+            MovieBoxDramachiClient.getMovieBoxMeta(id)?.let {
+                val norm = normalizeMetaSeasons(it)
+                PersistentApiCache.put(NS_META, metaCacheKey, norm, TTL_META_24H)
+                return norm
+            }
         }
         if (id.startsWith("dr:")) {
-            MovieBoxDramachiClient.getDramachiMeta(id)?.let { return normalizeMetaSeasons(it) }
+            MovieBoxDramachiClient.getDramachiMeta(id)?.let {
+                val norm = normalizeMetaSeasons(it)
+                PersistentApiCache.put(NS_META, metaCacheKey, norm, TTL_META_24H)
+                return norm
+            }
         }
         var merged = coroutineScope {
             val addonMetaDef = async {
@@ -400,8 +472,11 @@ open class HomeRepository {
             }
         }
 
+        val metaCacheKey = "$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
         val resolved = merged?.let { normalizeMetaSeasons(it) }
-        return resolved ?: throw IllegalStateException("Metadata not found for \"$id\".")
+            ?: throw IllegalStateException("Metadata not found for \"$id\".")
+        PersistentApiCache.put(NS_META, metaCacheKey, resolved, TTL_META_24H)
+        return resolved
     }
 
     private fun normalizeMetaSeasons(meta: Meta): Meta = normalizeMetaSeasonsModel(meta)
@@ -437,6 +512,10 @@ open class HomeRepository {
         else PersonCreditsResponse()
 
     open suspend fun fetchSeasonEpisodes(id: String, seasonNumber: Int, imdbId: String? = null): List<Episode> {
+        val epCacheKey = "$id|$seasonNumber|${imdbId.orEmpty()}|${LocalSourcesStore.computeSourcesSignature()}"
+        PersistentApiCache.getTyped<List<Episode>>(NS_EPISODES, epCacheKey)?.let { cached ->
+            if (cached.value.isNotEmpty()) return cached.value
+        }
         val baseId = when {
             id.startsWith("tt", ignoreCase = true) -> id.substringBefore(":")
             id.count { it == ':' } >= 2 -> id.split(":").take(2).joinToString(":")
@@ -445,7 +524,7 @@ open class HomeRepository {
         if (id.startsWith("mb:") || id.startsWith("dr:")) {
             val m = runCatching { fetchMeta("series", id) }.getOrNull()
             if (m != null && m.safeVideos.isNotEmpty()) {
-                return m.safeVideos.filter { (it.season ?: 1) == seasonNumber }.map { v ->
+                val mbEps = m.safeVideos.filter { (it.season ?: 1) == seasonNumber }.map { v ->
                     val epNum = v.number ?: v.episode ?: 1
                     Episode(
                         id = v.id ?: "$baseId:$seasonNumber:$epNum",
@@ -457,6 +536,10 @@ open class HomeRepository {
                         airDate = v.released?.take(10) ?: "",
                     )
                 }.distinctBy { it.episodeNumber }.sortedBy { it.episodeNumber }
+                if (mbEps.isNotEmpty()) {
+                    PersistentApiCache.put(NS_EPISODES, epCacheKey, mbEps, TTL_EPISODES_12H)
+                }
+                return mbEps
             }
         }
 
@@ -491,7 +574,10 @@ open class HomeRepository {
                     }
                     .distinctBy { it.episodeNumber }
                     .sortedBy { it.episodeNumber }
-                if (seasonEps.isNotEmpty()) return seasonEps
+                if (seasonEps.isNotEmpty()) {
+                    PersistentApiCache.put(NS_EPISODES, epCacheKey, seasonEps, TTL_EPISODES_12H)
+                    return seasonEps
+                }
             }
         }
 
@@ -514,14 +600,20 @@ open class HomeRepository {
                     }
                     .distinctBy { it.episodeNumber }
                     .sortedBy { it.episodeNumber }
-                if (seasonEps.isNotEmpty()) return seasonEps
+                if (seasonEps.isNotEmpty()) {
+                    PersistentApiCache.put(NS_EPISODES, epCacheKey, seasonEps, TTL_EPISODES_12H)
+                    return seasonEps
+                }
             }
         }
 
         if (PrefsStore.getTmdbApiKey().isNotBlank()) {
             for (candidate in candidateIds) {
                 val eps = runCatching { tmdbClient.fetchSeasonEpisodes("series", candidate, seasonNumber) }.getOrDefault(emptyList())
-                if (eps.isNotEmpty()) return eps
+                if (eps.isNotEmpty()) {
+                    PersistentApiCache.put(NS_EPISODES, epCacheKey, eps, TTL_EPISODES_12H)
+                    return eps
+                }
             }
         }
         return emptyList()
@@ -535,11 +627,15 @@ open class HomeRepository {
         if (!LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX) && !id.startsWith("mb:")) {
             return emptyList()
         }
+        val subCacheKey = "$type|$id"
+        PersistentApiCache.getTyped<List<SubtitleTrack>>(NS_SUBTITLES, subCacheKey)?.let { cached ->
+            if (cached.value.isNotEmpty()) return cached.value
+        }
         val isSeries = type.equals("series", true) || type.equals("tv", true)
         val (_, season, episode) = extractSeriesTarget(id, isSeries)
         val title = meta?.displayTitle?.takeIf { it != "Untitled" } ?: return emptyList()
         val year = meta.displayYear.takeIf { it.length >= 4 }
-        return runCatching {
+        val subs = runCatching {
             MovieBoxDramachiClient.getMovieBoxSubtitles(
                 title = title,
                 year = year,
@@ -549,19 +645,18 @@ open class HomeRepository {
                 explicitId = id.takeIf { it.startsWith("mb:") },
             )
         }.getOrDefault(emptyList())
+        if (subs.isNotEmpty()) {
+            PersistentApiCache.put(NS_SUBTITLES, subCacheKey, subs, TTL_HOME_6H)
+        }
+        return subs
     }
 
     open suspend fun fetchStreams(type: String, id: String, meta: Meta? = null): List<Stream> =
         fetchStreamsStreaming(type, id, meta, onStreamsBatch = null, onAddonStatus = {})
 
     /**
-     * Fetches and merges streams directly on-device with live per-addon status updates:
-     * 1. Direct Scraped Adult/Film1K/AzNude (`cs:*`)
-     * 2. Custom FTP Servers (Jsoup HTML listings)
-     * 3. Emby Servers (X-Emby-Token) & BDIX + IBCCT scrapers
-     * 4. MovieBox Sources & Dramachi native providers
-     * 5. Loaded CloudStream `.cs3` plugins (`DexClassLoader`)
-     * 6. All enabled Stremio / Nuvio Addons
+     * Fetches and merges streams directly on-device with live per-addon status updates.
+     * Reuses PersistentApiCache results across navigation/restarts when active sources are unchanged.
      */
     open suspend fun fetchStreamsStreaming(
         type: String,
@@ -569,11 +664,63 @@ open class HomeRepository {
         meta: Meta? = null,
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         onAddonStatus: suspend (AddonScanStatus) -> Unit,
+    ): List<Stream> = fetchStreamsStreamingInternal(
+        type = type,
+        id = id,
+        meta = meta,
+        forceRefresh = false,
+        onStreamsBatch = onStreamsBatch,
+        onAddonStatus = onAddonStatus,
+    )
+
+    open suspend fun refreshStreamsStreaming(
+        type: String,
+        id: String,
+        meta: Meta? = null,
+        onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
+        onAddonStatus: suspend (AddonScanStatus) -> Unit,
+    ): List<Stream> = fetchStreamsStreamingInternal(
+        type = type,
+        id = id,
+        meta = meta,
+        forceRefresh = true,
+        onStreamsBatch = onStreamsBatch,
+        onAddonStatus = onAddonStatus,
+    )
+
+    private suspend fun fetchStreamsStreamingInternal(
+        type: String,
+        id: String,
+        meta: Meta? = null,
+        forceRefresh: Boolean = false,
+        onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
+        onAddonStatus: suspend (AddonScanStatus) -> Unit,
     ): List<Stream> = coroutineScope {
+        val streamsCacheKey = "$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
+        if (!forceRefresh) {
+            PersistentApiCache.get(
+                namespace = NS_STREAMS,
+                key = streamsCacheKey,
+                clazz = CachedStreamScanResult::class.java,
+            )?.let { cached ->
+                if (cached.value.streams.isNotEmpty()) {
+                    cached.value.addonStatuses.forEach { st -> onAddonStatus(st) }
+                    onStreamsBatch?.invoke(cached.value.streams)
+                    AppLogger.streams("fetchStreamsStreaming CACHE HIT id=$id streams=${cached.value.streams.size} statuses=${cached.value.addonStatuses.size}")
+                    return@coroutineScope cached.value.streams
+                }
+            }
+        }
+
+        val recordedStatuses = ConcurrentHashMap<String, AddonScanStatus>()
+        val trackingStatusCallback: suspend (AddonScanStatus) -> Unit = { st ->
+            recordedStatuses[st.id] = st
+            onAddonStatus(st)
+        }
         if (DirectSiteScrapers.isCustomScrapedId(id)) {
             val t0 = System.currentTimeMillis()
             val providerTitle = if (id.startsWith("cs:film1k:", ignoreCase = true)) "Film1K" else "Direct Site Extractor"
-            onAddonStatus(AddonScanStatus(id = "cs-direct", name = providerTitle, status = "loading"))
+            trackingStatusCallback(AddonScanStatus(id = "cs-direct", name = providerTitle, status = "loading"))
             val outcome = try {
                 DirectSiteScrapers.getCustomStreamsDetailed(id)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -586,7 +733,7 @@ open class HomeRepository {
             }
             val inspectable = outcome.streams.filter { StreamUrlResolver.isInspectableStream(it) }
             AppLogger.streams("source=$providerTitle count=${inspectable.size} error='${outcome.errorReason.orEmpty()}' (${System.currentTimeMillis() - t0}ms)")
-            onAddonStatus(
+            trackingStatusCallback(
                 AddonScanStatus(
                     id = "cs-direct",
                     name = providerTitle,
@@ -598,6 +745,12 @@ open class HomeRepository {
             )
             if (inspectable.isNotEmpty()) {
                 onStreamsBatch?.invoke(inspectable)
+                PersistentApiCache.put(
+                    namespace = NS_STREAMS,
+                    key = streamsCacheKey,
+                    value = CachedStreamScanResult(inspectable, recordedStatuses.values.toList()),
+                    ttlMs = TTL_STREAMS_2H,
+                )
             }
             return@coroutineScope inspectable
         }
@@ -631,7 +784,7 @@ open class HomeRepository {
 
         val stremioDeferred = async {
             runCatching {
-                StremioAddonManager.fetchRawStreamsWithStatus(type, stremioTargetId, onAddonStatus, onStreamsBatch)
+                StremioAddonManager.fetchRawStreamsWithStatus(type, stremioTargetId, trackingStatusCallback, onStreamsBatch)
             }.getOrDefault(emptyList())
         }
 
@@ -641,7 +794,7 @@ open class HomeRepository {
                 id = "moviebox-tui",
                 name = "MovieBox Sources",
                 timeoutMs = 15_000L,
-                onAddonStatus = onAddonStatus,
+                onAddonStatus = trackingStatusCallback,
                 onStreamsBatch = onStreamsBatch,
             ) {
                 MovieBoxDramachiClient.getMovieBoxStreams(
@@ -660,7 +813,7 @@ open class HomeRepository {
             else fetchWithTimeoutStatus(
                 id = "dramachi",
                 name = "Dramachi",
-                onAddonStatus = onAddonStatus,
+                onAddonStatus = trackingStatusCallback,
                 onStreamsBatch = onStreamsBatch,
             ) {
                 MovieBoxDramachiClient.getDramachiStreams(
@@ -678,7 +831,7 @@ open class HomeRepository {
             else fetchWithTimeoutStatus(
                 id = "custom-ftp",
                 name = "Custom FTP Servers",
-                onAddonStatus = onAddonStatus,
+                onAddonStatus = trackingStatusCallback,
                 onStreamsBatch = onStreamsBatch,
             ) {
                 ftpScanner.searchServersForTitle(
@@ -714,7 +867,7 @@ open class HomeRepository {
             else fetchWithTimeoutStatus(
                 id = "bdix-emby",
                 name = "Emby & BDIX FTP",
-                onAddonStatus = onAddonStatus,
+                onAddonStatus = trackingStatusCallback,
                 onStreamsBatch = onStreamsBatch,
             ) {
                 if (useBdix) {
@@ -752,7 +905,7 @@ open class HomeRepository {
                 id = "cs3-dex",
                 name = "CloudStream (.cs3)",
                 timeoutMs = 15_000L,
-                onAddonStatus = onAddonStatus,
+                onAddonStatus = trackingStatusCallback,
                 onStreamsBatch = onStreamsBatch,
             ) {
                 CloudstreamPluginLoader.ensureEnabledPluginsLoaded(repos)
@@ -776,6 +929,14 @@ open class HomeRepository {
                 "${it.addonId.orEmpty()}|${it.url.orEmpty()}|${it.rawUrl.orEmpty()}|${it.externalUrl.orEmpty()}|${it.infoHash.orEmpty()}|${it.ytId.orEmpty()}|${it.name.orEmpty()}|${it.title.orEmpty()}"
             }
         AppLogger.streams("fetchStreamsStreaming merged=${merged.size} for id=$id")
+        if (merged.isNotEmpty()) {
+            PersistentApiCache.put(
+                namespace = NS_STREAMS,
+                key = streamsCacheKey,
+                value = CachedStreamScanResult(merged, recordedStatuses.values.toList()),
+                ttlMs = TTL_STREAMS_2H,
+            )
+        }
         merged
     }
 
@@ -834,7 +995,7 @@ open class HomeRepository {
         val title = resolvedMeta?.displayTitle?.takeIf { it != "Untitled" }.orEmpty()
         val year = resolvedMeta?.displayYear?.takeIf { it.length >= 4 }
 
-        when (sourceId) {
+        val retriedStreams = when (sourceId) {
             "moviebox-tui" -> if (title.isBlank()) emptyList() else fetchWithTimeoutStatus(
                 id = "moviebox-tui",
                 name = "MovieBox Sources",
@@ -936,6 +1097,11 @@ open class HomeRepository {
                 onStreamsBatch = onStreamsBatch,
             )
         }
+        if (retriedStreams.isNotEmpty()) {
+            val streamsCacheKey = "$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
+            PersistentApiCache.invalidate(NS_STREAMS, streamsCacheKey)
+        }
+        retriedStreams
     }
 
     private suspend fun fetchWithTimeoutStatus(
@@ -1098,7 +1264,8 @@ open class HomeRepository {
     // ─── Stremio / Nuvio Addons (Local StremioAddonManager) ───
     fun fetchAddons(): List<AddonInfo> = StremioAddonManager.getInstalledAddons()
 
-    suspend fun fetchAddonsHealth(): List<AddonHealthItem> = StremioAddonManager.checkHealth()
+    suspend fun fetchAddonsHealth(forceRefresh: Boolean = false): List<AddonHealthItem> =
+        StremioAddonManager.checkHealth(forceRefresh = forceRefresh)
 
     suspend fun refreshAddons(): List<AddonInfo> = StremioAddonManager.refreshAllManifests()
 
@@ -1278,6 +1445,21 @@ open class HomeRepository {
 
     suspend fun fetchIptvCategories(): List<String> =
         fetchIptvChannels().categories
+
+    companion object {
+        private const val NS_HOME_SNAPSHOT = "home_snapshot"
+        private const val NS_CS_CATALOG = "cs_catalog"
+        private const val NS_SEARCH = "search_results"
+        private const val NS_META = "merged_meta"
+        private const val NS_EPISODES = "season_episodes"
+        private const val NS_SUBTITLES = "subtitles"
+        private const val NS_STREAMS = "stream_resources"
+        private const val TTL_SEARCH_1H = 60L * 60L * 1000L
+        private const val TTL_STREAMS_2H = 2L * 60L * 60L * 1000L
+        private const val TTL_HOME_6H = 6L * 60L * 60L * 1000L
+        private const val TTL_EPISODES_12H = 12L * 60L * 60L * 1000L
+        private const val TTL_META_24H = 24L * 60L * 60L * 1000L
+    }
 }
 
 internal fun normalizeMetaSeasonsModel(meta: Meta): Meta {

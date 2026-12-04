@@ -778,6 +778,11 @@ fun DetailScreen(
                                                         episodeLabel = "S${ep.seasonNumber}E${ep.episodeNumber} ${ep.name}",
                                                     )
                                                     DownloadManager.enqueueDownload(context, item)
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "Download started: E${ep.episodeNumber}",
+                                                        android.widget.Toast.LENGTH_SHORT,
+                                                    ).show()
                                                 } else {
                                                     showMovieDownloadSheet = true
                                                 }
@@ -788,6 +793,11 @@ fun DetailScreen(
                                                     targetQuality = PrefsStore.downloadQuality.value,
                                                     targetLanguage = PrefsStore.downloadAudio.value,
                                                 )
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Resolving & queuing E${ep.episodeNumber}...",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
                                             }
                                         },
                                     )
@@ -972,6 +982,11 @@ fun DetailScreen(
                                 episodeLabel = state.selectedEpisodeLabel,
                             )
                             DownloadManager.enqueueDownload(context, item)
+                            android.widget.Toast.makeText(
+                                context,
+                                "Download started: ${item.title}",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                         },
                     )
                 }
@@ -1270,6 +1285,11 @@ fun DetailScreen(
                     episodeLabel = state.selectedEpisodeLabel,
                 )
                 DownloadManager.enqueueDownload(context, item)
+                android.widget.Toast.makeText(
+                    context,
+                    "Download started: ${item.title}",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             },
         )
     }
@@ -1327,16 +1347,20 @@ private fun CastChipCard(
                     .background(GlassColors.GlassFillStrong),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!actor.photo.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(actor.photo)
+                val actorPhoto = actor.photo
+                if (!actorPhoto.isNullOrBlank()) {
+                    val actorReq = remember(context, actorPhoto) {
+                        ImageRequest.Builder(context)
+                            .data(actorPhoto)
                             .size(160, 160)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = actorReq,
                         contentDescription = actor.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -1390,16 +1414,20 @@ private fun EpisodeGlassCard(
                     .background(GlassColors.GlassFill),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!episode.stillPath.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(episode.stillPath)
+                val stillUrl = episode.stillPath
+                if (!stillUrl.isNullOrBlank()) {
+                    val stillReq = remember(context, stillUrl) {
+                        ImageRequest.Builder(context)
+                            .data(stillUrl)
                             .size(464, 216)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = stillReq,
                         contentDescription = episode.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
