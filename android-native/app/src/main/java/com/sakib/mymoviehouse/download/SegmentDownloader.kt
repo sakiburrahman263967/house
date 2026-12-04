@@ -512,7 +512,8 @@ class SegmentDownloader(
                     return false
                 }
 
-                val body = response.body ?: run {
+                val body = response.body
+                if (body == null) {
                     lastFailureReason.set("Empty response body from server")
                     response.close()
                     retry++
