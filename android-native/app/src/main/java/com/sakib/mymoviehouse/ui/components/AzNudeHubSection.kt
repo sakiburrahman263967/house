@@ -61,6 +61,7 @@ import com.sakib.mymoviehouse.data.model.AzNudePageDetail
 import com.sakib.mymoviehouse.data.model.AzNudeVideoClip
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
+import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
@@ -545,6 +546,7 @@ private fun AzNudeMovieCategoryCard(
     onPlayClip: (AzNudeVideoClip) -> Unit,
     onOpenLightbox: (List<AzNudeImageItem>, Int) -> Unit,
 ) {
+    val context = LocalContext.current
     val fallbackThumb = group.images.firstOrNull()?.thumbUrl ?: group.videos.firstOrNull()?.thumbUrl
     GlassCard(
         modifier = Modifier
@@ -628,16 +630,40 @@ private fun AzNudeMovieCategoryCard(
             if (group.videos.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = "Videos (${group.videos.size})",
-                            color = GlassColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "Videos (${group.videos.size})",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                group.videos.forEach { clip ->
+                                    val dlItem = DownloadManager.buildDownloadItem(
+                                        id = clip.id.ifBlank { clip.pageUrl },
+                                        title = clip.title,
+                                        url = clip.pageUrl,
+                                        poster = clip.thumbUrl,
+                                        addonName = "AzNude",
+                                        quality = "1080P",
+                                    )
+                                    DownloadManager.enqueueDownload(context, dlItem)
+                                }
+                            },
+                            containerColor = GlassColors.Rose.copy(alpha = 0.2f),
+                        ) {
+                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         itemsIndexed(
@@ -659,16 +685,40 @@ private fun AzNudeMovieCategoryCard(
             if (group.images.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Filled.Collections, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = "Images (${group.images.size})",
-                            color = GlassColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.Collections, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "Images (${group.images.size})",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                group.images.forEach { img ->
+                                    val dlItem = DownloadManager.buildDownloadItem(
+                                        id = img.fullUrl,
+                                        title = img.title.ifBlank { group.title },
+                                        url = img.fullUrl,
+                                        poster = img.thumbUrl,
+                                        addonName = "AzNude",
+                                        quality = "HD",
+                                    )
+                                    DownloadManager.enqueueDownload(context, dlItem)
+                                }
+                            },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
+                        ) {
+                            Text("Download All Images", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(
@@ -742,6 +792,7 @@ private fun AzNudeImageTripleRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AzNudeVideoCard(
     clip: AzNudeVideoClip,
@@ -750,12 +801,76 @@ private fun AzNudeVideoCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var showDownloadDialog by remember { mutableStateOf(false) }
+
+    if (showDownloadDialog) {
+        Dialog(onDismissRequest = { showDownloadDialog = false }) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Download Options: ${clip.title}",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    GlassPillButton(
+                        onClick = {
+                            showDownloadDialog = false
+                            val dlItem = DownloadManager.buildDownloadItem(
+                                id = clip.id.ifBlank { clip.pageUrl },
+                                title = clip.title,
+                                url = clip.pageUrl.ifBlank { clip.thumbUrl },
+                                poster = clip.thumbUrl,
+                                addonName = "AzNude",
+                                quality = "1080P",
+                            )
+                            DownloadManager.enqueueDownload(context, dlItem)
+                        },
+                        containerColor = GlassColors.Rose.copy(alpha = 0.3f),
+                    ) {
+                        Text(
+                            text = "Download Video Clip",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                    GlassPillButton(
+                        onClick = {
+                            showDownloadDialog = false
+                            onClick()
+                        },
+                    ) {
+                        Text(
+                            text = "Play Clip Now",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.05f))
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-            .clickable(enabled = !isResolving, onClick = onClick)
+            .combinedClickable(
+                enabled = !isResolving,
+                onClick = onClick,
+                onLongClick = { showDownloadDialog = true },
+            )
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
