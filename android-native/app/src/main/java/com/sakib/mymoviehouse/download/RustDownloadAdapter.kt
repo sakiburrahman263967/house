@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -140,6 +141,12 @@ class RustDownloadAdapter(
         )
 
         val callbackScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val dbQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        val dbDrainJob = callbackScope.launch {
+            for (op in dbQueue) {
+                runCatching { op() }
+            }
+        }
         val deferred = CompletableDeferred<Outcome>()
         var latestTotalBytes = item.totalBytes.takeIf { it > 0L } ?: -1L
         var lastSegmentPersistMs = 0L
@@ -154,7 +161,7 @@ class RustDownloadAdapter(
                     "rust probe id=${item.id} host=${info.resolvedHost} code=${info.responseCode} len=$resolvedTotal ranges=${info.acceptRanges}"
                 )
 
-                callbackScope.launch {
+                dbQueue.trySend {
                     val etagChanged = !item.etag.isNullOrBlank() && !info.etag.isNullOrBlank() && item.etag != info.etag
                     val lastModChanged = !item.lastModified.isNullOrBlank() && !info.lastModified.isNullOrBlank() && item.lastModified != info.lastModified
                     val lenChanged = item.totalBytes > 0L && (info.contentLength ?: -1L) > 0L && item.totalBytes != info.contentLength
@@ -187,7 +194,7 @@ class RustDownloadAdapter(
             ) {
                 val effectiveTotal = totalBytes?.takeIf { it > 0L } ?: latestTotalBytes
                 latestTotalBytes = effectiveTotal
-                callbackScope.launch {
+                dbQueue.trySend {
                     runCatching { downloadDao.updateProgress(item.id, downloadedBytes) }
                     val now = System.currentTimeMillis()
                     if (segments.isNotEmpty() && now - lastSegmentPersistMs >= 900L) {
@@ -243,6 +250,8 @@ class RustDownloadAdapter(
             }
 
             val outcome = deferred.await()
+            dbQueue.close()
+            dbDrainJob.join()
             callbackScope.cancel()
 
             when (outcome) {
@@ -291,6 +300,7 @@ class RustDownloadAdapter(
             }
         } catch (ce: CancellationException) {
             bridge.cancel(item.id)
+            dbQueue.close()
             callbackScope.cancel()
             if (isPaused.get()) {
                 runCatching { downloadDao.updateStatus(item.id, DownloadStatus.PAUSED) }
@@ -299,6 +309,7 @@ class RustDownloadAdapter(
             }
             throw ce
         } catch (t: Throwable) {
+            dbQueue.close()
             callbackScope.cancel()
             if (!hasFallenBack.get()) {
                 fallbackOnce(
