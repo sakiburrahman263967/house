@@ -8,6 +8,7 @@ import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -506,21 +507,32 @@ class HttpCacheEngine(
         timeoutMs: Long,
         block: suspend () -> RawFetchPayload?,
     ): RawFetchPayload? {
-        val existing = inFlightMisses[keyHash]
-        if (existing != null && existing.isActive) {
-            return existing.await()
-        }
-        val deferred = backgroundScope.async {
-            try {
-                withTimeoutOrNull(timeoutMs) { block() }
-            } finally {
-                inFlightMisses.remove(keyHash)
+        while (true) {
+            val existing = inFlightMisses[keyHash]
+            if (existing != null && existing.isActive) {
+                return existing.await()
             }
+            var self: Deferred<RawFetchPayload?>? = null
+            val deferred = backgroundScope.async(start = CoroutineStart.LAZY) {
+                try {
+                    withTimeoutOrNull(timeoutMs) { block() }
+                } finally {
+                    self?.let { inFlightMisses.remove(keyHash, it) }
+                }
+            }
+            self = deferred
+            val prev = inFlightMisses.putIfAbsent(keyHash, deferred)
+            if (prev != null) {
+                deferred.cancel()
+                if (!prev.isCancelled) {
+                    return prev.await()
+                }
+                inFlightMisses.remove(keyHash, prev)
+                continue
+            }
+            deferred.start()
+            return deferred.await()
         }
-        val prev = inFlightMisses.putIfAbsent(keyHash, deferred)
-        val active = prev ?: deferred
-        if (prev != null) deferred.cancel()
-        return active.await()
     }
 
     private suspend fun storeEntry(

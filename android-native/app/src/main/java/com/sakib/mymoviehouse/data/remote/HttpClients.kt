@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -197,23 +198,34 @@ object HttpClients {
         ifNoneMatch: String? = null,
     ): HttpFetchResult {
         val dedupKey = buildDedupKey(url, useFastLan, headers, ifNoneMatch)
-        inFlightGetRequests[dedupKey]?.let { existing ->
-            if (existing.isActive) {
-                return existing.await()
+        while (true) {
+            inFlightGetRequests[dedupKey]?.let { existing ->
+                if (existing.isActive) {
+                    return existing.await()
+                }
             }
-        }
 
-        val deferred = dedupScope.async {
-            try {
-                executeGet(url, useFastLan, headers, ifNoneMatch)
-            } finally {
-                inFlightGetRequests.remove(dedupKey)
+            var self: Deferred<HttpFetchResult>? = null
+            val deferred = dedupScope.async(start = CoroutineStart.LAZY) {
+                try {
+                    executeGet(url, useFastLan, headers, ifNoneMatch)
+                } finally {
+                    self?.let { inFlightGetRequests.remove(dedupKey, it) }
+                }
             }
+            self = deferred
+            val prev = inFlightGetRequests.putIfAbsent(dedupKey, deferred)
+            if (prev != null) {
+                deferred.cancel()
+                if (!prev.isCancelled) {
+                    return prev.await()
+                }
+                inFlightGetRequests.remove(dedupKey, prev)
+                continue
+            }
+            deferred.start()
+            return deferred.await()
         }
-        val prev = inFlightGetRequests.putIfAbsent(dedupKey, deferred)
-        val active = prev ?: deferred
-        if (prev != null) deferred.cancel()
-        return active.await()
     }
 
     private suspend fun executeGet(
