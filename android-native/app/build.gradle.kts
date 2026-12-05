@@ -84,17 +84,37 @@ if (rustEnabled) {
         val jniOut = rustJniLibsDir.get().asFile.absolutePath
         doFirst {
             file(jniOut).mkdirs()
+            val ndkDir = sequenceOf(
+                System.getenv("ANDROID_NDK_HOME"),
+                System.getenv("NDK_HOME"),
+                System.getenv("ANDROID_NDK_ROOT"),
+                System.getenv("ANDROID_HOME")?.let { "$it/ndk/${android.ndkVersion}" },
+                System.getenv("ANDROID_SDK_ROOT")?.let { "$it/ndk/${android.ndkVersion}" },
+            ).filterNotNull().firstOrNull { file(it).isDirectory }
+                ?: runCatching { android.ndkDirectory.absolutePath }.getOrNull()
+
+            if (!ndkDir.isNullOrBlank()) {
+                environment("ANDROID_NDK_HOME", ndkDir)
+                environment("NDK_HOME", ndkDir)
+                environment("ANDROID_NDK_ROOT", ndkDir)
+            }
+            val cargoBin = "${System.getProperty("user.home")}/.cargo/bin"
+            val currentPath = System.getenv("PATH").orEmpty()
+            val sep = java.io.File.pathSeparator
+            if (file(cargoBin).isDirectory && !currentPath.split(sep).contains(cargoBin)) {
+                environment("PATH", "$cargoBin$sep$currentPath")
+            }
         }
         commandLine(
             "cargo",
             "ndk",
             "-t", "arm64-v8a",
             "-t", "armeabi-v7a",
-            "-p", "26",
+            "--platform", "26",
             "-o", jniOut,
             "build",
             "--release",
-            "-p", "mmh-downloader",
+            "--package", "mmh-downloader",
         )
     }
 
@@ -107,11 +127,17 @@ if (rustEnabled) {
         val outPath = uniffiOutDir.get().asFile.absolutePath
         doFirst {
             file(outPath).mkdirs()
+            val cargoBin = "${System.getProperty("user.home")}/.cargo/bin"
+            val currentPath = System.getenv("PATH").orEmpty()
+            val sep = java.io.File.pathSeparator
+            if (file(cargoBin).isDirectory && !currentPath.split(sep).contains(cargoBin)) {
+                environment("PATH", "$cargoBin$sep$currentPath")
+            }
         }
         commandLine(
             "cargo",
             "run",
-            "-p", "uniffi-bindgen",
+            "--package", "uniffi-bindgen",
             "--",
             "generate",
             "--library", soPath,

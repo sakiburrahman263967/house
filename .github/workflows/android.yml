@@ -23,17 +23,30 @@ jobs:
         distribution: 'temurin'
         java-version: '17'
 
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+
     - name: Install Android NDK 26.3.11579264
       run: |
         set +o pipefail
-        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264"
+        yes | sdkmanager --licenses > /dev/null 2>&1 || true
         set -o pipefail
-        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+        sdkmanager --install "ndk;26.3.11579264"
+        NDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk/26.3.11579264"
+        test -d "$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+        echo "NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
 
     - name: Install Rust toolchain & Android targets
       uses: dtolnay/rust-toolchain@stable
       with:
-        targets: aarch64-linux-android,armv7-linux-androideabi
+        targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+    - name: Install Rust targets
+      run: |
+        rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+        rustup target list --installed
 
     - name: Cache Cargo registry, git & target
       uses: actions/cache@v4
@@ -50,6 +63,12 @@ jobs:
       uses: taiki-e/install-action@v2
       with:
         tool: cargo-ndk
+
+    - name: Verify Rust & cargo-ndk environment
+      run: |
+        rustc --version
+        cargo --version
+        cargo ndk --version
 
     - name: Run Rust Downloader Crate Tests
       run: |
