@@ -12,3 +12,4 @@ local.properties
 .env.*
 *.log
 .DS_Store
+android-native/rust/target/

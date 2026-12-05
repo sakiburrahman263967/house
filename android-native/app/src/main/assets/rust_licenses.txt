@@ -1,0 +1,13 @@
+Third-Party Rust Crate Licenses (mmh-downloader)
+
+- tokio (v1.40): MIT License
+- reqwest (v0.12): MIT / Apache-2.0 License
+- rustls (v0.23): Apache-2.0 / ISC / MIT License
+- webpki-roots: MPL-2.0 License
+- ring: ISC / OpenSSL-style License
+- uniffi (v0.28): MPL-2.0 License
+- futures-util (v0.3): MIT / Apache-2.0 License
+- bytes (v1.7): MIT License
+- thiserror (v1.0): MIT / Apache-2.0 License
+- url (v2.5): MIT / Apache-2.0 License
+- once_cell (v1.19): MIT / Apache-2.0 License

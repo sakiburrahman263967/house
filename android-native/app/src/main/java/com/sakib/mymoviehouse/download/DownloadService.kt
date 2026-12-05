@@ -46,7 +46,7 @@ class DownloadService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private val activeDownloaders = ConcurrentHashMap<String, SegmentDownloader>()
+    private val activeDownloaders = ConcurrentHashMap<String, DownloaderEngine>()
     private val isQueueProcessing = AtomicBoolean(false)
     private val rescanRequested = AtomicBoolean(false)
     private val lastNotificationUpdateMs = AtomicLong(0L)
@@ -308,8 +308,17 @@ class DownloadService : Service() {
                                     continue
                                 }
 
-                                AppLogger.dl("DownloadService dequeued id=${nextItem.id} title=${nextItem.title}")
-                                val downloader = SegmentDownloader(dao)
+                                val selectedEngine = PrefsStore.downloadEngine.value
+                                val useRustEngine = selectedEngine == PrefsStore.ENGINE_RUST && !multiBoost
+                                if (selectedEngine == PrefsStore.ENGINE_RUST && multiBoost) {
+                                    AppLogger.dl("Multi-network uses the Kotlin engine (id=${nextItem.id})")
+                                }
+                                AppLogger.dl("DownloadService dequeued id=${nextItem.id} title=${nextItem.title} engine=${if (useRustEngine) "rust" else "kotlin"}")
+                                val downloader: DownloaderEngine = if (useRustEngine) {
+                                    RustDownloadAdapter(dao)
+                                } else {
+                                    SegmentDownloader(dao)
+                                }
                                 activeDownloaders[nextItem.id] = downloader
 
                                 val connections = if (nextItem.connectionCount in 1..16) {

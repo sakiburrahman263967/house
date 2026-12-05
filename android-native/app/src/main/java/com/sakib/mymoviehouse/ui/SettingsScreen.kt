@@ -65,13 +65,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sakib.mymoviehouse.BuildConfig
+import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddIptvPlaylistRequest
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.CloudStreamPlugin
@@ -121,7 +125,15 @@ fun SettingsScreen(
     val dlStallTimeout by viewModel.downloadStallTimeout.collectAsStateWithLifecycle()
     val dlStorageLocation by viewModel.downloadStorageLocation.collectAsStateWithLifecycle()
     val dlWifiOnlyHosts by viewModel.downloadWifiOnlyHosts.collectAsStateWithLifecycle()
+    val dlEngine by viewModel.downloadEngine.collectAsStateWithLifecycle()
+    val dlTestUrl by viewModel.downloadTestUrl.collectAsStateWithLifecycle()
+    val isSelfTesting by viewModel.isSelfTesting.collectAsStateWithLifecycle()
+    val selfTestSteps by viewModel.selfTestSteps.collectAsStateWithLifecycle()
+    val selfTestReport by viewModel.selfTestReport.collectAsStateWithLifecycle()
+    val compareResult by viewModel.compareResult.collectAsStateWithLifecycle()
+    val compareStatusText by viewModel.compareStatusText.collectAsStateWithLifecycle()
     var newWifiHostInput by remember { mutableStateOf("") }
+    var copiedReportNotice by remember { mutableStateOf(false) }
 
     // Form states lifted smoothly above LazyColumn so typing never resets on scroll
     var customAddonUrl by remember { mutableStateOf("") }
@@ -165,6 +177,7 @@ fun SettingsScreen(
     }
 
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val m3uFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -684,10 +697,48 @@ fun SettingsScreen(
 
                     SettingsAccordionCard(
                         title = "Multi-Connection Download Engine",
-                        subtitle = "$dlQuality • $dlConnections conns • $dlSimultaneous active • $speedLabel",
+                        subtitle = "${if (dlEngine == PrefsStore.ENGINE_RUST) "Rust" else "Kotlin"} • $dlQuality • $dlConnections conns • $speedLabel",
                         isExpanded = isExp,
                         onToggle = { viewModel.toggleSectionExpanded("sec_downloads_engine", defaultExpanded = true) },
                     ) {
+                        Text("Engine", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                PrefsStore.ENGINE_KOTLIN to "Kotlin (stable)",
+                                PrefsStore.ENGINE_RUST to "Rust (experimental)",
+                            ).forEach { (key, label) ->
+                                val selected = dlEngine == key
+                                GlassPillButton(
+                                    onClick = { viewModel.setDownloadEngine(key) },
+                                    containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                                    borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (dlEngine == PrefsStore.ENGINE_RUST && dlMultiNetworkBoost && boostEligible) {
+                            Text(
+                                text = "Multi-network uses the Kotlin engine",
+                                color = GlassColors.Gold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (dlEngine == PrefsStore.ENGINE_RUST && !BuildConfig.RUST_ENGINE_ENABLED) {
+                            Text(
+                                text = "Native Rust .so not bundled in this local build (Kotlin fallback active).",
+                                color = GlassColors.TextTertiary,
+                                fontSize = 10.sp,
+                            )
+                        }
+
                         Text("Preferred Download Quality", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("4K", "1080p", "720p", "480p").forEach { q ->
@@ -1036,6 +1087,187 @@ fun SettingsScreen(
                                 onCheckedChange = { viewModel.setTrailerDebugEnabled(it) },
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
                             )
+                        }
+                    }
+                }
+
+                item(key = "sec_developer_selftest") {
+                    val isExp = state.sectionExpandedMap["sec_developer_selftest"] ?: true
+                    val activeEngineLabel = if (dlEngine == PrefsStore.ENGINE_RUST) "Rust (experimental)" else "Kotlin (stable)"
+                    SettingsAccordionCard(
+                        title = "Test download engine",
+                        subtitle = "Active engine: $activeEngineLabel",
+                        isExpanded = isExp,
+                        onToggle = { viewModel.toggleSectionExpanded("sec_developer_selftest", defaultExpanded = true) },
+                    ) {
+                        Text(
+                            text = "Runs a 7-step probe, segment progress, pause/resume, kill-state recovery, and cleanup test using $activeEngineLabel.",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 11.sp,
+                        )
+                        GlassInputField(
+                            value = dlTestUrl,
+                            onValueChange = { viewModel.setDownloadTestUrl(it) },
+                            placeholder = "https://speedtest.tele2.net/10MB.zip",
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AccentPillButton(
+                                onClick = {
+                                    copiedReportNotice = false
+                                    viewModel.runDownloadSelfTest(context, dlTestUrl, singleConnection = false, viaServiceReal = false)
+                                },
+                                enabled = !isSelfTesting,
+                            ) {
+                                Text(
+                                    if (isSelfTesting) "Running..." else "Engine only",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            GlassPillButton(
+                                onClick = {
+                                    if (!isSelfTesting) {
+                                        copiedReportNotice = false
+                                        viewModel.runDownloadSelfTest(context, dlTestUrl, singleConnection = false, viaServiceReal = true)
+                                    }
+                                },
+                                containerColor = GlassColors.Accent.copy(alpha = 0.22f),
+                                borderColor = GlassColors.Accent,
+                            ) {
+                                Text(
+                                    "Via service",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            GlassPillButton(
+                                onClick = {
+                                    if (!isSelfTesting) {
+                                        copiedReportNotice = false
+                                        viewModel.runDownloadEngineCompare(context, dlTestUrl)
+                                    }
+                                },
+                                containerColor = GlassColors.AccentCyan.copy(alpha = 0.22f),
+                                borderColor = GlassColors.AccentCyan,
+                            ) {
+                                Text(
+                                    "Compare",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            GlassPillButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(viewModel.buildSelfTestClipboardText()))
+                                    copiedReportNotice = true
+                                },
+                            ) {
+                                Text(
+                                    if (copiedReportNotice) "Copied" else "Copy report",
+                                    color = GlassColors.AccentCyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        if (!compareStatusText.isNullOrBlank()) {
+                            Text(
+                                text = compareStatusText.orEmpty(),
+                                color = GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        compareResult?.let { cmp ->
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = 10.dp,
+                                borderColor = GlassColors.AccentCyan.copy(alpha = 0.55f),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Kotlin vs Rust Comparison", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    listOf(cmp.kotlin, cmp.rust).forEach { entry ->
+                                        val speedMb = entry.avgSpeedBps / (1024.0 * 1024.0)
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "%s: %s • %dms • CPU %dms • %.2f MB/s%s",
+                                                entry.engineName,
+                                                if (entry.success) "PASS" else "FAIL",
+                                                entry.elapsedMs,
+                                                entry.cpuTimeMs,
+                                                speedMb,
+                                                entry.note?.let { " ($it)" } ?: "",
+                                            ),
+                                            color = if (entry.success) GlassColors.Emerald else GlassColors.Rose,
+                                            fontSize = 10.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        selfTestReport?.let { rep ->
+                            Text(
+                                text = "Result (${rep.engineName} • ${rep.mode}): ${if (rep.success) "PASS" else "FAIL"} in ${rep.totalTimeMs}ms",
+                                color = if (rep.success) GlassColors.Emerald else GlassColors.Rose,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+
+                        if (selfTestSteps.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                selfTestSteps.forEach { step ->
+                                    val statusColor = when (step.status) {
+                                        "PASS" -> GlassColors.Emerald
+                                        "FAIL" -> GlassColors.Rose
+                                        "RUNNING" -> GlassColors.AccentCyan
+                                        else -> GlassColors.TextTertiary
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(GlassColors.GlassFill)
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                "${step.stepIndex}. [${step.engine}] ${step.title}",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                "${step.status} (${step.elapsedMs}ms)",
+                                                color = statusColor,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Text(
+                                            step.details,
+                                            color = GlassColors.TextTertiary,
+                                            fontSize = 10.sp,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -1,0 +1,22 @@
+[package]
+name = "mmh-downloader"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "mmh_downloader"
+
+[dependencies]
+uniffi = "0.28"
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
+futures-util = "0.3"
+bytes = "1.7"
+thiserror = "1.0"
+url = "2.5"
+once_cell = "1.19"
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util", "net"] }

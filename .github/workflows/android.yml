@@ -23,6 +23,35 @@ jobs:
         distribution: 'temurin'
         java-version: '17'
 
+    - name: Install Android NDK 26.3.11579264
+      run: |
+        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+
+    - name: Install Rust toolchain & Android targets
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android,armv7-linux-androideabi
+
+    - name: Cache Cargo registry, git & target
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          android-native/rust/target
+        key: ${{ runner.os }}-cargo-${{ hashFiles('android-native/rust/**/Cargo.toml', 'android-native/rust/**/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-
+
+    - name: Install cargo-ndk
+      uses: taiki-e/install-action@cargo-ndk
+
+    - name: Run Rust Downloader Crate Tests
+      run: |
+        cd android-native/rust
+        cargo test --workspace
+
     - name: Grant execute permission for gradlew
       run: |
         cd android-native
@@ -31,12 +60,12 @@ jobs:
     - name: Run Unit Tests
       run: |
         cd android-native
-        ./gradlew testDebugUnitTest --no-daemon
+        ./gradlew testDebugUnitTest --no-daemon -PrustEnabled=true
 
     - name: Build Debug APK
       run: |
         cd android-native
-        ./gradlew assembleDebug --no-daemon
+        ./gradlew assembleDebug --no-daemon -PrustEnabled=true
 
     - name: Upload Debug APK Artifact
       uses: actions/upload-artifact@v4

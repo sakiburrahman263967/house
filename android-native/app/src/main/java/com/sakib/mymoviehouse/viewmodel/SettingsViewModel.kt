@@ -16,7 +16,12 @@ import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.model.ProviderResourceItem
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.remote.StremioAddonManager
+import android.content.Context
 import com.sakib.mymoviehouse.data.repository.HomeRepository
+import com.sakib.mymoviehouse.download.DownloadSelfTestCompareResult
+import com.sakib.mymoviehouse.download.DownloadSelfTestEngine
+import com.sakib.mymoviehouse.download.DownloadSelfTestReport
+import com.sakib.mymoviehouse.download.DownloadSelfTestStepResult
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -76,8 +81,8 @@ enum class SettingsGroup(
     DEVELOPER(
         id = "grp_developer",
         label = "Developer & Diagnostics",
-        subtitle = "Trailer Debug Line • Host-Masked Logs • Player Diagnostics",
-        sectionIds = listOf("sec_developer_trailer"),
+        subtitle = "Trailer Debug Line • Download Engine Self-Test • Kotlin vs Rust Compare",
+        sectionIds = listOf("sec_developer_trailer", "sec_developer_selftest"),
     );
 
 
@@ -193,16 +198,23 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     val downloadStallTimeout: StateFlow<Int> = PrefsStore.downloadStallTimeout
     val downloadStorageLocation: StateFlow<String> = PrefsStore.downloadStorageLocation
     val downloadWifiOnlyHosts: StateFlow<Set<String>> = PrefsStore.downloadWifiOnlyHosts
+    val downloadEngine: StateFlow<String> = PrefsStore.downloadEngine
     val downloadTestUrl: StateFlow<String> = PrefsStore.downloadTestUrl
 
     private val _isSelfTesting = MutableStateFlow(false)
     val isSelfTesting: StateFlow<Boolean> = _isSelfTesting.asStateFlow()
 
-    private val _selfTestReport = MutableStateFlow<com.sakib.mymoviehouse.download.DownloadSelfTestReport?>(null)
-    val selfTestReport: StateFlow<com.sakib.mymoviehouse.download.DownloadSelfTestReport?> = _selfTestReport.asStateFlow()
+    private val _selfTestReport = MutableStateFlow<DownloadSelfTestReport?>(null)
+    val selfTestReport: StateFlow<DownloadSelfTestReport?> = _selfTestReport.asStateFlow()
 
-    private val _selfTestSteps = MutableStateFlow<List<com.sakib.mymoviehouse.download.DownloadSelfTestStepResult>>(emptyList())
-    val selfTestSteps: StateFlow<List<com.sakib.mymoviehouse.download.DownloadSelfTestStepResult>> = _selfTestSteps.asStateFlow()
+    private val _selfTestSteps = MutableStateFlow<List<DownloadSelfTestStepResult>>(emptyList())
+    val selfTestSteps: StateFlow<List<DownloadSelfTestStepResult>> = _selfTestSteps.asStateFlow()
+
+    private val _compareResult = MutableStateFlow<DownloadSelfTestCompareResult?>(null)
+    val compareResult: StateFlow<DownloadSelfTestCompareResult?> = _compareResult.asStateFlow()
+
+    private val _compareStatusText = MutableStateFlow<String?>(null)
+    val compareStatusText: StateFlow<String?> = _compareStatusText.asStateFlow()
 
     init {
         loadLocalConfig()
@@ -905,6 +917,85 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun setDownloadStorageLocation(path: String) = PrefsStore.setDownloadStorageLocation(path)
     fun addDownloadWifiOnlyHost(hostOrUrl: String) = PrefsStore.setHostWifiOnly(hostOrUrl, true)
     fun removeDownloadWifiOnlyHost(hostOrUrl: String) = PrefsStore.setHostWifiOnly(hostOrUrl, false)
+    fun setDownloadEngine(engine: String) = PrefsStore.setDownloadEngine(engine)
+    fun setDownloadTestUrl(url: String) = PrefsStore.setDownloadTestUrl(url)
+
+    fun runDownloadSelfTest(
+        context: Context,
+        testUrl: String,
+        singleConnection: Boolean = false,
+        viaServiceReal: Boolean = false,
+    ) {
+        if (_isSelfTesting.value) return
+        val cleanUrl = testUrl.trim().ifBlank { DownloadSelfTestEngine.DEFAULT_TEST_URL }
+        PrefsStore.setDownloadTestUrl(cleanUrl)
+        _isSelfTesting.value = true
+        _selfTestSteps.value = emptyList()
+        _selfTestReport.value = null
+        viewModelScope.launch {
+            try {
+                val report = DownloadSelfTestEngine.runSelfTest(
+                    context = context,
+                    testUrl = cleanUrl,
+                    singleConnectionMode = singleConnection,
+                    viaServiceReal = viaServiceReal,
+                    engineChoice = PrefsStore.downloadEngine.value,
+                    onStepUpdated = { steps -> _selfTestSteps.value = steps },
+                )
+                _selfTestReport.value = report
+                _selfTestSteps.value = report.steps
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    statusMessage = e.localizedMessage ?: "Self-test failed",
+                    isStatusError = true,
+                )
+            } finally {
+                _isSelfTesting.value = false
+            }
+        }
+    }
+
+    fun runDownloadEngineCompare(context: Context, testUrl: String) {
+        if (_isSelfTesting.value) return
+        val cleanUrl = testUrl.trim().ifBlank { DownloadSelfTestEngine.DEFAULT_TEST_URL }
+        PrefsStore.setDownloadTestUrl(cleanUrl)
+        _isSelfTesting.value = true
+        _compareResult.value = null
+        _compareStatusText.value = "Starting Kotlin vs Rust benchmark..."
+        viewModelScope.launch {
+            try {
+                val result = DownloadSelfTestEngine.runCompareTest(
+                    context = context,
+                    testUrl = cleanUrl,
+                    onStatus = { msg -> _compareStatusText.value = msg },
+                )
+                _compareResult.value = result
+            } catch (e: Exception) {
+                _compareStatusText.value = e.localizedMessage ?: "Compare failed"
+            } finally {
+                _isSelfTesting.value = false
+            }
+        }
+    }
+
+    fun buildSelfTestClipboardText(): String {
+        val parts = mutableListOf<String>()
+        _selfTestReport.value?.let { parts.add(it.toClipboardText().trim()) }
+        _compareResult.value?.let { parts.add(it.toClipboardText().trim()) }
+        if (parts.isEmpty()) {
+            val steps = _selfTestSteps.value
+            if (steps.isNotEmpty()) {
+                val sb = StringBuilder("MMH Download Self-Test (In Progress / Partial)\n")
+                steps.forEach { s ->
+                    sb.append("${s.stepIndex}. [${s.engine}] ${s.title}: [${s.status}] (${s.elapsedMs}ms) -> ${s.details}\n")
+                }
+                parts.add(sb.toString().trim())
+            } else {
+                parts.add("No download self-test or compare report recorded yet.")
+            }
+        }
+        return parts.joinToString("\n\n---\n\n")
+    }
 
     companion object {
         fun catalogGroupName(cat: Catalog): String {

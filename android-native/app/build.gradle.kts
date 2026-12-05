@@ -4,9 +4,14 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val rustEnabled: Boolean = findProperty("rustEnabled")?.toString()?.toBooleanStrictOrNull() ?: false
+val uniffiOutDir = layout.buildDirectory.dir("generated/source/uniffi/main/java")
+val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
+
 android {
     namespace = "com.sakib.mymoviehouse"
     compileSdk = 34
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.sakib.mymoviehouse"
@@ -16,6 +21,18 @@ android {
         versionName = "2.0.1"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("en", "bn")
+        buildConfigField("boolean", "RUST_ENGINE_ENABLED", rustEnabled.toString())
+    }
+
+    sourceSets {
+        getByName("main") {
+            if (rustEnabled) {
+                java.srcDirs("src/rustEnabled/java", uniffiOutDir)
+                jniLibs.srcDirs(rustJniLibsDir)
+            } else {
+                java.srcDirs("src/rustDisabled/java")
+            }
+        }
     }
 
     splits {
@@ -59,7 +76,61 @@ android {
     }
 }
 
+if (rustEnabled) {
+    val buildRustNdk by tasks.registering(Exec::class) {
+        group = "rust"
+        description = "Builds libmmh_downloader.so for arm64-v8a and armeabi-v7a via cargo-ndk"
+        workingDir = file("../rust")
+        val jniOut = rustJniLibsDir.get().asFile.absolutePath
+        doFirst {
+            file(jniOut).mkdirs()
+        }
+        commandLine(
+            "cargo",
+            "ndk",
+            "-t", "arm64-v8a",
+            "-t", "armeabi-v7a",
+            "-p", "26",
+            "-o", jniOut,
+            "build",
+            "--release",
+            "-p", "mmh-downloader",
+        )
+    }
+
+    val generateUniffiBindings by tasks.registering(Exec::class) {
+        group = "rust"
+        description = "Generates Kotlin UniFFI bindings from libmmh_downloader.so"
+        dependsOn(buildRustNdk)
+        workingDir = file("../rust")
+        val soPath = rustJniLibsDir.get().file("arm64-v8a/libmmh_downloader.so").asFile.absolutePath
+        val outPath = uniffiOutDir.get().asFile.absolutePath
+        doFirst {
+            file(outPath).mkdirs()
+        }
+        commandLine(
+            "cargo",
+            "run",
+            "-p", "uniffi-bindgen",
+            "--",
+            "generate",
+            "--library", soPath,
+            "--language", "kotlin",
+            "--out-dir", outPath,
+            "--no-format",
+        )
+    }
+
+    tasks.named("preBuild") {
+        dependsOn(generateUniffiBindings)
+    }
+}
+
 dependencies {
+    if (rustEnabled) {
+        implementation("net.java.dev.jna:jna:5.14.0@aar")
+    }
+
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")
@@ -105,4 +176,3 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
-

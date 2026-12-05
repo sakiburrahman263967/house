@@ -55,8 +55,12 @@ object PrefsStore {
     private const val KEY_DL_USE_LEGACY_ENGINE = "dl_use_legacy_engine"
     private const val KEY_DL_MULTI_NETWORK = "dl_multi_network_boost"
     private const val KEY_DL_WIFI_ONLY_HOSTS = "dl_wifi_only_hosts_json"
+    private const val KEY_DL_ENGINE = "dl_engine"
     private const val KEY_DEV_TRAILER_DEBUG = "dev_trailer_debug"
     private const val KEY_DL_TEST_URL = "dl_test_url"
+
+    const val ENGINE_KOTLIN = "kotlin"
+    const val ENGINE_RUST = "rust"
 
     private val gson = Gson()
     private var prefs: SharedPreferences? = null
@@ -134,6 +138,9 @@ object PrefsStore {
     private val _downloadWifiOnlyHosts = MutableStateFlow<Set<String>>(emptySet())
     val downloadWifiOnlyHosts: StateFlow<Set<String>> = _downloadWifiOnlyHosts.asStateFlow()
 
+    private val _downloadEngine = MutableStateFlow(ENGINE_KOTLIN)
+    val downloadEngine: StateFlow<String> = _downloadEngine.asStateFlow()
+
     private val _downloadTestUrl = MutableStateFlow("https://speedtest.tele2.net/10MB.zip")
     val downloadTestUrl: StateFlow<String> = _downloadTestUrl.asStateFlow()
 
@@ -172,6 +179,7 @@ object PrefsStore {
         _downloadUseLegacyEngine.value = sp.getBoolean(KEY_DL_USE_LEGACY_ENGINE, false)
         _downloadMultiNetworkBoost.value = sp.getBoolean(KEY_DL_MULTI_NETWORK, false)
         _downloadWifiOnlyHosts.value = loadWifiOnlyHosts(sp)
+        _downloadEngine.value = if (sp.getString(KEY_DL_ENGINE, ENGINE_KOTLIN) == ENGINE_RUST) ENGINE_RUST else ENGINE_KOTLIN
         _downloadTestUrl.value = sp.getString(KEY_DL_TEST_URL, "https://speedtest.tele2.net/10MB.zip") ?: "https://speedtest.tele2.net/10MB.zip"
         _trailerDebugEnabled.value = sp.getBoolean(KEY_DEV_TRAILER_DEBUG, false)
 
@@ -263,6 +271,12 @@ object PrefsStore {
     fun setDownloadMultiNetworkBoost(enabled: Boolean) {
         _downloadMultiNetworkBoost.value = enabled
         prefs?.edit()?.putBoolean(KEY_DL_MULTI_NETWORK, enabled)?.apply()
+    }
+
+    fun setDownloadEngine(engine: String) {
+        val normalized = if (engine.equals(ENGINE_RUST, ignoreCase = true)) ENGINE_RUST else ENGINE_KOTLIN
+        _downloadEngine.value = normalized
+        prefs?.edit()?.putString(KEY_DL_ENGINE, normalized)?.apply()
     }
 
     fun normalizeHostKey(urlOrHost: String): String {

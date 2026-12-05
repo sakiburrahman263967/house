@@ -50,25 +50,25 @@ class SegmentDownloader(
         .followRedirects(true)
         .followSslRedirects(true)
         .build(),
-) {
+) : DownloaderEngine {
 
     private val isPaused = AtomicBoolean(false)
     private val isCancelled = AtomicBoolean(false)
     private val gson = Gson()
 
-    suspend fun download(
+    override suspend fun download(
         item: DownloadItemEntity,
-        maxConnections: Int = 8,
-        onProgress: ((downloaded: Long, total: Long, speedBps: Long) -> Unit)? = null,
-        onReResolveUrl: (suspend (itemId: String) -> String?)? = null,
-        onMirrorFallback: (suspend (itemId: String) -> String?)? = null,
-        maxRetries: Int = 5,
-        stallTimeoutMs: Long = 20_000L,
-        speedLimitKbps: Long = 0L,
-        useLegacySingleEngine: Boolean = false,
-        boundClients: List<BoundNetworkClient> = emptyList(),
-        onNetworkSpeed: ((wifiSpeedBps: Long, cellularSpeedBps: Long, fallbackWifiOnly: Boolean) -> Unit)? = null,
-        userMarkedWifiHostsProvider: () -> Set<String> = { PrefsStore.downloadWifiOnlyHosts.value },
+        maxConnections: Int,
+        onProgress: ((downloaded: Long, total: Long, speedBps: Long) -> Unit)?,
+        onReResolveUrl: (suspend (itemId: String) -> String?)?,
+        onMirrorFallback: (suspend (itemId: String) -> String?)?,
+        maxRetries: Int,
+        stallTimeoutMs: Long,
+        speedLimitKbps: Long,
+        useLegacySingleEngine: Boolean,
+        boundClients: List<BoundNetworkClient>,
+        onNetworkSpeed: ((wifiSpeedBps: Long, cellularSpeedBps: Long, fallbackWifiOnly: Boolean) -> Unit)?,
+        userMarkedWifiHostsProvider: () -> Set<String>,
     ): Boolean = withContext(Dispatchers.IO) {
         isPaused.set(false)
         isCancelled.set(false)
@@ -936,11 +936,11 @@ class SegmentDownloader(
         }
     }
 
-    fun pause() {
+    override fun pause() {
         isPaused.set(true)
     }
 
-    fun cancel() {
+    override fun cancel() {
         isCancelled.set(true)
     }
 }
