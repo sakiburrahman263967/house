@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -100,9 +102,9 @@ if (rustEnabled) {
             }
             val cargoBin = "${System.getProperty("user.home")}/.cargo/bin"
             val currentPath = System.getenv("PATH").orEmpty()
-            val sep = java.io.File.pathSeparator
-            if (file(cargoBin).isDirectory && !currentPath.split(sep).contains(cargoBin)) {
-                environment("PATH", "$cargoBin$sep$currentPath")
+            val sepChar = File.pathSeparatorChar
+            if (file(cargoBin).isDirectory && !currentPath.split(sepChar).contains(cargoBin)) {
+                environment("PATH", "$cargoBin$sepChar$currentPath")
             }
         }
         commandLine(
@@ -129,9 +131,9 @@ if (rustEnabled) {
             file(outPath).mkdirs()
             val cargoBin = "${System.getProperty("user.home")}/.cargo/bin"
             val currentPath = System.getenv("PATH").orEmpty()
-            val sep = java.io.File.pathSeparator
-            if (file(cargoBin).isDirectory && !currentPath.split(sep).contains(cargoBin)) {
-                environment("PATH", "$cargoBin$sep$currentPath")
+            val sepChar = File.pathSeparatorChar
+            if (file(cargoBin).isDirectory && !currentPath.split(sepChar).contains(cargoBin)) {
+                environment("PATH", "$cargoBin$sepChar$currentPath")
             }
         }
         commandLine(
