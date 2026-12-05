@@ -257,10 +257,10 @@ export default function Home() {
         const cat = nonAdultMap.get(key);
         if (cat) userSelected.push(cat);
       }
-      if (userSelected.length > 0) return userSelected.slice(0, 12);
+      if (userSelected.length > 0) return userSelected.slice(0, 10);
     }
 
-    return [...regularMovies, ...regularSeries, ...cloudstreamMix].slice(0, 12);
+    return [...regularMovies, ...regularSeries, ...cloudstreamMix].slice(0, 10);
   }, [allCatalogs, currentCategory, showAllAdult]);
 
   const siteCatalogs = useMemo(() => {

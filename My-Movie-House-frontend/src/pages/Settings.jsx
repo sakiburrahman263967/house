@@ -253,7 +253,7 @@ export default function Settings() {
       } catch {}
 
       if (!savedSet) {
-        const def = browseable.slice(0, 12).map((c) => `${c.addonId}:${c.type}:${c.id}`);
+        const def = browseable.slice(0, 10).map((c) => `${c.addonId}:${c.type}:${c.id}`);
         savedSet = new Set(def);
         try { localStorage.setItem('home_catalog_sections', JSON.stringify(def)); } catch {}
       }
