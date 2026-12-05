@@ -86,7 +86,22 @@ export function detectCategory(title = '', group = '', logo = '') {
 }
 
 // No default channels - only user-added links/files/xtream accounts will be displayed
-export const PRESET_IPTV_PLAYLISTS = [];
+export const PRESET_IPTV_PLAYLISTS = [
+  {
+    id: 'iptv-preset-adult-chs',
+    name: 'Adult IPTV (CHS)',
+    url: 'http://adultiptv.net/chs.m3u',
+    enabled: true,
+    isPreset: true,
+  },
+  {
+    id: 'iptv-preset-sacuar-myiptv',
+    name: 'Sacuar MyIPTV',
+    url: 'https://raw.githubusercontent.com/sacuar/MyIPTV/main/Play1.m3u',
+    enabled: true,
+    isPreset: true,
+  }
+];
 
 export class IptvManager {
   constructor() {
@@ -101,17 +116,23 @@ export class IptvManager {
       if (fs.existsSync(CONFIG_FILE)) {
         const raw = fs.readFileSync(CONFIG_FILE, 'utf-8');
         const config = JSON.parse(raw);
-        if (Array.isArray(config.iptvPlaylists)) {
-          // Exclude any old preset
-          this.playlists = config.iptvPlaylists.filter((p) => p.id !== 'iptv-preset-bd-global');
+        if (Array.isArray(config.iptvPlaylists) && config.iptvPlaylists.length > 0) {
+          this.playlists = config.iptvPlaylists;
         } else {
-          this.playlists = [];
+          this.playlists = [...PRESET_IPTV_PLAYLISTS];
         }
       } else {
-        this.playlists = [];
+        this.playlists = [...PRESET_IPTV_PLAYLISTS];
       }
     } catch {
-      this.playlists = [];
+      this.playlists = [...PRESET_IPTV_PLAYLISTS];
+    }
+
+    // Ensure preset playlists are always present
+    for (const preset of PRESET_IPTV_PLAYLISTS) {
+      if (!this.playlists.some((p) => p.url === preset.url || p.id === preset.id)) {
+        this.playlists.push(preset);
+      }
     }
 
     // Only load channels if user has explicitly configured playlists

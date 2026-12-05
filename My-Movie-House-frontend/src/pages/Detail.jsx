@@ -860,7 +860,7 @@ export default function Detail() {
                   </span>
                   {actorCredits?.person?.birthday && (
                     <span className="text-[11px] text-white/50">
-                      Born: {actorCredits.person.birthday.slice(0, 4)}
+                      Born: {String(actorCredits.person.birthday).slice(0, 4)}
                     </span>
                   )}
                 </div>
