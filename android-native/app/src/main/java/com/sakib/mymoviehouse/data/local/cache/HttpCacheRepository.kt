@@ -281,6 +281,32 @@ class HttpCacheEngine(
         )
     }
 
+    suspend inline fun <reified T> cachedFetchTyped(
+        key: String,
+        kind: CacheKind,
+        ttl: FetchTtl,
+        addonId: String? = null,
+        forceRefresh: Boolean = false,
+        timeoutMs: Long = DEFAULT_FETCH_TIMEOUT_MS,
+        alwaysRevalidateOnHit: Boolean = false,
+        noinline onRefreshed: (suspend (T) -> Unit)? = null,
+        noinline fetcher: suspend (existingEtag: String?) -> RawFetchPayload?,
+    ): FetchResult<T>? {
+        val type = object : TypeToken<T>() {}.type
+        return cachedFetchJson(
+            key = key,
+            kind = kind,
+            ttl = ttl,
+            type = type,
+            addonId = addonId,
+            forceRefresh = forceRefresh,
+            timeoutMs = timeoutMs,
+            alwaysRevalidateOnHit = alwaysRevalidateOnHit,
+            onRefreshed = onRefreshed,
+            fetcher = fetcher,
+        )
+    }
+
     /**
      * Direct write helper for repository-computed merged objects (e.g. merged series Meta).
      */
