@@ -38,7 +38,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app = express();
-const port = Number(process.env.PORT) || 3000;
+const port = Number(process.env.DEFAULT_APP_PORT) || (process.env.PORT === '8080' ? 3000 : Number(process.env.PORT)) || 3000;
 const addonManager = new AddonManager();
 
 app.use(cors());
@@ -1885,7 +1885,14 @@ app.use((error, _req, res, _next) => {
 });
 
 if (!process.env.VERCEL) {
-  app.listen(port, '0.0.0.0', () => console.log(`My-Movie-House API listening at http://0.0.0.0:${port}`));
+  const server = app.listen(port, '0.0.0.0', () => console.log(`My-Movie-House API listening at http://0.0.0.0:${port}`));
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`Port ${port} is already in use (managed by platform runtime).`);
+    } else {
+      console.error('Server error:', err);
+    }
+  });
 }
 
 export default app;
