@@ -64,6 +64,16 @@ fun SearchScreen(
         else -> state.results
     }
 
+    val trendingMovies = state.suggestedTrending.filter { it.type == "movie" || it.displayTitle.isNotBlank() }
+    val trendingSeries = state.suggestedTrending.filter { it.type == "series" || it.type == "tv" }
+
+    val quickSuggestions = listOf("Action", "Marvel", "Sci-Fi", "Series", "Thriller", "Horror", "Animation", "Bangla", "Anime")
+    val matchingSuggestions = if (state.query.isNotBlank()) {
+        quickSuggestions.filter { it.contains(state.query, true) } + recentSearches.filter { it.contains(state.query, true) }
+    } else {
+        emptyList()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -72,7 +82,7 @@ fun SearchScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Search",
+            text = "Search & Discover",
             color = Color.White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Black,
@@ -121,6 +131,30 @@ fun SearchScreen(
                     cursorColor = GlassColors.Accent,
                 ),
             )
+        }
+
+        // Live Search Suggestions Strip when typing
+        if (matchingSuggestions.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Search Suggestions", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    matchingSuggestions.distinct().take(6).forEach { suggestion ->
+                        GlassPillButton(onClick = { viewModel.submitSearch(suggestion) }) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Search, null, tint = GlassColors.AccentHover, modifier = Modifier.size(12.dp))
+                                Text(suggestion, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Type Filter Pills
@@ -180,53 +214,63 @@ fun SearchScreen(
         }
 
         if (state.query.isBlank()) {
-            if (recentSearches.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Recent Searches", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    GlassPillButton(onClick = { viewModel.clearRecentSearches() }) {
-                        Text(
-                            "Clear",
-                            color = GlassColors.TextTertiary,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 108.dp),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(bottom = 110.dp),
+            ) {
+                if (recentSearches.isNotEmpty()) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Recent Searches", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                GlassPillButton(onClick = { viewModel.clearRecentSearches() }) {
+                                    Text(
+                                        "Clear",
+                                        color = GlassColors.TextTertiary,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                recentSearches.forEach { term ->
+                                    GlassPillButton(onClick = { viewModel.submitSearch(term) }) {
+                                        Text(
+                                            text = term,
+                                            color = GlassColors.TextSecondary,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (trendingMovies.isNotEmpty()) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Text("Suggested Movies & Series", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    itemsIndexed(
+                        items = state.suggestedTrending,
+                        key = { idx, it -> "trend_${idx}_${it.id}_${it.displayTitle}" },
+                    ) { _, movie ->
+                        PosterGlassCard(
+                            meta = movie,
+                            cardWidth = null,
+                            onClick = { onMovieClick(movie) },
                         )
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    recentSearches.forEach { term ->
-                        GlassPillButton(onClick = { viewModel.submitSearch(term) }) {
-                            Text(
-                                text = term,
-                                color = GlassColors.TextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Filled.Search, null, tint = GlassColors.AccentHover, modifier = Modifier.size(34.dp))
-                            Text("Search Across All Providers", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(
-                                "Type at least 2 characters to search Stremio addons, TMDB, MovieBox & Dramachi.",
-                                color = GlassColors.TextTertiary,
-                                fontSize = 12.sp,
-                            )
-                        }
                     }
                 }
             }
@@ -240,7 +284,7 @@ fun SearchScreen(
         } else if (!state.isSearching && filteredResults.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No results found for \"${state.query}\".",
+                    text = "No results found for \"${state.query}\". Try another keyword or category.",
                     color = GlassColors.TextSecondary,
                     fontSize = 13.sp,
                 )

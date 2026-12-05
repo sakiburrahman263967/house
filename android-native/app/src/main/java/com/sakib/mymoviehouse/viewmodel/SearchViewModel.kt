@@ -18,6 +18,7 @@ data class DedicatedSearchUiState(
     val typeFilter: String = "all", // all | movie | series
     val isSearching: Boolean = false,
     val results: List<Meta> = emptyList(),
+    val suggestedTrending: List<Meta> = emptyList(),
     val error: String? = null,
 )
 
@@ -29,6 +30,17 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
     val recentSearches: StateFlow<List<String>> = PrefsStore.recentSearches
 
     private var searchJob: Job? = null
+
+    init {
+        loadTrendingSuggestions()
+    }
+
+    private fun loadTrendingSuggestions() {
+        viewModelScope.launch {
+            val trending = runCatching { repository.search("action") }.getOrDefault(emptyList())
+            _uiState.value = _uiState.value.copy(suggestedTrending = trending.take(12))
+        }
+    }
 
     fun onQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(query = query, error = null)
@@ -47,7 +59,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
 
         _uiState.value = _uiState.value.copy(isSearching = true)
         searchJob = viewModelScope.launch {
-            delay(360)
+            delay(280)
             executeSearch(trimmed)
         }
     }
@@ -85,7 +97,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
 
     fun clearQuery() {
         searchJob?.cancel()
-        _uiState.value = DedicatedSearchUiState(typeFilter = _uiState.value.typeFilter)
+        _uiState.value = _uiState.value.copy(query = "", results = emptyList(), isSearching = false, error = null)
     }
 
     fun clearRecentSearches() {

@@ -472,7 +472,6 @@ open class HomeRepository {
             }
         }
 
-        val metaCacheKey = "$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
         val resolved = merged?.let { normalizeMetaSeasons(it) }
             ?: throw IllegalStateException("Metadata not found for \"$id\".")
         PersistentApiCache.put(NS_META, metaCacheKey, resolved, TTL_META_24H)
