@@ -281,7 +281,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         prewarmJob?.cancel()
         prewarmJob = viewModelScope.launch(Dispatchers.IO) {
             val cwTargets = continueWatching.value.take(6).map { wp ->
-                wp.mediaType.ifBlank { "movie" } to wp.id.substringBefore(":")
+                wp.type.ifBlank { "movie" } to wp.id.substringBefore(":")
             }
             val rowTargets = rows.filterNot { isAdultCatalog(it) }
                 .flatMap { it.safeItems.take(4) }
