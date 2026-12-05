@@ -58,6 +58,17 @@ class DetailViewModelSeriesFlowTest {
                 ?: Meta(id = id, type = type, name = "Test Title")
         }
 
+        override suspend fun fetchMetaProgressive(
+            type: String,
+            id: String,
+            forceRefresh: Boolean,
+            onPartial: suspend (Meta) -> Unit,
+        ): Meta {
+            val loaded = fetchMeta(type, id)
+            onPartial(loaded)
+            return loaded
+        }
+
         override suspend fun fetchSimilar(type: String, id: String): List<Meta> = emptyList()
 
         override suspend fun fetchSeasonEpisodes(

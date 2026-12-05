@@ -3,6 +3,7 @@ package com.sakib.mymoviehouse.viewmodel
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.model.AddonConfig
 import com.sakib.mymoviehouse.data.remote.StremioAddonClient
 import kotlinx.coroutines.runBlocking
@@ -28,6 +29,7 @@ class LiveAddonCacheInvalidationTest {
         server.start()
         PersistentApiCache.clearAll()
         PersistentApiCache.flushIoForTest()
+        runBlocking { HttpCacheRepository.clearAll() }
     }
 
     @After
@@ -35,6 +37,7 @@ class LiveAddonCacheInvalidationTest {
         server.shutdown()
         PersistentApiCache.clearAll()
         PersistentApiCache.flushIoForTest()
+        runBlocking { HttpCacheRepository.clearAll() }
     }
 
     @Test

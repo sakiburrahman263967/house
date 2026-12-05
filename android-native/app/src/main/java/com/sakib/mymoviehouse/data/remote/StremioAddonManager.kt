@@ -10,18 +10,19 @@ import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PlayableStream
+import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.Stream
+import com.sakib.mymoviehouse.data.model.Video
 import com.sakib.mymoviehouse.util.AppLogger
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Local Stremio & Nuvio Addon Manager (100% on-device via OkHttp + SharedPreferences).
- * Nuvio addons follow the Stremio addon HTTP/JSON specification (`manifest.json`,
- * `/catalog/{type}/{id}.json`, `/meta/{type}/{id}.json`, `/stream/{type}/{id}.json`),
- * so both Stremio and Nuvio addons are supported natively without any external server.
+ * Local Stremio & Nuvio Addon Manager (100% on-device via OkHttp + SharedPreferences + http_cache).
+ * Uses parallel per-addon 6s timeouts and first-useful-result progressive Meta emission so slow
+ * addons never block Series or Movie detail screens.
  */
 object StremioAddonManager {
 
@@ -111,7 +112,7 @@ object StremioAddonManager {
         client.checkAddonsHealth(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
     suspend fun refreshAllManifests(): List<AddonInfo> {
-        client.invalidateManifestCache(null)
+        client.invalidateManifestCacheAsync(null)
         val updated = LocalSourcesStore.getAddons().map { cfg ->
             val manifest = runCatching { client.fetchManifest(cfg, forceRefresh = true) }.getOrNull()
             if (manifest != null && !manifest.name.isNullOrBlank() && cfg.name.isBlank()) {
@@ -153,65 +154,130 @@ object StremioAddonManager {
         var addon = enabledAddons.firstOrNull {
             it.id.equals(addonId, ignoreCase = true) || it.manifestUrl.contains(addonId, ignoreCase = true)
         }
+        var manifestMaxAge: Long? = null
         if (addon == null) {
             for (a in enabledAddons) {
                 val m = client.fetchManifest(a)
                 if (m?.id.equals(addonId, ignoreCase = true)) {
                     addon = a
+                    manifestMaxAge = m?.safeCatalogs?.firstOrNull { it.id == catalogId && it.type == type }?.cacheMaxAge
+                        ?: m?.cacheMaxAge
                     break
                 }
             }
+        } else {
+            val m = client.fetchManifest(addon)
+            manifestMaxAge = m?.safeCatalogs?.firstOrNull { it.id == catalogId && it.type == type }?.cacheMaxAge
+                ?: m?.cacheMaxAge
         }
         if (addon == null) return emptyList()
-        return client.fetchCatalogItems(addon, type, catalogId, extra, forceRefresh = forceRefresh)
+        return client.fetchCatalogItems(
+            addon = addon,
+            type = type,
+            catalogId = catalogId,
+            extra = extra,
+            forceRefresh = forceRefresh,
+            cacheMaxAgeSec = manifestMaxAge,
+        )
     }
 
-    suspend fun fetchMetaFromAddons(type: String, id: String): Meta? = coroutineScope {
+    /**
+     * Progressive Meta fetch: runs ALL enabled addons (plus Cinemeta when `tt...` IMDb ID)
+     * in parallel with a 6s per-addon timeout, invoking [onPartial] immediately when the FIRST
+     * useful result arrives and progressively upgrading the merged Meta as richer responses arrive.
+     */
+    suspend fun fetchMetaProgressive(
+        type: String,
+        id: String,
+        forceRefresh: Boolean = false,
+        onPartial: suspend (Meta) -> Unit,
+    ): Meta? {
         val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
-        val results = enabledAddons.map { addon ->
-            async {
-                val res = withTimeoutOrNull(8_000L) {
-                    runCatching { client.fetchMetaFromAddon(addon, type, id) }.getOrNull()
-                }
-                addon to res
-            }
-        }.awaitAll().mapNotNull { (addon, meta) ->
-            meta?.let { addon to it }
-        }.toMutableList()
-
         val baseId = id.substringBefore(":")
-        val isSeries = type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)
-        val distinctPositiveSeasons = results.flatMap { it.second.safeVideos }
-            .mapNotNull { it.season }
-            .filter { it > 0 }
-            .distinct()
-        val cinemetaLookupId = baseId.takeIf { it.startsWith("tt", ignoreCase = true) }
-            ?: results.firstNotNullOfOrNull { it.second.imdbId?.takeIf { s -> s.startsWith("tt", ignoreCase = true) } }
-        val alreadyHasCinemeta = results.any {
-            it.first.id.equals("cinemeta", ignoreCase = true) ||
-                it.first.manifestUrl.contains("cinemeta", ignoreCase = true)
-        }
-        if (isSeries && cinemetaLookupId != null && !alreadyHasCinemeta && distinctPositiveSeasons.size <= 1) {
-            val cinemetaFallback = withTimeoutOrNull(8_000L) {
-                runCatching { client.fetchCinemetaMeta("series", cinemetaLookupId) }.getOrNull()
+        val tasks: List<Pair<AddonConfig, suspend () -> Meta?>> = buildList {
+            enabledAddons.forEach { addon ->
+                add(
+                    addon to suspend {
+                        client.fetchMetaFromAddon(addon, type, id, forceRefresh = forceRefresh)
+                    }
+                )
             }
-            if (cinemetaFallback != null) {
-                results.add(
-                    AddonConfig(
-                        id = "cinemeta",
-                        name = "Cinemeta",
-                        manifestUrl = "https://v3-cinemeta.strem.io/manifest.json",
-                        enabled = true,
-                        builtin = true,
-                    ) to cinemetaFallback
+            val hasCinemeta = enabledAddons.any {
+                it.id.equals("cinemeta", ignoreCase = true) || it.manifestUrl.contains("cinemeta", ignoreCase = true)
+            }
+            if (!hasCinemeta && baseId.startsWith("tt", ignoreCase = true)) {
+                val cinemetaCfg = AddonConfig(
+                    id = "cinemeta",
+                    name = "Cinemeta",
+                    manifestUrl = "https://v3-cinemeta.strem.io/manifest.json",
+                    enabled = true,
+                    builtin = true,
+                )
+                add(
+                    cinemetaCfg to suspend {
+                        client.fetchCinemetaMeta(type, baseId, forceRefresh = forceRefresh)
+                    }
                 )
             }
         }
+        return mergeProgressiveMetaTasks(
+            id = id,
+            type = type,
+            tasks = tasks,
+            perAddonTimeoutMs = StremioAddonClient.META_PER_ADDON_TIMEOUT_MS,
+            onPartial = onPartial,
+        )
+    }
 
-        if (results.isEmpty()) return@coroutineScope null
+    suspend fun fetchMetaFromAddons(type: String, id: String, forceRefresh: Boolean = false): Meta? =
+        fetchMetaProgressive(type = type, id = id, forceRefresh = forceRefresh, onPartial = {})
 
-        val primaryPair = results.first()
-        val primary = primaryPair.second
+    internal suspend fun mergeProgressiveMetaTasks(
+        id: String,
+        type: String,
+        tasks: List<Pair<AddonConfig, suspend () -> Meta?>>,
+        perAddonTimeoutMs: Long = StremioAddonClient.META_PER_ADDON_TIMEOUT_MS,
+        onPartial: suspend (Meta) -> Unit,
+    ): Meta? = coroutineScope {
+        if (tasks.isEmpty()) return@coroutineScope null
+        val channel = Channel<Pair<AddonConfig, Meta?>>(capacity = tasks.size)
+        for ((addon, block) in tasks) {
+            launch {
+                val res = withTimeoutOrNull(perAddonTimeoutMs) {
+                    runCatching { block() }.getOrNull()
+                }
+                channel.send(addon to res)
+            }
+        }
+
+        val collected = mutableListOf<Pair<AddonConfig, Meta>>()
+        var latestMerged: Meta? = null
+        var emittedCount = 0
+
+        repeat(tasks.size) {
+            val (addon, meta) = channel.receive()
+            if (meta != null) {
+                collected.add(addon to meta)
+                val mergedNow = mergeMetaResults(collected)
+                val shouldEmit = latestMerged == null || isMeaningfullyRicher(latestMerged!!, mergedNow)
+                latestMerged = mergedNow
+                if (shouldEmit) {
+                    emittedCount++
+                    onPartial(mergedNow)
+                }
+            }
+        }
+        channel.close()
+
+        val finalMerged = latestMerged ?: return@coroutineScope null
+        val seasonSummary = finalMerged.safeVideos.groupBy { it.season ?: 1 }.toSortedMap()
+            .entries.joinToString(",") { (s, list) -> "S$s=${list.size}" }
+        AppLogger.addon("META progressive id=$id type=$type addonsHit=${collected.size} emissions=$emittedCount videos=${finalMerged.safeVideos.size} seasons=[$seasonSummary]")
+        finalMerged
+    }
+
+    internal fun mergeMetaResults(results: List<Pair<AddonConfig, Meta>>): Meta {
+        val primary = results.first().second
         val mergedVideos = results.flatMap { it.second.safeVideos }
             .sortedByDescending {
                 val hasTitle = !it.title.isNullOrBlank() || !it.name.isNullOrBlank()
@@ -220,27 +286,29 @@ object StremioAddonManager {
             }
             .distinctBy { "${it.season ?: 1}:${it.episode ?: it.number ?: 0}" }
             .sortedWith(
-                compareBy<com.sakib.mymoviehouse.data.model.Video> { it.season ?: 1 }
+                compareBy<Video> { it.season ?: 1 }
                     .thenBy { it.episode ?: it.number ?: 0 }
             )
         val mergedSeasons = results.flatMap { it.second.safeSeasons }
             .sortedWith(
-                compareByDescending<com.sakib.mymoviehouse.data.model.Season> { it.episodeCount }
+                compareByDescending<Season> { it.episodeCount }
                     .thenByDescending { if (!it.name.isNullOrBlank()) 1 else 0 }
             )
             .distinctBy { it.seasonNumber }
             .sortedWith(
-                compareBy<com.sakib.mymoviehouse.data.model.Season> { if (it.seasonNumber > 0) 0 else 1 }
+                compareBy<Season> { if (it.seasonNumber > 0) 0 else 1 }
                     .thenBy { it.seasonNumber }
             )
         val mergedTrailers = results.flatMap { it.second.safeTrailers }
             .distinctBy { it.source?.trim().orEmpty() }
             .filter { !it.source.isNullOrBlank() }
 
-        val merged = primary.copy(
+        return primary.copy(
             imdbId = primary.imdbId?.takeIf { it.isNotBlank() }
                 ?: results.firstNotNullOfOrNull { it.second.imdbId?.takeIf { s -> s.isNotBlank() } },
             tmdbId = primary.tmdbId ?: results.firstNotNullOfOrNull { it.second.tmdbId },
+            name = primary.name?.takeIf { it.isNotBlank() }
+                ?: results.firstNotNullOfOrNull { it.second.name?.takeIf { s -> s.isNotBlank() } },
             poster = primary.poster?.takeIf { it.isNotBlank() }
                 ?: results.firstNotNullOfOrNull { it.second.poster?.takeIf { s -> s.isNotBlank() } },
             background = primary.background?.takeIf { it.isNotBlank() }
@@ -264,11 +332,15 @@ object StremioAddonManager {
             videos = mergedVideos,
             trailers = mergedTrailers,
         )
+    }
 
-        val seasonSummary = mergedVideos.groupBy { it.season ?: 1 }.toSortedMap()
-            .entries.joinToString(",") { (s, list) -> "S$s=${list.size}" }
-        AppLogger.addon("META merged id=$id type=$type addonsHit=${results.size} primary=${primaryPair.first.name} videos=${mergedVideos.size} seasons=[$seasonSummary] trailers=${mergedTrailers.size}")
-        merged
+    private fun isMeaningfullyRicher(prev: Meta, next: Meta): Boolean {
+        return next.safeVideos.size > prev.safeVideos.size ||
+            next.safeSeasons.size > prev.safeSeasons.size ||
+            (prev.safeCast.isEmpty() && next.safeCast.isNotEmpty()) ||
+            (prev.description.isNullOrBlank() && !next.description.isNullOrBlank()) ||
+            (prev.background.isNullOrBlank() && !next.background.isNullOrBlank()) ||
+            next.safeTrailers.size > prev.safeTrailers.size
     }
 
     suspend fun searchEnabledAddons(query: String): List<Meta> =
@@ -294,7 +366,17 @@ object StremioAddonManager {
         streamId: String,
         onStatus: suspend (AddonScanStatus) -> Unit,
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
-    ): List<Stream> = client.fetchRawStreamsWithStatus(LocalSourcesStore.getAddons(), type, streamId, onStatus, onStreamsBatch)
+        forceRefresh: Boolean = false,
+        isPrefetch: Boolean = false,
+    ): List<Stream> = client.fetchRawStreamsWithStatus(
+        addons = LocalSourcesStore.getAddons(),
+        type = type,
+        streamId = streamId,
+        onStatus = onStatus,
+        onStreamsBatch = onStreamsBatch,
+        forceRefresh = forceRefresh,
+        isPrefetch = isPrefetch,
+    )
 
     suspend fun fetchStreamsFromSingleAddon(
         addonId: String,
@@ -305,7 +387,7 @@ object StremioAddonManager {
     ): List<Stream> {
         val target = LocalSourcesStore.getAddons().filter { it.id == addonId && it.enabled }
         if (target.isEmpty()) return emptyList()
-        return client.fetchRawStreamsWithStatus(target, type, streamId, onStatus, onStreamsBatch)
+        return client.fetchRawStreamsWithStatus(target, type, streamId, onStatus, onStreamsBatch, forceRefresh = true)
     }
 
     suspend fun fetchPlayableStreams(type: String, streamId: String): List<PlayableStream> =

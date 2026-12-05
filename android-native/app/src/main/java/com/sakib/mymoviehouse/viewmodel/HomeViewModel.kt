@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.CacheKind
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PRESET_STREAMING_PLATFORMS
@@ -13,12 +15,16 @@ import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.util.AppLogger
+import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -137,6 +143,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     private var filterJob: Job? = null
     private var platformJob: Job? = null
     private var explorerJob: Job? = null
+    private var prewarmJob: Job? = null
+    private val prewarmedMetaKeys = ConcurrentHashMap.newKeySet<String>()
 
     init {
         load()
@@ -189,9 +197,10 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 cachedHomeRows = cachedSnapshot.value.homeRows
                 allCatalogDefs = cachedSnapshot.value.catalogDefs.filterNot { it.isSearchRequired }
                 liveTvCount = cachedSnapshot.value.iptvCount
-                AppLogger.addon("HomeViewModel CACHE HIT -> rows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}, expired=${cachedSnapshot.isExpired}")
-                applyCategoryFilter(_categoryFilter.value, isUpdatingRows = cachedSnapshot.isExpired)
-                if (!cachedSnapshot.isExpired) {
+                AppLogger.cache("HomeViewModel snapshot hit stale=${cachedSnapshot.isStale} rows=${cachedHomeRows.size} defs=${allCatalogDefs.size}")
+                applyCategoryFilter(_categoryFilter.value, isUpdatingRows = cachedSnapshot.isStale)
+                prewarmHomeMeta(cachedHomeRows)
+                if (!cachedSnapshot.isStale) {
                     return@launch
                 }
             } else {
@@ -205,6 +214,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
             if (forceRefresh) {
                 withContext(Dispatchers.IO) {
+                    HttpCacheRepository.invalidateKind(CacheKind.CATALOG)
                     PersistentApiCache.invalidateNamespace("home_snapshot")
                     PersistentApiCache.invalidateNamespace("cs_catalog")
                     PersistentApiCache.invalidateNamespace("tmdb_catalog")
@@ -215,7 +225,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 }
             }
 
-            val networkForce = forceRefresh || (cachedSnapshot?.isExpired == true)
+            val networkForce = forceRefresh || (cachedSnapshot?.isStale == true)
             try {
                 cloudStreamDefs = emptyList()
                 val (homeRows, catalogDefs, iptvCount) = coroutineScope {
@@ -238,6 +248,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     }
                     AppLogger.addon("HomeViewModel rows reloaded -> homeRows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}")
                     applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
+                    prewarmHomeMeta(cachedHomeRows)
                 } else {
                     val current = _uiState.value
                     if (current is HomeUiState.Success) {
@@ -257,6 +268,43 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                         ApiErrorParser.format(e, "Failed to load Home catalogs")
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Background low-priority prefetch of Meta for Continue Watching + first ~10 visible row items
+     * (max 3 concurrent requests, skipped on metered networks when Wi-Fi-only prefetch is ON).
+     */
+    private fun prewarmHomeMeta(rows: List<Catalog>) {
+        if (!NetworkUtils.isPrefetchAllowed()) return
+        prewarmJob?.cancel()
+        prewarmJob = viewModelScope.launch(Dispatchers.IO) {
+            val cwTargets = continueWatching.value.take(6).map { wp ->
+                wp.mediaType.ifBlank { "movie" } to wp.id.substringBefore(":")
+            }
+            val rowTargets = rows.filterNot { isAdultCatalog(it) }
+                .flatMap { it.safeItems.take(4) }
+                .map { m -> m.type.ifBlank { "movie" } to m.id.substringBefore(":") }
+                .distinctBy { "${it.first}:${it.second}" }
+                .take(10)
+
+            val combined = (cwTargets + rowTargets)
+                .filter { (_, id) -> id.isNotBlank() }
+                .distinctBy { "${it.first}:${it.second}" }
+                .filter { (t, id) -> prewarmedMetaKeys.add("$t|$id") }
+
+            if (combined.isEmpty()) return@launch
+            val semaphore = Semaphore(3)
+            coroutineScope {
+                combined.map { (targetType, targetId) ->
+                    async {
+                        semaphore.withPermit {
+                            if (!NetworkUtils.isPrefetchAllowed()) return@withPermit
+                            runCatching { repository.prefetchMeta(targetType, targetId) }
+                        }
+                    }
+                }.awaitAll()
             }
         }
     }

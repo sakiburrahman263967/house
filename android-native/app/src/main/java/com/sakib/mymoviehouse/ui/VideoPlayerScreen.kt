@@ -184,6 +184,7 @@ import com.sakib.mymoviehouse.ui.player.PlayerSettingsTab
 import com.sakib.mymoviehouse.ui.player.PotAmberSlider
 import com.sakib.mymoviehouse.ui.player.PotExoAudioProcessor
 import com.sakib.mymoviehouse.ui.player.VideoColorEffectApplier
+import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -999,12 +1000,26 @@ fun VideoPlayerScreen(
                                     accumulated.addAll(fresh)
                                     liveRawStreams = accumulated.toList()
                                     if (!hasManualChoice && activeStreamUrl == DUMMY_VIDEO_URL) {
-                                        autoPickCandidate = StreamUrlResolver.sortStreams(accumulated).firstOrNull { it.isPlayable }
+                                        autoPickCandidate = StreamUrlResolver.sortStreams(accumulated)
+                                            .firstOrNull { it.isPlayable && !failedUrls.contains(it.playableUrl) }
                                     }
                                 }
                             }
                             autoPickCandidate?.let { best ->
-                                applySelectedStream(best, false)
+                                val healthy = if (best.fromStaleCache && !best.isEmbed) {
+                                    HttpClients.checkStreamUrlHealthy(best.playableUrl, best.headers)
+                                } else true
+                                if (healthy) {
+                                    applySelectedStream(best, false)
+                                } else {
+                                    if (!failedUrls.contains(best.playableUrl)) failedUrls.add(best.playableUrl)
+                                    val freshFallback = accumulated.firstOrNull {
+                                        it.isPlayable && !it.fromStaleCache && !failedUrls.contains(it.playableUrl)
+                                    }
+                                    if (freshFallback != null) {
+                                        applySelectedStream(freshFallback, false)
+                                    }
+                                }
                             }
                         }
                     },
@@ -1022,6 +1037,24 @@ fun VideoPlayerScreen(
                 isBuffering = false
                 settingsTab = PlayerSettingsTab.SERVERS
                 showSettingsPanel = true
+            }
+        }
+    }
+
+    // Prefetch next episode stream list in background while current episode plays smoothly
+    val prefetchedNextEpIds = remember(baseSeriesId) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(isPlaying, isBuffering, nextEpisode?.id, currentStreamTargetId, isSeries) {
+        val ep = nextEpisode
+        val baseId = baseSeriesId ?: currentStreamTargetId
+        if (isSeries && !isLiveTv && isPlaying && !isBuffering && ep != null && !baseId.isNullOrBlank()) {
+            if (!NetworkUtils.isPrefetchAllowed()) return@LaunchedEffect
+            delay(3_000L)
+            val streamBase = seriesMeta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                ?: seriesMeta?.id?.ifBlank { baseId }
+                ?: baseId
+            val nextTargetId = "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
+            if (prefetchedNextEpIds.putIfAbsent(nextTargetId, true) == null) {
+                homeRepository.prefetchStreams("series", nextTargetId, seriesMeta)
             }
         }
     }

@@ -182,6 +182,75 @@ fun DetailScreen(
         type.equals("tv", true)
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    val startPlaybackGuarded: (ResolvedStream) -> Unit = { chosen ->
+        val invokePlay: (ResolvedStream) -> Unit = { verified ->
+            viewModel.stopTrailer()
+            val titleText = buildPlayTitle(meta?.displayTitle, state.selectedEpisodeLabel)
+            onPlayStream(verified, titleText, meta, state.selectedEpisodeLabel, state.subtitles, state.streams)
+        }
+        if (chosen.fromStaleCache && !chosen.isEmbed) {
+            coroutineScope.launch {
+                val verified = viewModel.verifyStreamBeforeStart(chosen, forDownload = false)
+                if (verified != null) {
+                    invokePlay(verified)
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Cached stream link expired; no active stream found.",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        } else {
+            invokePlay(chosen)
+        }
+    }
+    val startDownloadGuarded: (ResolvedStream, Episode?) -> Unit = { chosen, epOverride ->
+        val enqueueVerified: (ResolvedStream) -> Unit = { verified ->
+            val resolvedEpNum = epOverride?.episodeNumber ?: state.episodes.firstOrNull {
+                it.id == state.selectedEpisodeId ||
+                    state.selectedEpisodeLabel?.let { lbl ->
+                        val prefix = "S${it.seasonNumber}E${it.episodeNumber}"
+                        lbl == prefix || lbl.startsWith("$prefix ") || lbl.startsWith("$prefix •")
+                    } == true
+            }?.episodeNumber
+            val resolvedSeason = epOverride?.seasonNumber ?: state.selectedSeason
+            val resolvedLabel = epOverride?.let { "S${it.seasonNumber}E${it.episodeNumber} ${it.name}" }
+                ?: state.selectedEpisodeLabel
+            val item = DownloadManager.buildDownloadItem(
+                context = context,
+                stream = verified,
+                title = meta?.displayTitle ?: if (isSeriesContent) "Series" else "Movie",
+                type = meta?.type ?: if (isSeriesContent) "series" else "movie",
+                posterUrl = epOverride?.stillPath ?: meta?.poster,
+                seasonNumber = resolvedSeason,
+                episodeNumber = resolvedEpNum,
+                episodeLabel = resolvedLabel,
+            )
+            DownloadManager.enqueueDownload(context, item)
+            android.widget.Toast.makeText(
+                context,
+                "Download started: ${item.title}",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+        if (chosen.fromStaleCache && !chosen.isEmbed) {
+            coroutineScope.launch {
+                val verified = viewModel.verifyStreamBeforeStart(chosen, forDownload = true)
+                if (verified != null) {
+                    enqueueVerified(verified)
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Cached download link expired; refresh sources to retry.",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        } else {
+            enqueueVerified(chosen)
+        }
+    }
     val seasonsItemIndex = 1 +
         (if (trailerDebugEnabled && !isAzNudeItem) 1 else 0) +
         (if (state.isMetaLoading && meta == null) 1 else 0) +
@@ -408,11 +477,7 @@ fun DetailScreen(
                                     ?: state.streams.firstOrNull { it.isPlayable }
                                 if (quickPlayStream != null) {
                                     AccentPillButton(
-                                        onClick = {
-                                            viewModel.stopTrailer()
-                                            val titleText = buildPlayTitle(meta?.displayTitle, state.selectedEpisodeLabel)
-                                            onPlayStream(quickPlayStream, titleText, meta, state.selectedEpisodeLabel, state.subtitles, state.streams)
-                                        }
+                                        onClick = { startPlaybackGuarded(quickPlayStream) }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -550,11 +615,7 @@ fun DetailScreen(
                         val directStream = state.streams.firstOrNull { it.isPlayable }
                         if (directStream != null) {
                             AccentPillButton(
-                                onClick = {
-                                    viewModel.stopTrailer()
-                                    val titleText = buildPlayTitle(meta?.displayTitle, state.selectedEpisodeLabel)
-                                    onPlayStream(directStream, titleText, meta, state.selectedEpisodeLabel, state.subtitles, state.streams)
-                                }
+                                onClick = { startPlaybackGuarded(directStream) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -767,22 +828,7 @@ fun DetailScreen(
                                                 )?.stream
                                                     ?: state.streams.firstOrNull { it.isPlayable && it.isDownloadable && !it.isEmbed }
                                                 if (bestStream != null) {
-                                                    val item = DownloadManager.buildDownloadItem(
-                                                        context = context,
-                                                        stream = bestStream,
-                                                        title = meta?.displayTitle ?: "Series",
-                                                        type = "series",
-                                                        posterUrl = ep.stillPath ?: meta?.poster,
-                                                        seasonNumber = ep.seasonNumber,
-                                                        episodeNumber = ep.episodeNumber,
-                                                        episodeLabel = "S${ep.seasonNumber}E${ep.episodeNumber} ${ep.name}",
-                                                    )
-                                                    DownloadManager.enqueueDownload(context, item)
-                                                    android.widget.Toast.makeText(
-                                                        context,
-                                                        "Download started: E${ep.episodeNumber}",
-                                                        android.widget.Toast.LENGTH_SHORT,
-                                                    ).show()
+                                                    startDownloadGuarded(bestStream, ep)
                                                 } else {
                                                     showMovieDownloadSheet = true
                                                 }
@@ -965,28 +1011,7 @@ fun DetailScreen(
                             null
                         },
                         onDownloadStream = { stream ->
-                            val item = DownloadManager.buildDownloadItem(
-                                context = context,
-                                stream = stream,
-                                title = meta?.displayTitle ?: "Movie",
-                                type = meta?.type ?: "movie",
-                                posterUrl = meta?.poster,
-                                seasonNumber = state.selectedSeason,
-                                episodeNumber = state.episodes.firstOrNull {
-                                    it.id == state.selectedEpisodeId ||
-                                        state.selectedEpisodeLabel?.let { lbl ->
-                                            val prefix = "S${it.seasonNumber}E${it.episodeNumber}"
-                                            lbl == prefix || lbl.startsWith("$prefix ") || lbl.startsWith("$prefix •")
-                                        } == true
-                                }?.episodeNumber,
-                                episodeLabel = state.selectedEpisodeLabel,
-                            )
-                            DownloadManager.enqueueDownload(context, item)
-                            android.widget.Toast.makeText(
-                                context,
-                                "Download started: ${item.title}",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
+                            startDownloadGuarded(stream, null)
                         },
                     )
                 }
@@ -1268,28 +1293,7 @@ fun DetailScreen(
             isSeries = isSeriesSheet,
             onDismiss = { showMovieDownloadSheet = false },
             onStartDownload = { chosenStream ->
-                val item = DownloadManager.buildDownloadItem(
-                    context = context,
-                    stream = chosenStream,
-                    title = meta?.displayTitle ?: "Movie",
-                    type = meta?.type ?: "movie",
-                    posterUrl = meta?.poster,
-                    seasonNumber = state.selectedSeason,
-                    episodeNumber = state.episodes.firstOrNull {
-                        it.id == state.selectedEpisodeId ||
-                            state.selectedEpisodeLabel?.let { lbl ->
-                                val prefix = "S${it.seasonNumber}E${it.episodeNumber}"
-                                lbl == prefix || lbl.startsWith("$prefix ") || lbl.startsWith("$prefix •")
-                            } == true
-                    }?.episodeNumber,
-                    episodeLabel = state.selectedEpisodeLabel,
-                )
-                DownloadManager.enqueueDownload(context, item)
-                android.widget.Toast.makeText(
-                    context,
-                    "Download started: ${item.title}",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                startDownloadGuarded(chosenStream, null)
             },
         )
     }

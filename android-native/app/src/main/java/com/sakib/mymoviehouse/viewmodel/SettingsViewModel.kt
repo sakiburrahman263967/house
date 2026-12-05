@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.model.AddIptvPlaylistRequest
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
 import com.sakib.mymoviehouse.data.model.AddonInfo
@@ -50,8 +52,8 @@ enum class SettingsGroup(
 ) {
     PLAYBACK_TRAILERS(
         id = "grp_playback_trailers",
-        label = "Playback, Trailers & Local Data",
-        subtitle = "Quality & Audio • Autoplay Trailers & Sound • History & Watchlist",
+        label = "Playback, Trailers & Storage",
+        subtitle = "Quality & Audio • Autoplay Trailers • Cache, Storage & Watchlist",
         sectionIds = listOf("sec_playback_quality", "sec_trailer_settings", "sec_local_storage"),
     ),
     ADDONS_PROVIDERS(
@@ -81,8 +83,8 @@ enum class SettingsGroup(
     DEVELOPER(
         id = "grp_developer",
         label = "Developer & Diagnostics",
-        subtitle = "Trailer Debug Line • Download Engine Self-Test • Kotlin vs Rust Compare",
-        sectionIds = listOf("sec_developer_trailer", "sec_developer_selftest"),
+        subtitle = "Trailer Debug • Cache Stats • Download Engine Self-Test & Compare",
+        sectionIds = listOf("sec_developer_trailer", "sec_developer_cache", "sec_developer_selftest"),
     );
 
 
@@ -201,6 +203,20 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     val downloadEngine: StateFlow<String> = PrefsStore.downloadEngine
     val downloadTestUrl: StateFlow<String> = PrefsStore.downloadTestUrl
 
+    // HTTP Cache & Prefetch preferences
+    val cacheMaxSizeMb: StateFlow<Int> = PrefsStore.cacheMaxSizeMb
+    val cacheCatalogMinutes: StateFlow<Int> = PrefsStore.cacheCatalogMinutes
+    val cacheMetaHours: StateFlow<Int> = PrefsStore.cacheMetaHours
+    val cacheStreamsMinutes: StateFlow<Int> = PrefsStore.cacheStreamsMinutes
+    val cacheSubtitlesHours: StateFlow<Int> = PrefsStore.cacheSubtitlesHours
+    val cacheCreditsHours: StateFlow<Int> = PrefsStore.cacheCreditsHours
+    val cacheTrailerHours: StateFlow<Int> = PrefsStore.cacheTrailerHours
+    val prefetchWifiOnly: StateFlow<Boolean> = PrefsStore.prefetchWifiOnly
+    val prefetchStreamsOnSeason: StateFlow<Boolean> = PrefsStore.prefetchStreamsOnSeason
+
+    private val _cacheStats = MutableStateFlow(HttpCacheEngine.CacheStatsSnapshot())
+    val cacheStats: StateFlow<HttpCacheEngine.CacheStatsSnapshot> = _cacheStats.asStateFlow()
+
     private val _isSelfTesting = MutableStateFlow(false)
     val isSelfTesting: StateFlow<Boolean> = _isSelfTesting.asStateFlow()
 
@@ -293,7 +309,9 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                     val loadedCs3 = runCatching { repository.getLoadedCs3Keys() }.getOrDefault(emptySet())
                     val ftps = runCatching { repository.fetchFtpServers() }.getOrDefault(emptyList())
                     val embys = runCatching { repository.fetchEmbyServers() }.getOrDefault(emptyList())
-                    val cacheStats = runCatching { PersistentApiCache.getCacheStats() }.getOrDefault(0 to 0L)
+                    val httpStats = runCatching { HttpCacheRepository.getStatsSnapshot() }
+                        .getOrDefault(HttpCacheEngine.CacheStatsSnapshot())
+                    _cacheStats.value = httpStats
 
                     SettingsLoadedSnapshot(
                         config = config,
@@ -309,8 +327,8 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                         browseable = browseable,
                         effectiveKeys = effectiveKeys,
                         defaultExpanded = defaultExpanded,
-                        apiCacheEntryCount = cacheStats.first,
-                        apiCacheBytes = cacheStats.second,
+                        apiCacheEntryCount = httpStats.totalEntries,
+                        apiCacheBytes = httpStats.totalBytes,
                     )
                 }
 
@@ -878,29 +896,45 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun refreshApiCacheStats() {
         viewModelScope.launch {
             val stats = withContext(Dispatchers.IO) {
-                runCatching { PersistentApiCache.getCacheStats() }.getOrDefault(0 to 0L)
+                runCatching { HttpCacheRepository.getStatsSnapshot() }
+                    .getOrDefault(HttpCacheEngine.CacheStatsSnapshot())
             }
+            _cacheStats.value = stats
             _uiState.value = _uiState.value.copy(
-                apiCacheEntryCount = stats.first,
-                apiCacheBytes = stats.second,
+                apiCacheEntryCount = stats.totalEntries,
+                apiCacheBytes = stats.totalBytes,
             )
         }
     }
 
     fun clearApiCache() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
+            val refreshed = withContext(Dispatchers.IO) {
+                HttpCacheRepository.clearAll()
                 PersistentApiCache.clearAll()
                 StremioAddonManager.invalidateManifestCache(null)
+                HttpCacheRepository.getStatsSnapshot()
             }
+            _cacheStats.value = refreshed
             _uiState.value = _uiState.value.copy(
-                apiCacheEntryCount = 0,
-                apiCacheBytes = 0L,
-                statusMessage = "Cleared cached API, addon & resource data.",
+                apiCacheEntryCount = refreshed.totalEntries,
+                apiCacheBytes = refreshed.totalBytes,
+                statusMessage = "Cleared persistent HTTP cache, API & addon data.",
                 isStatusError = false,
             )
         }
     }
+
+    fun setCacheMaxSizeMb(mb: Int) = PrefsStore.setCacheMaxSizeMb(mb)
+    fun setCacheCatalogMinutes(minutes: Int) = PrefsStore.setCacheCatalogMinutes(minutes)
+    fun setCacheMetaHours(hours: Int) = PrefsStore.setCacheMetaHours(hours)
+    fun setCacheStreamsMinutes(minutes: Int) = PrefsStore.setCacheStreamsMinutes(minutes)
+    fun setCacheSubtitlesHours(hours: Int) = PrefsStore.setCacheSubtitlesHours(hours)
+    fun setCacheCreditsHours(hours: Int) = PrefsStore.setCacheCreditsHours(hours)
+    fun setCacheTrailerHours(hours: Int) = PrefsStore.setCacheTrailerHours(hours)
+    fun setPrefetchWifiOnly(enabled: Boolean) = PrefsStore.setPrefetchWifiOnly(enabled)
+    fun setPrefetchStreamsOnSeason(enabled: Boolean) = PrefsStore.setPrefetchStreamsOnSeason(enabled)
+    fun resetCacheDefaults() = PrefsStore.resetCacheDefaults()
 
     // Download engine setters
     fun setDownloadQuality(q: String) = PrefsStore.setDownloadQuality(q)

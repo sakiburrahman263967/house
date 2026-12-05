@@ -35,6 +35,7 @@ data class ResolvedStream(
     val infoHash: String? = null,
     val ytId: String? = null,
     val copyableLink: String? = null,
+    val fromStaleCache: Boolean = false,
 ) {
     val headersJson: String
         get() = if (headers.isEmpty()) "" else Gson().toJson(headers)
@@ -333,6 +334,7 @@ object StreamUrlResolver {
             infoHash = hash,
             ytId = ytKey,
             copyableLink = copyableLink,
+            fromStaleCache = stream.fromStaleCache,
         )
     }
 

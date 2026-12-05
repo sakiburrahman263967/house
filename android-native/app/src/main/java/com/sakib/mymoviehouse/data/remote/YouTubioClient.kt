@@ -2,6 +2,9 @@ package com.sakib.mymoviehouse.data.remote
 
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.CacheKind
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -61,7 +64,7 @@ data class TrailerResolveOutcome(
  * - Manifest: https://youtubio.elfhosted.com/%7B%7D/manifest.json
  * - Catalog: yt_id::ytsearch
  * - Stream: /{config}/stream/YouTube/<id>.json
- * - Caches resolved trailer URLs (or verified not-found) in PrefsStore
+ * - Caches resolved trailer candidates in Room `http_cache` (24h default TTL, 2m cap when empty)
  * - Strict 12-second outer timeout, fails silently without dialogs
  */
 object YouTubioClient {
@@ -118,6 +121,26 @@ object YouTubioClient {
         val maskedHost = AppLogger.maskUrl(baseUrl)
 
         val cacheKey = buildCacheKey(cleanTitle, year, seasonNumber)
+        val cachedRoom = HttpCacheRepository.getCachedTyped<ResolvedTrailer>(
+            key = "youtubio|trailer|$cacheKey",
+            kind = CacheKind.OTHER,
+            allowStale = true,
+            addonId = "youtubio",
+        )
+        if (cachedRoom != null) {
+            val tr = cachedRoom.value
+            val streamInfo = if (tr.streamUrl != null) "cached(direct)" else "cached(yt)"
+            AppLogger.trailer("manifest=ok(cached) ytId=${tr.ytId} stream=$streamInfo host=$maskedHost")
+            return@withContext TrailerResolveOutcome(
+                trailer = tr,
+                diagnostics = TrailerResolveDiagnostics(
+                    manifestStatus = "ok(cached)",
+                    searchItemCount = 1,
+                    chosenYtId = tr.ytId,
+                    streamRequestResult = streamInfo,
+                ),
+            )
+        }
         val cached = PrefsStore.getTrailerCache(cacheKey)
         if (cached != null) {
             if (cached == "NONE") {
@@ -287,6 +310,21 @@ object YouTubioClient {
                 val resolvedTitle = currentBestMeta.name ?: "$cleanTitle Official Trailer"
                 val directStreamUrl = streams.firstNotNullOfOrNull { it.url?.takeIf { u -> u.startsWith("http") } }
 
+                val resolved = ResolvedTrailer(
+                    ytId = ytId,
+                    title = resolvedTitle,
+                    streamUrl = directStreamUrl,
+                )
+                HttpCacheRepository.putCachedObject(
+                    key = "youtubio|trailer|$cacheKey",
+                    kind = CacheKind.OTHER,
+                    value = resolved,
+                    ttl = HttpCacheEngine.FetchTtl(
+                        freshMs = PrefsStore.getTrailerFreshTtlMs(),
+                        staleMs = PrefsStore.getTrailerStaleTtlMs(),
+                    ),
+                    addonId = "youtubio",
+                )
                 PrefsStore.setTrailerCache(
                     cacheKey,
                     listOfNotNull(ytId, resolvedTitle, directStreamUrl).joinToString("|||"),
@@ -295,11 +333,7 @@ object YouTubioClient {
                     "manifest=$manifestStatus items=$searchItemCount ytId=$ytId stream=$streamRequestResult directHost=${AppLogger.maskUrl(directStreamUrl)} host=$maskedHost (${totalCatMs + stMs}ms)"
                 )
                 TrailerResolveOutcome(
-                    trailer = ResolvedTrailer(
-                        ytId = ytId,
-                        title = resolvedTitle,
-                        streamUrl = directStreamUrl,
-                    ),
+                    trailer = resolved,
                     diagnostics = TrailerResolveDiagnostics(
                         manifestStatus = manifestStatus,
                         searchItemCount = searchItemCount,

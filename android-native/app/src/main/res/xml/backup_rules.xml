@@ -5,5 +5,9 @@
     <exclude domain="database" path="mmh_downloads.db" />
     <exclude domain="database" path="mmh_downloads.db-shm" />
     <exclude domain="database" path="mmh_downloads.db-wal" />
+    <exclude domain="database" path="mmh_http_cache.db" />
+    <exclude domain="database" path="mmh_http_cache.db-shm" />
+    <exclude domain="database" path="mmh_http_cache.db-wal" />
     <exclude domain="root" path="keystore" />
+    <exclude domain="root" path="cache" />
 </full-backup-content>

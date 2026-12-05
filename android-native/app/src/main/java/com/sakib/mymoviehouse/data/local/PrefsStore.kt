@@ -59,6 +59,20 @@ object PrefsStore {
     private const val KEY_DEV_TRAILER_DEBUG = "dev_trailer_debug"
     private const val KEY_DL_TEST_URL = "dl_test_url"
 
+    // HTTP Cache & Prefetch settings keys
+    private const val KEY_CACHE_MAX_SIZE_MB = "cache_max_size_mb"
+    private const val KEY_CACHE_CATALOG_MIN = "cache_ttl_catalog_min"
+    private const val KEY_CACHE_CATALOG_STALE_DAYS = "cache_stale_catalog_days"
+    private const val KEY_CACHE_META_HOURS = "cache_ttl_meta_hours"
+    private const val KEY_CACHE_META_STALE_DAYS = "cache_stale_meta_days"
+    private const val KEY_CACHE_STREAMS_MIN = "cache_ttl_streams_min"
+    private const val KEY_CACHE_STREAMS_STALE_MIN = "cache_stale_streams_min"
+    private const val KEY_CACHE_SUBTITLES_HOURS = "cache_ttl_subtitles_hours"
+    private const val KEY_CACHE_CREDITS_HOURS = "cache_ttl_credits_hours"
+    private const val KEY_CACHE_TRAILER_HOURS = "cache_ttl_trailer_hours"
+    private const val KEY_PREFETCH_WIFI_ONLY = "cache_prefetch_wifi_only"
+    private const val KEY_PREFETCH_STREAMS_SEASON = "cache_prefetch_streams_season"
+
     const val ENGINE_KOTLIN = "kotlin"
     const val ENGINE_RUST = "rust"
 
@@ -147,6 +161,43 @@ object PrefsStore {
     private val _trailerDebugEnabled = MutableStateFlow(false)
     val trailerDebugEnabled: StateFlow<Boolean> = _trailerDebugEnabled.asStateFlow()
 
+    // Cache & Prefetch StateFlows
+    private val _cacheMaxSizeMb = MutableStateFlow(150)
+    val cacheMaxSizeMb: StateFlow<Int> = _cacheMaxSizeMb.asStateFlow()
+
+    private val _cacheCatalogMinutes = MutableStateFlow(20)
+    val cacheCatalogMinutes: StateFlow<Int> = _cacheCatalogMinutes.asStateFlow()
+
+    private val _cacheCatalogStaleDays = MutableStateFlow(7)
+    val cacheCatalogStaleDays: StateFlow<Int> = _cacheCatalogStaleDays.asStateFlow()
+
+    private val _cacheMetaHours = MutableStateFlow(12)
+    val cacheMetaHours: StateFlow<Int> = _cacheMetaHours.asStateFlow()
+
+    private val _cacheMetaStaleDays = MutableStateFlow(30)
+    val cacheMetaStaleDays: StateFlow<Int> = _cacheMetaStaleDays.asStateFlow()
+
+    private val _cacheStreamsMinutes = MutableStateFlow(15)
+    val cacheStreamsMinutes: StateFlow<Int> = _cacheStreamsMinutes.asStateFlow()
+
+    private val _cacheStreamsStaleMinutes = MutableStateFlow(120)
+    val cacheStreamsStaleMinutes: StateFlow<Int> = _cacheStreamsStaleMinutes.asStateFlow()
+
+    private val _cacheSubtitlesHours = MutableStateFlow(12)
+    val cacheSubtitlesHours: StateFlow<Int> = _cacheSubtitlesHours.asStateFlow()
+
+    private val _cacheCreditsHours = MutableStateFlow(24)
+    val cacheCreditsHours: StateFlow<Int> = _cacheCreditsHours.asStateFlow()
+
+    private val _cacheTrailerHours = MutableStateFlow(24)
+    val cacheTrailerHours: StateFlow<Int> = _cacheTrailerHours.asStateFlow()
+
+    private val _prefetchWifiOnly = MutableStateFlow(true)
+    val prefetchWifiOnly: StateFlow<Boolean> = _prefetchWifiOnly.asStateFlow()
+
+    private val _prefetchStreamsOnSeason = MutableStateFlow(false)
+    val prefetchStreamsOnSeason: StateFlow<Boolean> = _prefetchStreamsOnSeason.asStateFlow()
+
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -182,6 +233,19 @@ object PrefsStore {
         _downloadEngine.value = if (sp.getString(KEY_DL_ENGINE, ENGINE_KOTLIN) == ENGINE_RUST) ENGINE_RUST else ENGINE_KOTLIN
         _downloadTestUrl.value = sp.getString(KEY_DL_TEST_URL, "https://speedtest.tele2.net/10MB.zip") ?: "https://speedtest.tele2.net/10MB.zip"
         _trailerDebugEnabled.value = sp.getBoolean(KEY_DEV_TRAILER_DEBUG, false)
+
+        _cacheMaxSizeMb.value = sp.getInt(KEY_CACHE_MAX_SIZE_MB, 150).coerceIn(25, 2048)
+        _cacheCatalogMinutes.value = sp.getInt(KEY_CACHE_CATALOG_MIN, 20).coerceIn(1, 1440)
+        _cacheCatalogStaleDays.value = sp.getInt(KEY_CACHE_CATALOG_STALE_DAYS, 7).coerceIn(1, 60)
+        _cacheMetaHours.value = sp.getInt(KEY_CACHE_META_HOURS, 12).coerceIn(1, 168)
+        _cacheMetaStaleDays.value = sp.getInt(KEY_CACHE_META_STALE_DAYS, 30).coerceIn(1, 90)
+        _cacheStreamsMinutes.value = sp.getInt(KEY_CACHE_STREAMS_MIN, 15).coerceIn(1, 240)
+        _cacheStreamsStaleMinutes.value = sp.getInt(KEY_CACHE_STREAMS_STALE_MIN, 120).coerceIn(15, 720)
+        _cacheSubtitlesHours.value = sp.getInt(KEY_CACHE_SUBTITLES_HOURS, 12).coerceIn(1, 168)
+        _cacheCreditsHours.value = sp.getInt(KEY_CACHE_CREDITS_HOURS, 24).coerceIn(1, 168)
+        _cacheTrailerHours.value = sp.getInt(KEY_CACHE_TRAILER_HOURS, 24).coerceIn(1, 168)
+        _prefetchWifiOnly.value = sp.getBoolean(KEY_PREFETCH_WIFI_ONLY, true)
+        _prefetchStreamsOnSeason.value = sp.getBoolean(KEY_PREFETCH_STREAMS_SEASON, false)
 
         LocalSourcesStore.init(context.applicationContext)
     }
@@ -534,6 +598,92 @@ object PrefsStore {
         prefs?.edit()?.putBoolean(KEY_DEV_TRAILER_DEBUG, enabled)?.apply()
     }
 
+    // ─── Persistent Cache Size, TTL & Prefetch Setters ───
+    fun setCacheMaxSizeMb(mb: Int) {
+        val clamped = mb.coerceIn(25, 2048)
+        _cacheMaxSizeMb.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_MAX_SIZE_MB, clamped)?.apply()
+    }
+
+    fun getCacheMaxBytes(): Long = _cacheMaxSizeMb.value.toLong() * 1024L * 1024L
+
+    fun setCacheCatalogMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 1440)
+        _cacheCatalogMinutes.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_CATALOG_MIN, clamped)?.apply()
+    }
+
+    fun setCacheMetaHours(hours: Int) {
+        val clamped = hours.coerceIn(1, 168)
+        _cacheMetaHours.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_META_HOURS, clamped)?.apply()
+    }
+
+    fun setCacheStreamsMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 240)
+        _cacheStreamsMinutes.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_STREAMS_MIN, clamped)?.apply()
+    }
+
+    fun setCacheSubtitlesHours(hours: Int) {
+        val clamped = hours.coerceIn(1, 168)
+        _cacheSubtitlesHours.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_SUBTITLES_HOURS, clamped)?.apply()
+    }
+
+    fun setCacheCreditsHours(hours: Int) {
+        val clamped = hours.coerceIn(1, 168)
+        _cacheCreditsHours.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_CREDITS_HOURS, clamped)?.apply()
+    }
+
+    fun setCacheTrailerHours(hours: Int) {
+        val clamped = hours.coerceIn(1, 168)
+        _cacheTrailerHours.value = clamped
+        prefs?.edit()?.putInt(KEY_CACHE_TRAILER_HOURS, clamped)?.apply()
+    }
+
+    fun setPrefetchWifiOnly(enabled: Boolean) {
+        _prefetchWifiOnly.value = enabled
+        prefs?.edit()?.putBoolean(KEY_PREFETCH_WIFI_ONLY, enabled)?.apply()
+    }
+
+    fun setPrefetchStreamsOnSeason(enabled: Boolean) {
+        _prefetchStreamsOnSeason.value = enabled
+        prefs?.edit()?.putBoolean(KEY_PREFETCH_STREAMS_SEASON, enabled)?.apply()
+    }
+
+    fun resetCacheDefaults() {
+        setCacheMaxSizeMb(150)
+        setCacheCatalogMinutes(20)
+        setCacheMetaHours(12)
+        setCacheStreamsMinutes(15)
+        setCacheSubtitlesHours(12)
+        setCacheCreditsHours(24)
+        setCacheTrailerHours(24)
+        setPrefetchWifiOnly(true)
+        setPrefetchStreamsOnSeason(false)
+    }
+
+    fun getCatalogFreshTtlMs(addonCacheMaxAgeSec: Long? = null): Long {
+        if (addonCacheMaxAgeSec != null && addonCacheMaxAgeSec > 0L) {
+            return addonCacheMaxAgeSec * 1000L
+        }
+        return _cacheCatalogMinutes.value.toLong() * 60_000L
+    }
+
+    fun getCatalogStaleTtlMs(): Long = _cacheCatalogStaleDays.value.toLong() * 24L * 60L * 60_000L
+    fun getMetaFreshTtlMs(): Long = _cacheMetaHours.value.toLong() * 60L * 60_000L
+    fun getMetaStaleTtlMs(): Long = _cacheMetaStaleDays.value.toLong() * 24L * 60L * 60_000L
+    fun getStreamsFreshTtlMs(): Long = _cacheStreamsMinutes.value.toLong() * 60_000L
+    fun getStreamsStaleTtlMs(): Long = _cacheStreamsStaleMinutes.value.toLong() * 60_000L
+    fun getSubtitlesFreshTtlMs(): Long = _cacheSubtitlesHours.value.toLong() * 60L * 60_000L
+    fun getSubtitlesStaleTtlMs(): Long = 7L * 24L * 60L * 60_000L
+    fun getCreditsFreshTtlMs(): Long = _cacheCreditsHours.value.toLong() * 60L * 60_000L
+    fun getCreditsStaleTtlMs(): Long = 30L * 24L * 60L * 60_000L
+    fun getTrailerFreshTtlMs(): Long = _cacheTrailerHours.value.toLong() * 60L * 60_000L
+    fun getTrailerStaleTtlMs(): Long = 30L * 24L * 60L * 60_000L
+
     // ─── Trailer Cache (24h for hits, 5m for verified empty results) ───
     fun getTrailerCache(cacheKey: String): String? {
         val sp = prefs ?: return null
@@ -542,7 +692,7 @@ object PrefsStore {
         val timestamp = sp.getLong(timeKey, 0L)
         if (timestamp == 0L) return null
         val cachedVal = sp.getString(valKey, null) ?: return null
-        val ttlMs = if (cachedVal == "NONE") 5 * 60 * 1000L else 24 * 60 * 60 * 1000L
+        val ttlMs = if (cachedVal == "NONE") 2 * 60 * 1000L else getTrailerFreshTtlMs()
         if (System.currentTimeMillis() - timestamp > ttlMs) {
             return null
         }

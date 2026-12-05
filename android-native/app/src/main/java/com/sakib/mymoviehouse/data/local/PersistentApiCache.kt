@@ -24,7 +24,7 @@ object PersistentApiCache {
 
     private data class CacheEntry(
         val namespace: String,
-        val key: String,
+        val keyHash: String,
         val savedAtMs: Long,
         val ttlMs: Long,
         val payloadJson: String,
@@ -141,7 +141,7 @@ object PersistentApiCache {
         val composite = compositeKey(namespace, key)
         val entry = CacheEntry(
             namespace = namespace,
-            key = key,
+            keyHash = sha256(key),
             savedAtMs = System.currentTimeMillis(),
             ttlMs = ttlMs,
             payloadJson = payloadJson,

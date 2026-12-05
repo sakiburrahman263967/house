@@ -1,41 +1,151 @@
 package com.sakib.mymoviehouse.data.remote
 
 import com.google.gson.Gson
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.FormBody
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
  * Shared OkHttp clients for standalone on-device networking (zero external backend).
- * - standardClient: TMDB, Stremio addons, CloudStream GitHub repos, IPTV playlists
- * - fastLanClient: Short timeouts for BDIX / Emby / local FTP directory servers
+ * - Pooled HTTP/2 + HTTP/1.1 ConnectionPool (24 idle conns, 5m keep-alive)
+ * - Explicit in-memory TTL DNS cache (5 min)
+ * - Transparent gzip enabled
+ * - Single automatic retry on HTTP 5xx or SocketTimeoutException / transient IOException for GET/HEAD
+ * - In-flight GET request deduplication so concurrent identical calls share one network request
  */
 object HttpClients {
 
     val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val dedupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlightGetRequests = ConcurrentHashMap<String, Deferred<HttpFetchResult>>()
 
-    val standardClient: OkHttpClient by lazy {
+    private val sharedPool = ConnectionPool(24, 5, TimeUnit.MINUTES)
+
+    private class CachedDns(
+        private val ttlMs: Long = 5L * 60L * 1000L,
+    ) : Dns {
+        private data class Entry(val addresses: List<InetAddress>, val expiresAt: Long)
+        private val cache = ConcurrentHashMap<String, Entry>()
+
+        override fun lookup(hostname: String): List<InetAddress> {
+            val now = System.currentTimeMillis()
+            cache[hostname]?.let { entry ->
+                if (now <= entry.expiresAt && entry.addresses.isNotEmpty()) {
+                    return entry.addresses
+                }
+            }
+            val resolved = Dns.SYSTEM.lookup(hostname)
+            if (resolved.isNotEmpty()) {
+                if (cache.size > 256) cache.clear()
+                cache[hostname] = Entry(resolved, now + ttlMs)
+            }
+            return resolved
+        }
+    }
+
+    private class Retry5xxAndTimeoutInterceptor : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val isIdempotent = request.method.equals("GET", ignoreCase = true) ||
+                request.method.equals("HEAD", ignoreCase = true)
+            var lastException: IOException? = null
+            var attempt = 0
+            val maxAttempts = if (isIdempotent) 2 else 1
+
+            while (attempt < maxAttempts) {
+                attempt++
+                try {
+                    val response = chain.proceed(request)
+                    if (isIdempotent && response.code in 500..599 && attempt < maxAttempts) {
+                        response.close()
+                        continue
+                    }
+                    return response
+                } catch (e: SocketTimeoutException) {
+                    lastException = e
+                    if (!isIdempotent || attempt >= maxAttempts) throw e
+                } catch (e: IOException) {
+                    lastException = e
+                    if (!isIdempotent || attempt >= maxAttempts) throw e
+                }
+            }
+            throw lastException ?: IOException("Request failed")
+        }
+    }
+
+    private val sharedDns = CachedDns()
+    private val retryInterceptor = Retry5xxAndTimeoutInterceptor()
+
+    @Volatile
+    private var customStandardClientOverride: OkHttpClient? = null
+
+    val standardClient: OkHttpClient
+        get() = customStandardClientOverride ?: defaultStandardClient
+
+    private val defaultStandardClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .dns(sharedDns)
+            .addInterceptor(retryInterceptor)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
     val fastLanClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .dns(sharedDns)
+            .addInterceptor(retryInterceptor)
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
+    }
+
+    private val healthCheckClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .dns(sharedDns)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    internal fun setStandardClientForTest(client: OkHttpClient?) {
+        customStandardClientOverride = client
+        inFlightGetRequests.clear()
     }
 
     data class HttpFetchResult(
@@ -43,8 +153,32 @@ object HttpClients {
         val finalUrl: String,
         val body: String?,
         val contentType: String?,
+        val etag: String? = null,
+        val cacheMaxAgeSec: Long? = null,
+        val notModified: Boolean = false,
+        val errorMessage: String? = null,
     ) {
         val isSuccess: Boolean get() = statusCode in 200..299 && body != null
+    }
+
+    private val SENSITIVE_AUTH_HEADERS = setOf(
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "x-emby-token",
+        "x-client-token",
+        "x-api-key",
+        "api-key",
+        "token",
+    )
+
+    fun hasSensitiveAuthHeaders(headers: Map<String, String>): Boolean {
+        return headers.keys.any { k ->
+            val lower = k.lowercase()
+            lower in SENSITIVE_AUTH_HEADERS ||
+                lower.contains("token") ||
+                lower.contains("auth")
+        }
     }
 
     suspend fun getString(
@@ -60,6 +194,33 @@ object HttpClients {
         url: String,
         useFastLan: Boolean = false,
         headers: Map<String, String> = emptyMap(),
+        ifNoneMatch: String? = null,
+    ): HttpFetchResult {
+        val dedupKey = buildDedupKey(url, useFastLan, headers, ifNoneMatch)
+        inFlightGetRequests[dedupKey]?.let { existing ->
+            if (existing.isActive) {
+                return existing.await()
+            }
+        }
+
+        val deferred = dedupScope.async {
+            try {
+                executeGet(url, useFastLan, headers, ifNoneMatch)
+            } finally {
+                inFlightGetRequests.remove(dedupKey)
+            }
+        }
+        val prev = inFlightGetRequests.putIfAbsent(dedupKey, deferred)
+        val active = prev ?: deferred
+        if (prev != null) deferred.cancel()
+        return active.await()
+    }
+
+    private suspend fun executeGet(
+        url: String,
+        useFastLan: Boolean,
+        headers: Map<String, String>,
+        ifNoneMatch: String?,
     ): HttpFetchResult = withContext(Dispatchers.IO) {
         val reqBuilder = Request.Builder()
             .url(url)
@@ -67,17 +228,48 @@ object HttpClients {
             .header("Accept", "application/json,text/html,application/xhtml+xml,*/*")
 
         headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        if (!ifNoneMatch.isNullOrBlank()) {
+            reqBuilder.header("If-None-Match", ifNoneMatch)
+        }
 
         val client = if (useFastLan) fastLanClient else standardClient
-        client.newCall(reqBuilder.build()).execute().use { response ->
-            val finalUrl = response.request.url.toString()
-            val cType = response.header("Content-Type")
-            val body = response.body?.string()
+        try {
+            client.newCall(reqBuilder.build()).execute().use { response ->
+                val finalUrl = response.request.url.toString()
+                val cType = response.header("Content-Type")
+                val etag = response.header("ETag")
+                val maxAge = parseCacheControlMaxAge(response.header("Cache-Control"))
+                if (response.code == 304) {
+                    return@withContext HttpFetchResult(
+                        statusCode = 304,
+                        finalUrl = finalUrl,
+                        body = null,
+                        contentType = cType,
+                        etag = etag ?: ifNoneMatch,
+                        cacheMaxAgeSec = maxAge,
+                        notModified = true,
+                    )
+                }
+                val body = response.body?.string()
+                HttpFetchResult(
+                    statusCode = response.code,
+                    finalUrl = finalUrl,
+                    body = body,
+                    contentType = cType,
+                    etag = etag,
+                    cacheMaxAgeSec = maxAge,
+                    errorMessage = if (response.code in 200..299) null else "HTTP ${response.code}",
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
             HttpFetchResult(
-                statusCode = response.code,
-                finalUrl = finalUrl,
-                body = body,
-                contentType = cType,
+                statusCode = 0,
+                finalUrl = url,
+                body = null,
+                contentType = null,
+                errorMessage = e.localizedMessage ?: "Network error",
             )
         }
     }
@@ -86,26 +278,60 @@ object HttpClients {
         url: String,
         useFastLan: Boolean = false,
         headers: Map<String, String> = emptyMap(),
-    ): Triple<Boolean, Long, String?> = withContext(Dispatchers.IO) {
+    ): Triple<Boolean, Long, String?> {
         val start = System.currentTimeMillis()
+        return try {
+            val res = getStringWithMeta(url = url, useFastLan = useFastLan, headers = headers)
+            val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+            if (res.isSuccess) {
+                Triple(true, elapsed, res.body)
+            } else {
+                Triple(false, elapsed, res.errorMessage ?: "HTTP ${res.statusCode}")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(0L)
+            Triple(false, elapsed, e.localizedMessage ?: "Timeout")
+        }
+    }
+
+    /**
+     * Quick stream URL health probe (HEAD or 1-byte Range GET) before auto-starting playback
+     * or download from a stale cached stream URL.
+     */
+    suspend fun checkStreamUrlHealthy(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            return@withContext false
+        }
         try {
-            val reqBuilder = Request.Builder()
+            val headReq = Request.Builder()
                 .url(url)
+                .head()
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) MyMovieHouse/2.0")
-                .header("Accept", "application/json,text/html,*/*")
-            headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-            val client = if (useFastLan) fastLanClient else standardClient
-            client.newCall(reqBuilder.build()).execute().use { response ->
-                val elapsed = System.currentTimeMillis() - start
-                if (!response.isSuccessful) {
-                    Triple(false, elapsed, "HTTP ${response.code}")
-                } else {
-                    Triple(true, elapsed, response.body?.string())
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .build()
+            healthCheckClient.newCall(headReq).execute().use { resp ->
+                if (resp.isSuccessful || resp.code == 206) return@withContext true
+                if (resp.code != 405 && resp.code != 403 && resp.code != 400) {
+                    return@withContext false
                 }
             }
-        } catch (e: Exception) {
-            val elapsed = System.currentTimeMillis() - start
-            Triple(false, elapsed, e.localizedMessage ?: "Timeout")
+            val rangeReq = Request.Builder()
+                .url(url)
+                .get()
+                .header("Range", "bytes=0-0")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) MyMovieHouse/2.0")
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .build()
+            healthCheckClient.newCall(rangeReq).execute().use { resp ->
+                resp.isSuccessful || resp.code == 206
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -116,7 +342,7 @@ object HttpClients {
     ): T? {
         val body = getString(url, useFastLan = useFastLan, headers = headers) ?: return null
         return withContext(Dispatchers.Default) {
-            gson.fromJson(body, T::class.java)
+            runCatching { gson.fromJson(body, T::class.java) }.getOrNull()
         }
     }
 
@@ -177,5 +403,21 @@ object HttpClients {
             if (!response.isSuccessful) return@withContext null
             response.body?.bytes()
         }
+    }
+
+    private fun parseCacheControlMaxAge(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        val match = Regex("max-age=(\\d+)", RegexOption.IGNORE_CASE).find(header) ?: return null
+        return match.groupValues.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    private fun buildDedupKey(
+        url: String,
+        useFastLan: Boolean,
+        headers: Map<String, String>,
+        ifNoneMatch: String?,
+    ): String {
+        val hdrPart = headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
+        return HttpCacheEngine.sha256Key("$useFastLan|$url|$hdrPart|${ifNoneMatch.orEmpty()}")
     }
 }

@@ -25,8 +25,10 @@ jobs:
 
     - name: Install Android NDK 26.3.11579264
       run: |
-        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264"
-        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+        set +o pipefail
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264"
+        set -o pipefail
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
     - name: Install Rust toolchain & Android targets
       uses: dtolnay/rust-toolchain@stable
@@ -45,7 +47,9 @@ jobs:
           ${{ runner.os }}-cargo-
 
     - name: Install cargo-ndk
-      uses: taiki-e/install-action@cargo-ndk
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-ndk
 
     - name: Run Rust Downloader Crate Tests
       run: |

@@ -9,7 +9,9 @@ import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
+import com.sakib.mymoviehouse.util.NetworkUtils
 
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -24,7 +26,9 @@ class MyMovieHouseApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         PrefsStore.init(this)
+        NetworkUtils.init(this)
         PersistentApiCache.init(this)
+        HttpCacheRepository.init(this)
         LocalSourcesStore.init(this)
         CloudstreamPluginLoader.init(this)
         Thread { LocalCloudstreamProxy.ensureStarted() }.start()

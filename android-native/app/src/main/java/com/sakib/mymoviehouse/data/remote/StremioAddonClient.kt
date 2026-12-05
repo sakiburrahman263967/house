@@ -1,6 +1,10 @@
 package com.sakib.mymoviehouse.data.remote
 
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
+import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.CacheKind
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.model.AddonConfig
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
 import com.sakib.mymoviehouse.data.model.AddonManifest
@@ -14,17 +18,24 @@ import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.StreamSourceType
 import com.sakib.mymoviehouse.data.model.StreamsResponse
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Direct on-device Stremio & Nuvio Addon client using OkHttp + Gson (no Node.js proxy needed).
+ * Direct on-device Stremio & Nuvio Addon client using OkHttp + Gson + Room http_cache.
  * Fetches manifest.json, browseable catalogs, search catalogs, Cinemeta metadata,
  * addon latency health, and playable streams directly from addon endpoints.
  */
@@ -33,6 +44,9 @@ class StremioAddonClient {
     private data class CachedManifest(val manifest: AddonManifest, val timestamp: Long)
 
     private val manifestCache = ConcurrentHashMap<String, CachedManifest>()
+    private val invalidatedManifestUrls = ConcurrentHashMap.newKeySet<String>()
+    private val manifestEpoch = AtomicLong(0L)
+    private val invalidationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val qualityRegex = Regex("(4K|2160p|1440p|1080p|720p|480p|360p|UHD|FHD|HD|SD)", RegexOption.IGNORE_CASE)
     private val sizeRegex = Regex("(\\d+(?:\\.\\d+)?\\s*(?:GB|MB|GiB|MiB))", RegexOption.IGNORE_CASE)
     private val audioRegex = Regex("(Atmos|DDP5\\.1|EAC3|AC3|DTS-HD|DTS|TrueHD|AAC|5\\.1|7\\.1|Dual Audio|Multi Audio)", RegexOption.IGNORE_CASE)
@@ -44,12 +58,22 @@ class StremioAddonClient {
     private fun baseUrlOf(manifestUrl: String): String =
         manifestUrl.trim().trimEnd('/').replace(Regex("/manifest\\.json$", RegexOption.IGNORE_CASE), "")
 
+    suspend fun invalidateManifestCacheAsync(manifestUrl: String? = null) {
+        invalidateManifestCache(manifestUrl)
+        HttpCacheRepository.invalidateKind(CacheKind.CATALOG)
+    }
+
     fun invalidateManifestCache(manifestUrl: String? = null) {
         if (manifestUrl.isNullOrBlank()) {
             val size = manifestCache.size
             manifestCache.clear()
+            invalidatedManifestUrls.clear()
+            manifestEpoch.incrementAndGet()
             PersistentApiCache.invalidateNamespace(NS_MANIFEST)
             PersistentApiCache.invalidateNamespace(NS_CATALOG_ITEMS)
+            invalidationScope.launch {
+                runCatching { HttpCacheRepository.invalidateKind(CacheKind.CATALOG) }
+            }
             AppLogger.addon("manifestCache cleared (entries=$size)")
         } else {
             val clean = manifestUrl.trim()
@@ -57,9 +81,20 @@ class StremioAddonClient {
             val base = baseUrlOf(clean)
             manifestCache.remove(base)
             manifestCache.remove("$base/manifest.json")
+            invalidatedManifestUrls.add(clean)
+            invalidatedManifestUrls.add("$base/manifest.json")
             PersistentApiCache.invalidate(NS_MANIFEST, clean)
             if (base != clean) {
                 PersistentApiCache.invalidate(NS_MANIFEST, "$base/manifest.json")
+            }
+            val epochNow = manifestEpoch.get()
+            invalidationScope.launch {
+                runCatching {
+                    HttpCacheRepository.invalidateKey("manifest|$clean|v$epochNow", CacheKind.CATALOG)
+                    if (base != clean) {
+                        HttpCacheRepository.invalidateKey("manifest|$base/manifest.json|v$epochNow", CacheKind.CATALOG)
+                    }
+                }
             }
             AppLogger.addon("manifestCache invalidated host=${AppLogger.maskUrl(clean)}")
         }
@@ -67,36 +102,50 @@ class StremioAddonClient {
 
     suspend fun fetchManifest(addon: AddonConfig, forceRefresh: Boolean = false): AddonManifest? {
         val now = System.currentTimeMillis()
-        var staleDiskFallback: AddonManifest? = null
-        if (!forceRefresh) {
+        val wasInvalidated = invalidatedManifestUrls.remove(addon.manifestUrl)
+        val effectiveForce = forceRefresh || wasInvalidated
+        if (!effectiveForce) {
             manifestCache[addon.manifestUrl]?.let {
                 if (now - it.timestamp < MANIFEST_TTL_MS) return it.manifest
-                staleDiskFallback = it.manifest
             }
-            PersistentApiCache.get(
-                namespace = NS_MANIFEST,
-                key = addon.manifestUrl,
-                clazz = AddonManifest::class.java,
-                allowStale = true,
-            )?.let { cached ->
-                if (!cached.isExpired) {
-                    manifestCache[addon.manifestUrl] = CachedManifest(cached.value, cached.savedAtMs)
-                    return cached.value
+        }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = MANIFEST_TTL_MS,
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val res = HttpCacheRepository.cachedFetch(
+            key = "manifest|${addon.manifestUrl}|v${manifestEpoch.get()}",
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = addon.id,
+            forceRefresh = effectiveForce,
+            timeoutMs = 8_000L,
+            parser = { body -> runCatching { HttpClients.gson.fromJson(body, AddonManifest::class.java) }.getOrNull() },
+            onRefreshed = { freshManifest ->
+                manifestCache[addon.manifestUrl] = CachedManifest(freshManifest, System.currentTimeMillis())
+            },
+            fetcher = { existingEtag ->
+                val http = HttpClients.getStringWithMeta(addon.manifestUrl, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, AddonManifest::class.java) }.getOrNull()
+                        if (parsed != null) {
+                            HttpCacheEngine.RawFetchPayload(
+                                body = http.body,
+                                etag = http.etag,
+                                isEmptyPayload = false,
+                                freshTtlOverrideMs = parsed.cacheMaxAge?.takeIf { it > 0L }?.let { it * 1000L },
+                            )
+                        } else null
+                    }
+                    else -> null
                 }
-                staleDiskFallback = cached.value
-            }
-        }
-        return try {
-            val manifest = HttpClients.getJson<AddonManifest>(addon.manifestUrl)
-                ?: return staleDiskFallback
-            manifestCache[addon.manifestUrl] = CachedManifest(manifest, now)
-            PersistentApiCache.put(NS_MANIFEST, addon.manifestUrl, manifest, MANIFEST_TTL_MS)
-            AppLogger.addon("fetchManifest ok name=${manifest.name ?: addon.name} catalogs=${manifest.safeCatalogs.size} host=${AppLogger.maskUrl(addon.manifestUrl)}")
-            manifest
-        } catch (e: Exception) {
-            AppLogger.addonError("fetchManifest failed host=${AppLogger.maskUrl(addon.manifestUrl)}: ${e.localizedMessage}", e)
-            staleDiskFallback
-        }
+            },
+        )
+        val manifest = res?.value ?: return null
+        manifestCache[addon.manifestUrl] = CachedManifest(manifest, now)
+        return manifest
     }
 
     suspend fun checkAddonsHealth(
@@ -154,6 +203,7 @@ class StremioAddonClient {
                             items = cat.safeItems,
                             genres = cat.safeGenres,
                             extraRequired = cat.safeExtraRequired,
+                            cacheMaxAge = cat.cacheMaxAge ?: manifest.cacheMaxAge,
                         )
                     }
             }
@@ -162,7 +212,6 @@ class StremioAddonClient {
 
     /**
      * Fetches Home catalog rows EXCLUSIVELY from the manifests of enabled Stremio/Nuvio addons.
-     * Works completely independently of TMDB API keys and never mixes external default sources.
      */
     suspend fun fetchAddonHomeCatalogs(
         addons: List<AddonConfig>,
@@ -186,11 +235,13 @@ class StremioAddonClient {
 
                 browseableDefs.map { cat ->
                     async {
+                        val effectiveMaxAge = cat.cacheMaxAge ?: manifest.cacheMaxAge
                         val items = fetchCatalogItems(
                             addon = addon,
                             type = cat.type,
                             catalogId = cat.id,
                             forceRefresh = forceRefresh,
+                            cacheMaxAgeSec = effectiveMaxAge,
                         ).take(25).map { meta ->
                             meta.copy(
                                 type = meta.type.ifBlank { cat.type },
@@ -211,6 +262,7 @@ class StremioAddonClient {
                             items = items,
                             genres = cat.safeGenres,
                             extraRequired = cat.safeExtraRequired,
+                            cacheMaxAge = effectiveMaxAge,
                         )
                     }
                 }.awaitAll().filterNotNull()
@@ -226,6 +278,8 @@ class StremioAddonClient {
         catalogId: String,
         extra: Map<String, String> = emptyMap(),
         forceRefresh: Boolean = false,
+        cacheMaxAgeSec: Long? = null,
+        onRefreshed: (suspend (List<Meta>) -> Unit)? = null,
     ): List<Meta> {
         val base = baseUrlOf(addon.manifestUrl)
         val extraSuffix = if (extra.isEmpty()) {
@@ -239,31 +293,43 @@ class StremioAddonClient {
         val cleanType = URLEncoder.encode(type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val cleanCatalogId = URLEncoder.encode(catalogId, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val url = "$base/catalog/$cleanType/$cleanCatalogId$extraSuffix.json"
-        val cacheKey = "${addon.id}|$url"
-        var staleFallback: List<Meta>? = null
-        if (!forceRefresh) {
-            PersistentApiCache.getTyped<List<Meta>>(
-                namespace = NS_CATALOG_ITEMS,
-                key = cacheKey,
-                allowStale = true,
-            )?.let { cached ->
-                if (!cached.isExpired && cached.value.isNotEmpty()) {
-                    return cached.value
+
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(cacheMaxAgeSec),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val result = HttpCacheRepository.cachedFetch(
+            key = "catalog|${addon.id}|$url",
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = addon.id,
+            forceRefresh = forceRefresh,
+            timeoutMs = 10_000L,
+            parser = { body ->
+                runCatching { HttpClients.gson.fromJson(body, CatalogResponse::class.java)?.metas }.getOrNull()
+            },
+            onRefreshed = onRefreshed,
+            fetcher = { existingEtag ->
+                val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, CatalogResponse::class.java) }.getOrNull()
+                        if (parsed != null) {
+                            val responseMaxAge = parsed.cacheMaxAge ?: http.cacheMaxAgeSec ?: cacheMaxAgeSec
+                            HttpCacheEngine.RawFetchPayload(
+                                body = http.body,
+                                etag = http.etag,
+                                isEmptyPayload = parsed.metas.isEmpty(),
+                                freshTtlOverrideMs = responseMaxAge?.takeIf { it > 0L }?.let { it * 1000L },
+                            )
+                        } else null
+                    }
+                    else -> null
                 }
-                if (cached.value.isNotEmpty()) staleFallback = cached.value
-            }
-        }
-        return try {
-            val metas = HttpClients.getJson<CatalogResponse>(url)?.metas.orEmpty()
-            if (metas.isNotEmpty()) {
-                PersistentApiCache.put(NS_CATALOG_ITEMS, cacheKey, metas, CATALOG_TTL_MS)
-                metas
-            } else {
-                staleFallback.orEmpty()
-            }
-        } catch (_: Exception) {
-            staleFallback.orEmpty()
-        }
+            },
+        )
+        return result?.value.orEmpty()
     }
 
     suspend fun searchEnabledAddons(addons: List<AddonConfig>, query: String): List<Meta> = coroutineScope {
@@ -320,8 +386,8 @@ class StremioAddonClient {
         targets.map { (type, catId, title) ->
             async {
                 try {
-                    val res = HttpClients.getJson<CatalogResponse>("$base/catalog/$type/$catId.json")
-                    val metas = res?.metas?.take(20).orEmpty()
+                    val tmpAddon = AddonConfig("cinemeta", "Cinemeta", "$base/manifest.json", enabled = true, builtin = true)
+                    val metas = fetchCatalogItems(tmpAddon, type, catId).take(20)
                     if (metas.isEmpty()) null
                     else Catalog(
                         addonId = "cinemeta",
@@ -357,18 +423,49 @@ class StremioAddonClient {
         }.awaitAll().flatten().take(24)
     }
 
-    suspend fun fetchCinemetaMeta(type: String, id: String): Meta? {
+    suspend fun fetchCinemetaMeta(
+        type: String,
+        id: String,
+        forceRefresh: Boolean = false,
+    ): Meta? {
         val baseId = id.substringBefore(":")
-        if (!baseId.startsWith("tt")) return null
-        return try {
-            val encodedId = URLEncoder.encode(baseId, StandardCharsets.UTF_8.name())
-            HttpClients.getJson<MetaResponse>("https://v3-cinemeta.strem.io/meta/$type/$encodedId.json")?.meta
-        } catch (_: Exception) {
-            null
-        }
+        if (!baseId.startsWith("tt", ignoreCase = true)) return null
+        val encodedId = URLEncoder.encode(baseId, StandardCharsets.UTF_8.name())
+        val url = "https://v3-cinemeta.strem.io/meta/$type/$encodedId.json"
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getMetaFreshTtlMs(),
+            staleMs = PrefsStore.getMetaStaleTtlMs(),
+        )
+        return HttpCacheRepository.cachedFetch(
+            key = "meta|cinemeta|$type|$baseId",
+            kind = CacheKind.META,
+            ttl = ttl,
+            addonId = "cinemeta",
+            forceRefresh = forceRefresh,
+            timeoutMs = META_PER_ADDON_TIMEOUT_MS,
+            parser = { body -> runCatching { HttpClients.gson.fromJson(body, MetaResponse::class.java)?.meta }.getOrNull() },
+            fetcher = { existingEtag ->
+                val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, MetaResponse::class.java)?.meta }.getOrNull()
+                        if (parsed != null) {
+                            HttpCacheEngine.RawFetchPayload(body = http.body, etag = http.etag)
+                        } else null
+                    }
+                    else -> null
+                }
+            },
+        )?.value
     }
 
-    suspend fun fetchMetaFromAddon(addon: AddonConfig, type: String, id: String): Meta? {
+    suspend fun fetchMetaFromAddon(
+        addon: AddonConfig,
+        type: String,
+        id: String,
+        forceRefresh: Boolean = false,
+    ): Meta? {
         val manifest = fetchManifest(addon)
         if (manifest != null && !manifest.supportsResource("meta")) return null
         val prefixes = manifest?.idPrefixesForResource("meta").orEmpty()
@@ -391,11 +488,34 @@ class StremioAddonClient {
         val base = baseUrlOf(addon.manifestUrl)
         val encodedType = URLEncoder.encode(reqType, StandardCharsets.UTF_8.name())
         val encodedId = URLEncoder.encode(baseId, StandardCharsets.UTF_8.name())
-        return try {
-            HttpClients.getJson<MetaResponse>("$base/meta/$encodedType/$encodedId.json")?.meta
-        } catch (_: Exception) {
-            null
-        }
+        val url = "$base/meta/$encodedType/$encodedId.json"
+
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getMetaFreshTtlMs(),
+            staleMs = PrefsStore.getMetaStaleTtlMs(),
+        )
+        return HttpCacheRepository.cachedFetch(
+            key = "meta|${addon.id}|$reqType|$baseId",
+            kind = CacheKind.META,
+            ttl = ttl,
+            addonId = addon.id,
+            forceRefresh = forceRefresh,
+            timeoutMs = META_PER_ADDON_TIMEOUT_MS,
+            parser = { body -> runCatching { HttpClients.gson.fromJson(body, MetaResponse::class.java)?.meta }.getOrNull() },
+            fetcher = { existingEtag ->
+                val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, MetaResponse::class.java)?.meta }.getOrNull()
+                        if (parsed != null) {
+                            HttpCacheEngine.RawFetchPayload(body = http.body, etag = http.etag)
+                        } else null
+                    }
+                    else -> null
+                }
+            },
+        )?.value
     }
 
     suspend fun fetchRawStreamsFromAddons(
@@ -410,6 +530,8 @@ class StremioAddonClient {
         streamId: String,
         onStatus: suspend (AddonScanStatus) -> Unit,
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
+        forceRefresh: Boolean = false,
+        isPrefetch: Boolean = false,
     ): List<Stream> = coroutineScope {
         val enabledAddons = addons.filter { it.enabled && !it.id.equals("cinemeta", ignoreCase = true) }
         val encodedId = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name()).replace("%3A", ":")
@@ -420,7 +542,7 @@ class StremioAddonClient {
                 onStatus(AddonScanStatus(id = addon.id, name = addon.name, status = "loading"))
                 try {
                     withTimeout(15_000L) {
-                        val manifest = fetchManifest(addon)
+                        val manifest = withTimeoutOrNull(4_000L) { fetchManifest(addon) }
                         val displayName = manifest?.name?.takeIf { it.isNotBlank() } ?: addon.name
                         val base = baseUrlOf(addon.manifestUrl)
                         val supportsStream = manifest == null || manifest.supportsResource("stream")
@@ -441,11 +563,66 @@ class StremioAddonClient {
                             emptyList()
                         } else {
                             val url = "$base/stream/$resolvedReqType/$encodedId.json"
-                            val (ok, _, bodyOrError) = HttpClients.timedGetString(url)
+                            val ttl = HttpCacheEngine.FetchTtl(
+                                freshMs = PrefsStore.getStreamsFreshTtlMs(),
+                                staleMs = PrefsStore.getStreamsStaleTtlMs(),
+                            )
+                            val cacheResult = HttpCacheRepository.cachedFetch(
+                                key = "streams|${addon.id}|$resolvedReqType|$streamId",
+                                kind = CacheKind.STREAMS,
+                                ttl = ttl,
+                                addonId = addon.id,
+                                forceRefresh = forceRefresh,
+                                timeoutMs = 14_000L,
+                                alwaysRevalidateOnHit = !forceRefresh && !isPrefetch,
+                                parser = { body ->
+                                    runCatching { HttpClients.gson.fromJson(body, StreamsResponse::class.java)?.streams }.getOrNull()
+                                },
+                                onRefreshed = { freshStreams ->
+                                    val refreshedMapped = freshStreams.map { st ->
+                                        st.copy(
+                                            addonId = st.addonId?.takeIf { it.isNotBlank() } ?: addon.id,
+                                            addonName = st.addonName?.takeIf { it.isNotBlank() } ?: displayName,
+                                            fromStaleCache = false,
+                                        )
+                                    }
+                                    if (refreshedMapped.isNotEmpty()) {
+                                        onStreamsBatch?.invoke(refreshedMapped)
+                                        onStatus(
+                                            AddonScanStatus(
+                                                id = addon.id,
+                                                name = displayName,
+                                                status = "ok",
+                                                count = refreshedMapped.size,
+                                                latencyMs = System.currentTimeMillis() - start,
+                                            )
+                                        )
+                                    }
+                                },
+                                fetcher = { existingEtag ->
+                                    val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                                    when {
+                                        http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                                        http.isSuccess && !http.body.isNullOrBlank() -> {
+                                            val parsed = runCatching {
+                                                HttpClients.gson.fromJson(http.body, StreamsResponse::class.java)
+                                            }.getOrNull()
+                                            if (parsed != null) {
+                                                HttpCacheEngine.RawFetchPayload(
+                                                    body = http.body,
+                                                    etag = http.etag,
+                                                    isEmptyPayload = parsed.streams.isEmpty(),
+                                                )
+                                            } else null
+                                        }
+                                        else -> null
+                                    }
+                                },
+                            )
+
                             val ms = System.currentTimeMillis() - start
-                            if (!ok) {
-                                val err = bodyOrError ?: "Request failed"
-                                AppLogger.streams("addon=${addon.id} host=${AppLogger.maskUrl(url)} status=error err=$err (${ms}ms)")
+                            if (cacheResult == null) {
+                                AppLogger.streams("addon=${addon.id} host=${AppLogger.maskUrl(url)} status=error (${ms}ms)")
                                 onStatus(
                                     AddonScanStatus(
                                         id = addon.id,
@@ -453,22 +630,20 @@ class StremioAddonClient {
                                         status = "error",
                                         count = 0,
                                         latencyMs = ms,
-                                        error = err,
+                                        error = "Request failed",
                                     )
                                 )
                                 emptyList()
                             } else {
-                                val resp = runCatching {
-                                    bodyOrError?.let { HttpClients.gson.fromJson(it, StreamsResponse::class.java) }
-                                }.getOrNull()
-                                val mapped = resp?.streams.orEmpty().map { st ->
+                                val mapped = cacheResult.value.map { st ->
                                     st.copy(
                                         addonId = st.addonId?.takeIf { it.isNotBlank() } ?: addon.id,
                                         addonName = st.addonName?.takeIf { it.isNotBlank() } ?: displayName,
                                         latencyMs = ms,
+                                        fromStaleCache = cacheResult.isStale,
                                     )
                                 }
-                                AppLogger.streams("addon=${addon.id} host=${AppLogger.maskUrl(url)} status=${if (mapped.isNotEmpty()) "ok" else "empty"} count=${mapped.size} (${ms}ms)")
+                                AppLogger.streams("addon=${addon.id} host=${AppLogger.maskUrl(url)} status=${if (mapped.isNotEmpty()) "ok" else "empty"} cache=${cacheResult.status.name} count=${mapped.size} (${ms}ms)")
                                 onStatus(
                                     AddonScanStatus(
                                         id = addon.id,
@@ -499,6 +674,8 @@ class StremioAddonClient {
                         )
                     )
                     emptyList()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     val ms = System.currentTimeMillis() - start
                     AppLogger.streamsError("addon=${addon.id} failed", e)
@@ -598,6 +775,6 @@ class StremioAddonClient {
         private const val NS_CATALOG_ITEMS = "addon_catalog_items"
         private const val MANIFEST_TTL_MS = 24L * 60L * 60L * 1000L
         private const val HEALTH_TTL_MS = 30L * 60L * 1000L
-        private const val CATALOG_TTL_MS = 6L * 60L * 60L * 1000L
+        const val META_PER_ADDON_TIMEOUT_MS = 6_000L
     }
 }

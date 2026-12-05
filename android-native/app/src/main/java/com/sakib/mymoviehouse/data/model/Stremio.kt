@@ -29,6 +29,7 @@ data class Catalog(
     val genres: List<String> = emptyList(),
     val extraRequired: List<String> = emptyList(),
     val extra: List<CatalogExtra>? = null,
+    val cacheMaxAge: Long? = null,
 ) {
     val catalogKey: String get() = "${addonId.orEmpty()}:$type:$id"
 
@@ -210,6 +211,7 @@ data class Stream(
     val ytId: String? = null,
     val fileIdx: Int? = null,
     val behaviorHints: BehaviorHints? = null,
+    @Transient val fromStaleCache: Boolean = false,
 )
 
 data class BehaviorHints(
@@ -330,6 +332,7 @@ data class AddonManifest(
     val idPrefixes: List<String> = emptyList(),
     val resources: List<Any>? = null,
     val catalogs: List<Catalog> = emptyList(),
+    val cacheMaxAge: Long? = null,
 ) {
     val safeTypes: List<String>
         get() = (types as? List<String>).orEmpty()
@@ -381,6 +384,7 @@ data class AddonManifest(
 
 data class CatalogResponse(
     val metas: List<Meta> = emptyList(),
+    val cacheMaxAge: Long? = null,
 )
 
 data class MetaResponse(

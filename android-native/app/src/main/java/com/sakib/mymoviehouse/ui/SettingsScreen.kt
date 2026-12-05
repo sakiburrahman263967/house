@@ -127,6 +127,16 @@ fun SettingsScreen(
     val dlWifiOnlyHosts by viewModel.downloadWifiOnlyHosts.collectAsStateWithLifecycle()
     val dlEngine by viewModel.downloadEngine.collectAsStateWithLifecycle()
     val dlTestUrl by viewModel.downloadTestUrl.collectAsStateWithLifecycle()
+    val cacheStats by viewModel.cacheStats.collectAsStateWithLifecycle()
+    val cacheMaxSizeMb by viewModel.cacheMaxSizeMb.collectAsStateWithLifecycle()
+    val cacheCatalogMinutes by viewModel.cacheCatalogMinutes.collectAsStateWithLifecycle()
+    val cacheMetaHours by viewModel.cacheMetaHours.collectAsStateWithLifecycle()
+    val cacheStreamsMinutes by viewModel.cacheStreamsMinutes.collectAsStateWithLifecycle()
+    val cacheSubtitlesHours by viewModel.cacheSubtitlesHours.collectAsStateWithLifecycle()
+    val cacheCreditsHours by viewModel.cacheCreditsHours.collectAsStateWithLifecycle()
+    val cacheTrailerHours by viewModel.cacheTrailerHours.collectAsStateWithLifecycle()
+    val prefetchWifiOnly by viewModel.prefetchWifiOnly.collectAsStateWithLifecycle()
+    val prefetchStreamsOnSeason by viewModel.prefetchStreamsOnSeason.collectAsStateWithLifecycle()
     val isSelfTesting by viewModel.isSelfTesting.collectAsStateWithLifecycle()
     val selfTestSteps by viewModel.selfTestSteps.collectAsStateWithLifecycle()
     val selfTestReport by viewModel.selfTestReport.collectAsStateWithLifecycle()
@@ -134,6 +144,7 @@ fun SettingsScreen(
     val compareStatusText by viewModel.compareStatusText.collectAsStateWithLifecycle()
     var newWifiHostInput by remember { mutableStateOf("") }
     var copiedReportNotice by remember { mutableStateOf(false) }
+    var showCacheAdvanced by remember { mutableStateOf(false) }
 
     // Form states lifted smoothly above LazyColumn so typing never resets on scroll
     var customAddonUrl by remember { mutableStateOf("") }
@@ -478,17 +489,12 @@ fun SettingsScreen(
 
                 item(key = "sec_local_storage") {
                     val isExp = state.sectionExpandedMap["sec_local_storage"] ?: false
-                    val cacheMbLabel = if (state.apiCacheBytes >= 1024L * 1024L) {
-                        val tenths = (state.apiCacheBytes * 10L) / (1024L * 1024L)
-                        "${tenths / 10}.${tenths % 10} MB"
-                    } else if (state.apiCacheBytes > 0L) {
-                        "${(state.apiCacheBytes + 1023L) / 1024L} KB"
-                    } else {
-                        "0 KB"
-                    }
+                    val effectiveBytes = maxOf(cacheStats.totalBytes, state.apiCacheBytes)
+                    val cacheMbLabel = formatStorageSize(effectiveBytes)
+                    val capLabel = "$cacheMaxSizeMb MB"
                     SettingsAccordionCard(
-                        title = "Local History, Cache & Watchlist",
-                        subtitle = "${continueWatching.size} history • ${watchlist.size} saved • ${state.apiCacheEntryCount} cached ($cacheMbLabel)",
+                        title = "Storage, Cache & Watchlist",
+                        subtitle = "${continueWatching.size} history • ${watchlist.size} saved • $cacheMbLabel / $capLabel",
                         isExpanded = isExp,
                         onToggle = {
                             if (!isExp) viewModel.refreshApiCacheStats()
@@ -496,7 +502,7 @@ fun SettingsScreen(
                         },
                     ) {
                         Text(
-                            text = "API responses, addon manifests, Home catalogs & scanned stream resources stay cached across app restarts so opening screens loads immediately.",
+                            text = "Persistent Room HTTP cache ($cacheMbLabel of $capLabel used across ${cacheStats.totalEntries} entries) keeps Home, Series meta, subtitles, and stream lists instant with stale-while-revalidate refresh.",
                             color = GlassColors.TextTertiary,
                             fontSize = 11.sp,
                         )
@@ -508,7 +514,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(Icons.Filled.DeleteOutline, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
-                                    Text("Clear API Cache ($cacheMbLabel)", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Clear cache ($cacheMbLabel)", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             GlassPillButton(onClick = { viewModel.clearContinueWatching() }) {
@@ -529,6 +535,223 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Filled.DeleteOutline, null, tint = GlassColors.Rose, modifier = Modifier.size(14.dp))
                                     Text("Clear Watchlist (${watchlist.size})", color = GlassColors.Rose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Wi-Fi only prefetch", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Background pre-warming of Home metadata & next episode streams skips metered/mobile connections when ON",
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            Switch(
+                                checked = prefetchWifiOnly,
+                                onCheckedChange = { viewModel.setPrefetchWifiOnly(it) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Prefetch streams", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "When selecting a season, also prefetch the 1st episode's stream list in the background (default OFF)",
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            Switch(
+                                checked = prefetchStreamsOnSeason,
+                                onCheckedChange = { viewModel.setPrefetchStreamsOnSeason(it) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                            )
+                        }
+
+                        GlassPillButton(
+                            onClick = { showCacheAdvanced = !showCacheAdvanced },
+                            containerColor = GlassColors.GlassFill,
+                            borderColor = GlassColors.GlassBorder,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Advanced cache limits & TTLs",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Icon(
+                                    imageVector = if (showCacheAdvanced) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    tint = GlassColors.AccentCyan,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = showCacheAdvanced,
+                            enter = expandVertically(),
+                            exit = shrinkVertically(),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Cache Size Limit (LRU Eviction)", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(50, 150, 300, 500).forEach { mb ->
+                                        val selected = cacheMaxSizeMb == mb
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheMaxSizeMb(mb) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "${mb} MB",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Catalogs TTL (else addon cacheMaxAge • stale 7d)", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(10, 20, 60, 180).forEach { mins ->
+                                        val selected = cacheCatalogMinutes == mins
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheCatalogMinutes(mins) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "${mins}m",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Meta & Episodes TTL (stale 30d)", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(6, 12, 24, 48).forEach { hrs ->
+                                        val selected = cacheMetaHours == hrs
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheMetaHours(hrs) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "${hrs}h",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Streams TTL (stale 2h • always background-revalidated + health-checked)", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(5, 15, 30, 60).forEach { mins ->
+                                        val selected = cacheStreamsMinutes == mins
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheStreamsMinutes(mins) },
+                                            containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.25f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "${mins}m",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Subtitles / Cast & Credits / Trailers TTL", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(6, 12, 24).forEach { hrs ->
+                                        val selected = cacheSubtitlesHours == hrs
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheSubtitlesHours(hrs) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "Subs ${hrs}h",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                    listOf(12, 24, 48).forEach { hrs ->
+                                        val selected = cacheCreditsHours == hrs
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheCreditsHours(hrs) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "Cast ${hrs}h",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                    listOf(12, 24, 48).forEach { hrs ->
+                                        val selected = cacheTrailerHours == hrs
+                                        GlassPillButton(
+                                            onClick = { viewModel.setCacheTrailerHours(hrs) },
+                                            containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
+                                            borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                                        ) {
+                                            Text(
+                                                "Trailers ${hrs}h",
+                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                GlassPillButton(onClick = { viewModel.resetCacheDefaults() }) {
+                                    Text(
+                                        "Reset cache defaults (150MB / 20m / 12h / 15m)",
+                                        color = GlassColors.AccentCyan,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
                                 }
                             }
                         }
@@ -1087,6 +1310,66 @@ fun SettingsScreen(
                                 onCheckedChange = { viewModel.setTrailerDebugEnabled(it) },
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
                             )
+                        }
+                    }
+                }
+
+                item(key = "sec_developer_cache") {
+                    val isExp = state.sectionExpandedMap["sec_developer_cache"] ?: false
+                    val hitRateLabel = String.format(Locale.US, "%.1f%%", cacheStats.hitRatePercent)
+                    val usedLabel = formatStorageSize(cacheStats.totalBytes)
+                    val capLabel = formatStorageSize(cacheStats.maxBytes)
+                    SettingsAccordionCard(
+                        title = "Cache stats",
+                        subtitle = "Hit rate $hitRateLabel • $usedLabel / $capLabel (${cacheStats.totalEntries} entries)",
+                        isExpanded = isExp,
+                        onToggle = {
+                            if (!isExp) viewModel.refreshApiCacheStats()
+                            viewModel.toggleSectionExpanded("sec_developer_cache", defaultExpanded = false)
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Hit rate: $hitRateLabel • $usedLabel / $capLabel",
+                                color = GlassColors.AccentCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            GlassPillButton(onClick = { viewModel.refreshApiCacheStats() }) {
+                                Text(
+                                    "Refresh",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Fresh hits: ${cacheStats.hitsFresh} • Stale hits: ${cacheStats.hitsStale} • Misses: ${cacheStats.misses} • BG refreshes: ${cacheStats.refreshes} • Fails: ${cacheStats.fails}",
+                            color = GlassColors.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = 10.dp,
+                            borderColor = GlassColors.GlassBorder,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Entries per CacheKind (SHA-256 keyed)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                cacheStats.byKind.forEach { ks ->
+                                    Text(
+                                        text = "${ks.kind.name}: ${ks.entries} entries (${formatStorageSize(ks.bytes)})",
+                                        color = GlassColors.TextTertiary,
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

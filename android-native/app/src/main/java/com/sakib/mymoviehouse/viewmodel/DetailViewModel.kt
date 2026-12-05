@@ -15,6 +15,7 @@ import com.sakib.mymoviehouse.data.model.PersonInfo
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.model.TrailerSource
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
+import com.sakib.mymoviehouse.data.remote.HttpClients
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.data.remote.ResolvedTrailer
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
@@ -23,6 +24,7 @@ import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.download.DownloadEngine
 import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.util.AppLogger
+import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class DetailUiState(
     val meta: Meta? = null,
@@ -121,6 +125,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
     private var bestFallbackTrailerUrl: String? = null
     private var streamsJob: Job? = null
     private var episodesJob: Job? = null
+    private var seasonPrefetchJob: Job? = null
     private var allowTrailerAutoplay: Boolean = true
 
     fun load(
@@ -170,9 +175,41 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 if (isAzNude) runCatching { repository.fetchAzNudeDetail(id) }.getOrNull() else null
             }
 
+            val firstPartialDelivered = AtomicBoolean(false)
+            val movieStreamsStarted = AtomicBoolean(false)
+            val trailerStarted = AtomicBoolean(false)
+
             var fetchError: String? = null
             val loadedMeta = try {
-                repository.fetchMeta(type, id)
+                repository.fetchMetaProgressive(type, id, forceRefresh = false) { partialMeta ->
+                    withContext(Dispatchers.Main.immediate) {
+                        val resolvedPartialType = partialMeta.type.ifBlank { type }
+                        currentType = resolvedPartialType
+                        val isSeriesNow = resolvedPartialType.equals("series", true) ||
+                            resolvedPartialType.equals("tv", true)
+                        val isFirst = firstPartialDelivered.compareAndSet(false, true)
+                        _uiState.value = _uiState.value.copy(
+                            meta = partialMeta,
+                            isMetaLoading = false,
+                            metaError = null,
+                            isSavedInWatchlist = PrefsStore.isInWatchlist(partialMeta.id.ifBlank { id }),
+                            isStreamsLoading = if (isSeriesNow) false else _uiState.value.isStreamsLoading,
+                        )
+                        if (isFirst && !isAzNude && allowTrailerAutoplay && !_uiState.value.hasTrailerEnded && trailerStarted.compareAndSet(false, true)) {
+                            scheduleTrailerFetch(
+                                title = partialMeta.displayTitle,
+                                year = partialMeta.displayYear,
+                                seasonNumber = if (isSeriesNow) 1 else null,
+                                forceIfUnresolved = !_uiState.value.isTrailerLoading &&
+                                    _uiState.value.trailerYtId.isNullOrBlank() &&
+                                    _uiState.value.trailerDirectUrl.isNullOrBlank(),
+                            )
+                        }
+                        if (!isSeriesNow && movieStreamsStarted.compareAndSet(false, true)) {
+                            loadStreams(resolvedPartialType, partialMeta.id.ifBlank { id }, label = null)
+                        }
+                    }
+                }
             } catch (e: Exception) {
                 fetchError = ApiErrorParser.format(e, "Metadata error")
                 initialPreview
@@ -207,8 +244,8 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 isStreamsLoading = if (isSeriesLoaded) false else _uiState.value.isStreamsLoading,
             )
 
-            // Trigger trailer with official loaded title, year & Cinemeta trailer fallback
-            if (!isAzNude && allowTrailerAutoplay && !_uiState.value.hasTrailerEnded) {
+            // Ensure trailer runs if not yet resolved on first partial emission
+            if (!isAzNude && allowTrailerAutoplay && !_uiState.value.hasTrailerEnded && trailerStarted.compareAndSet(false, true)) {
                 val sNum = if (isSeriesLoaded) 1 else null
                 scheduleTrailerFetch(
                     title = loadedMeta.displayTitle,
@@ -221,23 +258,26 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             }
 
             if (isSeriesLoaded) {
-                // Series flow: wait for explicit season tap -> episode tap before loading any streams
-                _uiState.value = _uiState.value.copy(
-                    selectedSeason = null,
-                    episodes = emptyList(),
-                    isEpisodesLoading = false,
-                    selectedEpisodeId = null,
-                    selectedEpisodeLabel = null,
-                    streams = emptyList(),
-                    selectedStreamUrl = null,
-                    addonStatuses = emptyList(),
-                    selectedAddonFilterId = null,
-                    subtitles = emptyList(),
-                    selectedSubtitle = null,
-                    isStreamsLoading = false,
-                    streamsError = null,
-                )
-            } else {
+                // Series flow: wait for explicit season tap -> episode tap before loading streams,
+                // while preserving selection if user already tapped a season during progressive upgrade.
+                if (_uiState.value.selectedSeason == null) {
+                    _uiState.value = _uiState.value.copy(
+                        selectedSeason = null,
+                        episodes = emptyList(),
+                        isEpisodesLoading = false,
+                        selectedEpisodeId = null,
+                        selectedEpisodeLabel = null,
+                        streams = emptyList(),
+                        selectedStreamUrl = null,
+                        addonStatuses = emptyList(),
+                        selectedAddonFilterId = null,
+                        subtitles = emptyList(),
+                        selectedSubtitle = null,
+                        isStreamsLoading = false,
+                        streamsError = null,
+                    )
+                }
+            } else if (movieStreamsStarted.compareAndSet(false, true)) {
                 loadStreams(resolvedType, loadedMeta.id.ifBlank { id }, label = null)
             }
         }
@@ -557,6 +597,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         val streamBase = currentMeta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: metaId
         streamsJob?.cancel()
         episodesJob?.cancel()
+        seasonPrefetchJob?.cancel()
 
         val localEps = currentMeta?.safeVideos
             ?.filter { (it.season ?: 1) == seasonNumber }
@@ -598,6 +639,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 isEpisodesLoading = false,
                 episodes = localEps,
             )
+            maybePrefetchFirstEpisodeStreams(seasonNumber, localEps.firstOrNull(), currentMeta)
             return
         }
 
@@ -620,7 +662,28 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     episodes = eps,
                     isEpisodesLoading = false,
                 )
+                maybePrefetchFirstEpisodeStreams(seasonNumber, eps.firstOrNull(), currentMeta)
             }
+        }
+    }
+
+    private fun maybePrefetchFirstEpisodeStreams(
+        seasonNumber: Int,
+        firstEp: Episode?,
+        meta: Meta?,
+    ) {
+        if (firstEp == null) return
+        if (!PrefsStore.prefetchStreamsOnSeason.value || !NetworkUtils.isPrefetchAllowed()) return
+        val metaId = meta?.id?.ifBlank { currentId } ?: currentId
+        val streamBase = meta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: metaId
+        val epStreamId = firstEp.id.takeIf { it.isNotBlank() }
+            ?: "$streamBase:${firstEp.seasonNumber}:${firstEp.episodeNumber}"
+        seasonPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(250)
+            if (_uiState.value.selectedSeason != seasonNumber || _uiState.value.selectedEpisodeId != null) {
+                return@launch
+            }
+            repository.prefetchStreams("series", epStreamId, meta)
         }
     }
 
@@ -704,6 +767,46 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         _uiState.value = _uiState.value.copy(selectedSubtitle = sub)
     }
 
+    suspend fun verifyStreamBeforeStart(
+        stream: ResolvedStream,
+        forDownload: Boolean = false,
+        targetIdOverride: String? = null,
+    ): ResolvedStream? {
+        if (!stream.fromStaleCache || stream.isEmbed) return stream
+        val healthy = HttpClients.checkStreamUrlHealthy(stream.playableUrl, stream.headers)
+        if (healthy) return stream
+
+        val targetId = targetIdOverride
+            ?: _uiState.value.selectedEpisodeId
+            ?: _uiState.value.meta?.id?.ifBlank { currentId }
+            ?: currentId
+        val freshRaw = runCatching {
+            repository.refreshStreamsStreaming(
+                type = currentType,
+                id = targetId,
+                meta = _uiState.value.meta,
+                onAddonStatus = {},
+            )
+        }.getOrDefault(emptyList())
+        val freshResolved = freshRaw.mapNotNull { StreamUrlResolver.resolve(it) }
+        if (freshResolved.isEmpty()) return null
+
+        val sorted = StreamUrlResolver.sortStreamsForResourceBox(freshResolved, null)
+        withContext(Dispatchers.Main.immediate) {
+            _uiState.value = _uiState.value.copy(
+                streams = sorted,
+                selectedStreamUrl = sorted.firstOrNull { it.isPlayable }?.playableUrl,
+            )
+        }
+        return if (forDownload) {
+            sorted.firstOrNull { it.addonId == stream.addonId && it.isPlayable && it.isDownloadable && !it.isEmbed }
+                ?: sorted.firstOrNull { it.isPlayable && it.isDownloadable && !it.isEmbed }
+        } else {
+            sorted.firstOrNull { it.addonId == stream.addonId && it.isPlayable }
+                ?: sorted.firstOrNull { it.isPlayable }
+        }
+    }
+
     fun enqueueSeasonBatchDownloads(
         context: Context,
         episodes: List<Episode>,
@@ -746,13 +849,30 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             )
 
             episodes.forEach { ep ->
-                val chosen = consistentPicks[ep.id]?.stream
+                var chosen = consistentPicks[ep.id]?.stream
                     ?: DownloadEngine.pickBestSourceDetailed(
                         streams = streamsByEpId[ep.id].orEmpty(),
                         targetQuality = targetQuality,
                         targetLanguage = targetLanguage,
                         isSeries = true,
                     )?.stream
+                if (chosen != null && chosen.fromStaleCache) {
+                    val ok = HttpClients.checkStreamUrlHealthy(chosen.playableUrl, chosen.headers)
+                    if (!ok) {
+                        val epStreamId = ep.id.takeIf { it.isNotBlank() }
+                            ?: "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
+                        val refreshed = runCatching {
+                            repository.refreshStreamsStreaming("series", epStreamId, meta, onAddonStatus = {})
+                                .mapNotNull { StreamUrlResolver.resolve(it) }
+                        }.getOrDefault(emptyList())
+                        chosen = DownloadEngine.pickBestSourceDetailed(
+                            streams = refreshed,
+                            targetQuality = targetQuality,
+                            targetLanguage = targetLanguage,
+                            isSeries = true,
+                        )?.stream
+                    }
+                }
                 if (chosen != null) {
                     val item = DownloadManager.buildDownloadItem(
                         context = appCtx,

@@ -2,8 +2,10 @@ package com.sakib.mymoviehouse.data.remote
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.local.cache.CacheKind
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
 import com.sakib.mymoviehouse.data.model.CastMember
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Episode
@@ -20,8 +22,8 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Direct on-device TMDB v3 client using OkHttp + Gson (zero external backend).
- * Matches backend/tmdb.js 1:1: all 13 built-in TMDB catalogs + all 48 streaming platform configs.
+ * Direct on-device TMDB v3 client using OkHttp + Gson + Room http_cache (zero external backend).
+ * Cache keys omit the API key and are SHA-256 hashed before DB persistence.
  */
 class TmdbClient {
 
@@ -175,89 +177,151 @@ class TmdbClient {
         )
     }
 
-    suspend fun fetchCatalogById(catalogId: String, page: Int = 1): List<Meta> {
+    suspend fun fetchCatalogById(catalogId: String, page: Int = 1, forceRefresh: Boolean = false): List<Meta> {
         val def = catalogDefs.firstOrNull { it.id == catalogId } ?: return emptyList()
-        return fetchCatalogDef(def, page)?.items.orEmpty()
+        return fetchCatalogDef(def, page, forceRefresh)?.items.orEmpty()
     }
 
-    suspend fun fetchHomeCatalogs(): List<Catalog> = coroutineScope {
+    suspend fun fetchHomeCatalogs(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
         if (apiKey.isBlank()) return@coroutineScope emptyList()
         catalogDefs.map { def ->
-            async { fetchCatalogDef(def, 1) }
+            async { fetchCatalogDef(def, 1, forceRefresh) }
         }.awaitAll().filterNotNull()
     }
 
-    suspend fun discoverForCloudStream(isTv: Boolean, queryParams: String): List<Meta> {
+    suspend fun discoverForCloudStream(isTv: Boolean, queryParams: String, forceRefresh: Boolean = false): List<Meta> {
         if (apiKey.isBlank()) return emptyList()
-        val cacheKey = "$isTv:$queryParams:$apiKey"
-        PersistentApiCache.getTyped<List<Meta>>(NS_TMDB_CATALOG, cacheKey)?.let {
-            if (it.value.isNotEmpty()) return it.value
-        }
-        return try {
-            val media = if (isTv) "tv" else "movie"
-            val url = "$TMDB_BASE/discover/$media?$queryParams&api_key=$apiKey"
-            val json = HttpClients.getJson<JsonObject>(url) ?: return emptyList()
-            val results = json.getAsJsonArray("results") ?: JsonArray()
-            val parsed = parseTmdbList(results, defaultType = if (isTv) "series" else "movie")
-            if (parsed.isNotEmpty()) {
-                PersistentApiCache.put(NS_TMDB_CATALOG, cacheKey, parsed, TTL_6H)
-            }
-            parsed
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val res = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+            key = "tmdb|discover_cs|$isTv|$queryParams",
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            fetcher = { _ ->
+                val media = if (isTv) "tv" else "movie"
+                val url = "$TMDB_BASE/discover/$media?$queryParams&api_key=$apiKey"
+                val json = HttpClients.getJson<JsonObject>(url) ?: return@cachedFetchTyped null
+                val results = json.getAsJsonArray("results") ?: JsonArray()
+                val parsed = parseTmdbList(results, defaultType = if (isTv) "series" else "movie")
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(parsed),
+                    isEmptyPayload = parsed.isEmpty(),
+                )
+            },
+        )
+        return res?.value.orEmpty()
     }
 
-    private suspend fun fetchCatalogDef(def: TmdbCatalogDef, page: Int): Catalog? {
+    private suspend fun fetchCatalogDef(
+        def: TmdbCatalogDef,
+        page: Int,
+        forceRefresh: Boolean = false,
+    ): Catalog? {
         if (apiKey.isBlank()) return null
-        val cacheKey = "${def.id}:$page:$apiKey"
-        PersistentApiCache.get(NS_TMDB_CATALOG, cacheKey, Catalog::class.java)?.let {
-            if (it.value.safeItems.isNotEmpty()) return it.value
-        }
-        return try {
-            val sep = if (def.path.contains("?")) "&" else "?"
-            val url = "$TMDB_BASE${def.path}${sep}api_key=$apiKey&page=${page.coerceAtLeast(1)}"
-            val json = HttpClients.getJson<JsonObject>(url) ?: return null
-            val results = json.getAsJsonArray("results") ?: JsonArray()
-            val defaultType = if (def.type == "series" || def.path.contains("/tv")) "series" else "movie"
-            val items = parseTmdbList(results, defaultType = defaultType)
-            if (items.isEmpty()) null
-            else Catalog(
-                addonId = "tmdb-native",
-                addonName = "TMDB",
-                id = def.id,
-                type = def.type,
-                name = def.name,
-                items = items,
-            ).also {
-                PersistentApiCache.put(NS_TMDB_CATALOG, cacheKey, it, TTL_6H)
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val res = HttpCacheRepository.cachedFetchTyped<Catalog>(
+            key = "tmdb|catalog|${def.id}|${page.coerceAtLeast(1)}",
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            fetcher = { existingEtag ->
+                val sep = if (def.path.contains("?")) "&" else "?"
+                val url = "$TMDB_BASE${def.path}${sep}api_key=$apiKey&page=${page.coerceAtLeast(1)}"
+                val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val json = runCatching { HttpClients.gson.fromJson(http.body, JsonObject::class.java) }.getOrNull()
+                            ?: return@cachedFetchTyped null
+                        val results = json.getAsJsonArray("results") ?: JsonArray()
+                        val defaultType = if (def.type == "series" || def.path.contains("/tv")) "series" else "movie"
+                        val items = parseTmdbList(results, defaultType = defaultType)
+                        if (items.isEmpty()) null
+                        else {
+                            val catalog = Catalog(
+                                addonId = "tmdb-native",
+                                addonName = "TMDB",
+                                id = def.id,
+                                type = def.type,
+                                name = def.name,
+                                items = items,
+                            )
+                            HttpCacheEngine.RawFetchPayload(
+                                body = HttpClients.gson.toJson(catalog),
+                                etag = http.etag,
+                                isEmptyPayload = false,
+                            )
+                        }
+                    }
+                    else -> null
+                }
+            },
+        )
+        return res?.value?.takeIf { it.safeItems.isNotEmpty() }
     }
 
     suspend fun fetchPlatformContent(
         platformName: String,
         category: String? = null,
         platformId: String? = null,
+        forceRefresh: Boolean = false,
     ): List<Meta> = coroutineScope {
         if (apiKey.isBlank()) return@coroutineScope emptyList()
         val normKey = platformName.lowercase().trim()
         val optId = platformId.orEmpty().lowercase().trim()
         val cat = category.orEmpty().lowercase().trim()
-        val cacheKey = "$normKey|$optId|$cat|$apiKey"
-        platformCache[cacheKey]?.let { return@coroutineScope it }
-        PersistentApiCache.getTyped<List<Meta>>(NS_TMDB_PLATFORM, cacheKey)?.let { cached ->
-            if (cached.value.isNotEmpty()) {
-                platformCache[cacheKey] = cached.value
-                return@coroutineScope cached.value
-            }
+        val cacheKey = "tmdb|platform|$normKey|$optId|$cat"
+        if (!forceRefresh) {
+            platformCache[cacheKey]?.let { return@coroutineScope it }
         }
 
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+            key = cacheKey,
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            onRefreshed = { refreshed ->
+                if (refreshed.isNotEmpty()) platformCache[cacheKey] = refreshed
+            },
+            fetcher = { _ ->
+                val finalItems = fetchPlatformContentFromNetwork(normKey, optId, cat, platformName)
+                    ?: return@cachedFetchTyped null
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(finalItems),
+                    isEmptyPayload = finalItems.isEmpty(),
+                )
+            },
+        )
+        val items = cached?.value.orEmpty()
+        if (items.isNotEmpty()) {
+            platformCache[cacheKey] = items
+        }
+        items
+    }
+
+    private suspend fun fetchPlatformContentFromNetwork(
+        normKey: String,
+        optId: String,
+        cat: String,
+        platformName: String,
+    ): List<Meta>? = coroutineScope {
         val config = platformConfigs[normKey] ?: platformConfigs[optId] ?: PlatformDiscoverConfig()
         val isAdult = config.includeAdult || cat == "adult" || normKey.contains("18+") || normKey.contains("adult")
         var items: List<Meta> = emptyList()
+        var anySuccess = false
 
         try {
             if (!config.providerId.isNullOrBlank()) {
@@ -272,7 +336,10 @@ class TmdbClient {
                         "$TMDB_BASE/discover/tv?api_key=$apiKey&with_watch_providers=${enc(config.providerId)}$regionParam&sort_by=popularity.desc&page=1"
                     )
                 }
-                items = interleaveResults(movieDef.await(), tvDef.await())
+                val m = movieDef.await()
+                val t = tvDef.await()
+                if (m != null || t != null) anySuccess = true
+                items = interleaveResults(m, t)
             } else if (!config.companies.isNullOrBlank() || !config.networks.isNullOrBlank() || !config.keywords.isNullOrBlank()) {
                 val adultParam = if (isAdult) "&include_adult=true" else ""
                 val compParam = config.companies?.let { "&with_companies=${enc(it)}" }.orEmpty()
@@ -289,13 +356,17 @@ class TmdbClient {
                         "$TMDB_BASE/discover/tv?api_key=$apiKey$adultParam$compParam$netParam$kwParam&sort_by=popularity.desc&page=1"
                     )
                 }
-                items = interleaveResults(movieDef.await(), tvDef.await())
+                val m = movieDef.await()
+                val t = tvDef.await()
+                if (m != null || t != null) anySuccess = true
+                items = interleaveResults(m, t)
             } else {
                 val q = config.query ?: platformName
                 val adultParam = if (isAdult) "&include_adult=true" else ""
                 val searchRes = HttpClients.getJson<JsonObject>(
                     "$TMDB_BASE/search/multi?api_key=$apiKey&query=${enc(q)}$adultParam&page=1"
                 )
+                if (searchRes != null) anySuccess = true
                 items = parseTmdbList(searchRes?.getAsJsonArray("results") ?: JsonArray())
             }
 
@@ -311,7 +382,10 @@ class TmdbClient {
                             "$TMDB_BASE/discover/tv?api_key=$apiKey&with_keywords=${enc("256466|155477")}&include_adult=true&sort_by=popularity.desc&page=1"
                         )
                     }
-                    items = interleaveResults(mDef.await(), tDef.await())
+                    val m = mDef.await()
+                    val t = tDef.await()
+                    if (m != null || t != null) anySuccess = true
+                    items = interleaveResults(m, t)
                 } else if (cat == "bd" || config.originalLanguage == "bn") {
                     val mDef = async {
                         HttpClients.getJson<JsonObject>(
@@ -323,7 +397,10 @@ class TmdbClient {
                             "$TMDB_BASE/discover/tv?api_key=$apiKey&with_original_language=bn&sort_by=popularity.desc&page=1"
                         )
                     }
-                    items = interleaveResults(mDef.await(), tDef.await())
+                    val m = mDef.await()
+                    val t = tDef.await()
+                    if (m != null || t != null) anySuccess = true
+                    items = interleaveResults(m, t)
                 } else if (cat == "pk" || config.originalLanguage == "ur") {
                     val mDef = async {
                         HttpClients.getJson<JsonObject>(
@@ -335,29 +412,52 @@ class TmdbClient {
                             "$TMDB_BASE/discover/tv?api_key=$apiKey&with_original_language=ur&sort_by=popularity.desc&page=1"
                         )
                     }
-                    items = interleaveResults(mDef.await(), tDef.await())
+                    val m = mDef.await()
+                    val t = tDef.await()
+                    if (m != null || t != null) anySuccess = true
+                    items = interleaveResults(m, t)
                 }
             }
         } catch (_: Exception) {
         }
-
-        val finalItems = items.take(40)
-        if (finalItems.isNotEmpty()) {
-            platformCache[cacheKey] = finalItems
-            PersistentApiCache.put(NS_TMDB_PLATFORM, cacheKey, finalItems, TTL_12H)
-        }
-        finalItems
+        if (!anySuccess) return@coroutineScope null
+        items.take(40)
     }
 
-    suspend fun fetchMeta(type: String, rawId: String): Meta? {
+    suspend fun fetchMeta(type: String, rawId: String, forceRefresh: Boolean = false): Meta? {
         if (apiKey.isBlank()) return null
-        val cacheKey = "$type:$rawId:$apiKey"
-        metaCache[cacheKey]?.let { return it }
-        PersistentApiCache.get(NS_TMDB_META, cacheKey, Meta::class.java)?.let { cached ->
-            metaCache[cacheKey] = cached.value
-            return cached.value
+        val cacheKey = "tmdb|meta|$type|$rawId"
+        if (!forceRefresh) {
+            metaCache[cacheKey]?.let { return it }
         }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getMetaFreshTtlMs(),
+            staleMs = PrefsStore.getMetaStaleTtlMs(),
+        )
+        val res = HttpCacheRepository.cachedFetchTyped<Meta>(
+            key = cacheKey,
+            kind = CacheKind.META,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            timeoutMs = 7_000L,
+            onRefreshed = { refreshed -> metaCache[cacheKey] = refreshed },
+            fetcher = { _ ->
+                val meta = fetchMetaFromNetwork(type, rawId) ?: return@cachedFetchTyped null
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(meta),
+                    isEmptyPayload = false,
+                )
+            },
+        )
+        val value = res?.value
+        if (value != null) {
+            metaCache[cacheKey] = value
+        }
+        return value
+    }
 
+    private suspend fun fetchMetaFromNetwork(type: String, rawId: String): Meta? {
         val numericId = resolveNumericTmdbId(type, rawId) ?: return null
         val isTv = type == "series" || type == "tv"
         val endpoint = if (isTv) "tv" else "movie"
@@ -408,7 +508,7 @@ class TmdbClient {
             ?: data.getAsJsonArray("episode_run_time")?.firstOrNull()?.asInt
         val vote = data.double("vote_average")
 
-        val meta = Meta(
+        return Meta(
             id = imdbId ?: "tmdb:$numericId",
             tmdbId = numericId,
             imdbId = imdbId,
@@ -429,173 +529,231 @@ class TmdbClient {
             totalEpisodes = data.int("number_of_episodes") ?: 0,
             isDocumentary = genres.any { it.equals("Documentary", true) },
         )
-        metaCache[cacheKey] = meta
-        PersistentApiCache.put(NS_TMDB_META, cacheKey, meta, TTL_24H)
-        return meta
     }
 
-    suspend fun fetchSimilar(type: String, rawId: String): List<Meta> = coroutineScope {
+    suspend fun fetchSimilar(type: String, rawId: String, forceRefresh: Boolean = false): List<Meta> = coroutineScope {
         if (apiKey.isBlank()) return@coroutineScope emptyList()
         val numericId = resolveNumericTmdbId(type, rawId) ?: return@coroutineScope emptyList()
         val isTv = type == "series" || type == "tv"
         val tmdbType = if (isTv) "tv" else "movie"
-        val cacheKey = "$tmdbType:$numericId:$apiKey"
-        similarCache[cacheKey]?.let { return@coroutineScope it }
-        PersistentApiCache.getTyped<List<Meta>>(NS_TMDB_SIMILAR, cacheKey)?.let { cached ->
-            if (cached.value.isNotEmpty()) {
-                similarCache[cacheKey] = cached.value
-                return@coroutineScope cached.value
-            }
+        val cacheKey = "tmdb|similar|$tmdbType|$numericId"
+        if (!forceRefresh) {
+            similarCache[cacheKey]?.let { return@coroutineScope it }
         }
-
-        val recDef = async {
-            runCatching {
-                HttpClients.getJson<JsonObject>("$TMDB_BASE/$tmdbType/$numericId/recommendations?api_key=$apiKey")
-            }.getOrNull()
-        }
-        val simDef = async {
-            runCatching {
-                HttpClients.getJson<JsonObject>("$TMDB_BASE/$tmdbType/$numericId/similar?api_key=$apiKey")
-            }.getOrNull()
-        }
-
-        val combined = buildList {
-            recDef.await()?.getAsJsonArray("results")?.let { addAll(parseTmdbList(it, defaultType = if (isTv) "series" else "movie")) }
-            simDef.await()?.getAsJsonArray("results")?.let { addAll(parseTmdbList(it, defaultType = if (isTv) "series" else "movie")) }
-        }.distinctBy { it.tmdbId ?: it.id }.take(24)
-
-        if (combined.isNotEmpty()) {
-            similarCache[cacheKey] = combined
-            PersistentApiCache.put(NS_TMDB_SIMILAR, cacheKey, combined, TTL_24H)
-        }
-        combined
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getMetaFreshTtlMs(),
+            staleMs = PrefsStore.getMetaStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+            key = cacheKey,
+            kind = CacheKind.META,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            onRefreshed = { refreshed -> if (refreshed.isNotEmpty()) similarCache[cacheKey] = refreshed },
+            fetcher = { _ ->
+                val recDef = async {
+                    runCatching {
+                        HttpClients.getJson<JsonObject>("$TMDB_BASE/$tmdbType/$numericId/recommendations?api_key=$apiKey")
+                    }.getOrNull()
+                }
+                val simDef = async {
+                    runCatching {
+                        HttpClients.getJson<JsonObject>("$TMDB_BASE/$tmdbType/$numericId/similar?api_key=$apiKey")
+                    }.getOrNull()
+                }
+                val recJson = recDef.await()
+                val simJson = simDef.await()
+                if (recJson == null && simJson == null) return@cachedFetchTyped null
+                val combined = buildList {
+                    recJson?.getAsJsonArray("results")?.let { addAll(parseTmdbList(it, defaultType = if (isTv) "series" else "movie")) }
+                    simJson?.getAsJsonArray("results")?.let { addAll(parseTmdbList(it, defaultType = if (isTv) "series" else "movie")) }
+                }.distinctBy { it.tmdbId ?: it.id }.take(24)
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(combined),
+                    isEmptyPayload = combined.isEmpty(),
+                )
+            },
+        )
+        val items = cached?.value.orEmpty()
+        if (items.isNotEmpty()) similarCache[cacheKey] = items
+        items
     }
 
-    suspend fun fetchPersonCredits(nameOrId: String): PersonCreditsResponse = coroutineScope {
+    suspend fun fetchPersonCredits(nameOrId: String, forceRefresh: Boolean = false): PersonCreditsResponse = coroutineScope {
         if (apiKey.isBlank()) return@coroutineScope PersonCreditsResponse()
         val clean = nameOrId.trim()
         if (clean.isBlank()) return@coroutineScope PersonCreditsResponse()
 
-        val cacheKey = "$clean:$apiKey"
-        personCache[cacheKey]?.let { return@coroutineScope it }
-        PersistentApiCache.get(NS_TMDB_PERSON, cacheKey, PersonCreditsResponse::class.java)?.let { cached ->
-            personCache[cacheKey] = cached.value
-            return@coroutineScope cached.value
+        val cacheKey = "tmdb|person|${clean.lowercase()}"
+        if (!forceRefresh) {
+            personCache[cacheKey]?.let { return@coroutineScope it }
         }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCreditsFreshTtlMs(),
+            staleMs = PrefsStore.getCreditsStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<PersonCreditsResponse>(
+            key = cacheKey,
+            kind = CacheKind.OTHER,
+            ttl = ttl,
+            addonId = "tmdb-credits",
+            forceRefresh = forceRefresh,
+            onRefreshed = { refreshed -> personCache[cacheKey] = refreshed },
+            fetcher = { _ ->
+                val personId: Int? = clean.toIntOrNull() ?: run {
+                    val s = runCatching {
+                        HttpClients.getJson<JsonObject>("$TMDB_BASE/search/person?api_key=$apiKey&query=${enc(clean)}")
+                    }.getOrNull() ?: return@cachedFetchTyped null
+                    s.getAsJsonArray("results")?.firstOrNull()?.asJsonObject?.int("id")
+                }
 
-        val personId: Int? = clean.toIntOrNull() ?: run {
-            val s = runCatching {
-                HttpClients.getJson<JsonObject>("$TMDB_BASE/search/person?api_key=$apiKey&query=${enc(clean)}")
-            }.getOrNull()
-            s?.getAsJsonArray("results")?.firstOrNull()?.asJsonObject?.int("id")
+                if (personId == null) {
+                    return@cachedFetchTyped HttpCacheEngine.RawFetchPayload(
+                        body = HttpClients.gson.toJson(PersonCreditsResponse()),
+                        isEmptyPayload = true,
+                    )
+                }
+
+                val detailDef = async {
+                    runCatching { HttpClients.getJson<JsonObject>("$TMDB_BASE/person/$personId?api_key=$apiKey") }.getOrNull()
+                }
+                val creditsDef = async {
+                    runCatching { HttpClients.getJson<JsonObject>("$TMDB_BASE/person/$personId/combined_credits?api_key=$apiKey") }.getOrNull()
+                }
+
+                val detail = detailDef.await()
+                val creditsJson = creditsDef.await()
+                if (detail == null && creditsJson == null) return@cachedFetchTyped null
+
+                val person = detail?.let { p ->
+                    PersonInfo(
+                        id = p.int("id"),
+                        name = p.str("name") ?: clean,
+                        photo = p.str("profile_path")?.let { "https://image.tmdb.org/t/p/w500$it" },
+                        biography = p.str("biography"),
+                        birthday = p.str("birthday"),
+                        placeOfBirth = p.str("place_of_birth"),
+                        knownFor = p.str("known_for_department"),
+                    )
+                }
+
+                val rawCast = creditsJson?.getAsJsonArray("cast") ?: JsonArray()
+                val seen = HashSet<Int>()
+                val scoredCast = rawCast.mapNotNull { el ->
+                    val obj = el.asJsonObject
+                    val id = obj.int("id") ?: return@mapNotNull null
+                    val poster = obj.str("poster_path") ?: return@mapNotNull null
+                    if (!seen.add(id)) return@mapNotNull null
+                    val mediaType = obj.str("media_type")
+                    val isTv = mediaType == "tv"
+                    val voteCount = obj.int("vote_count") ?: 0
+                    val release = obj.str("release_date") ?: obj.str("first_air_date") ?: ""
+                    val vote = obj.double("vote_average")
+                    val meta = Meta(
+                        id = "tmdb:$id",
+                        tmdbId = id,
+                        type = if (isTv) "series" else "movie",
+                        name = obj.str("title") ?: obj.str("name"),
+                        poster = "https://image.tmdb.org/t/p/w500$poster",
+                        background = obj.str("backdrop_path")?.let { "https://image.tmdb.org/t/p/w780$it" },
+                        character = obj.str("character"),
+                        year = release.take(4),
+                        releaseInfo = release.take(4),
+                        imdbRating = vote?.takeIf { it > 0.0 }?.let { String.format("%.1f", it) },
+                        description = obj.str("overview"),
+                    )
+                    meta to voteCount
+                }.sortedByDescending { it.second }.map { it.first }.take(40)
+
+                val result = PersonCreditsResponse(person = person, cast = scoredCast)
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(result),
+                    isEmptyPayload = result.cast.isEmpty() && result.person == null,
+                )
+            },
+        )
+        val result = cached?.value ?: PersonCreditsResponse()
+        if (result.cast.isNotEmpty() || result.person != null) {
+            personCache[cacheKey] = result
         }
-
-        if (personId == null) return@coroutineScope PersonCreditsResponse()
-
-        val detailDef = async {
-            runCatching { HttpClients.getJson<JsonObject>("$TMDB_BASE/person/$personId?api_key=$apiKey") }.getOrNull()
-        }
-        val creditsDef = async {
-            runCatching { HttpClients.getJson<JsonObject>("$TMDB_BASE/person/$personId/combined_credits?api_key=$apiKey") }.getOrNull()
-        }
-
-        val detail = detailDef.await()
-        val person = detail?.let { p ->
-            PersonInfo(
-                id = p.int("id"),
-                name = p.str("name") ?: clean,
-                photo = p.str("profile_path")?.let { "https://image.tmdb.org/t/p/w500$it" },
-                biography = p.str("biography"),
-                birthday = p.str("birthday"),
-                placeOfBirth = p.str("place_of_birth"),
-                knownFor = p.str("known_for_department"),
-            )
-        }
-
-        val rawCast = creditsDef.await()?.getAsJsonArray("cast") ?: JsonArray()
-        val seen = HashSet<Int>()
-        val scoredCast = rawCast.mapNotNull { el ->
-            val obj = el.asJsonObject
-            val id = obj.int("id") ?: return@mapNotNull null
-            val poster = obj.str("poster_path") ?: return@mapNotNull null
-            if (!seen.add(id)) return@mapNotNull null
-            val mediaType = obj.str("media_type")
-            val isTv = mediaType == "tv"
-            val voteCount = obj.int("vote_count") ?: 0
-            val release = obj.str("release_date") ?: obj.str("first_air_date") ?: ""
-            val vote = obj.double("vote_average")
-            val meta = Meta(
-                id = "tmdb:$id",
-                tmdbId = id,
-                type = if (isTv) "series" else "movie",
-                name = obj.str("title") ?: obj.str("name"),
-                poster = "https://image.tmdb.org/t/p/w500$poster",
-                background = obj.str("backdrop_path")?.let { "https://image.tmdb.org/t/p/w780$it" },
-                character = obj.str("character"),
-                year = release.take(4),
-                releaseInfo = release.take(4),
-                imdbRating = vote?.takeIf { it > 0.0 }?.let { String.format("%.1f", it) },
-                description = obj.str("overview"),
-            )
-            meta to voteCount
-        }.sortedByDescending { it.second }.map { it.first }.take(40)
-
-        val result = PersonCreditsResponse(person = person, cast = scoredCast)
-        personCache[cacheKey] = result
-        PersistentApiCache.put(NS_TMDB_PERSON, cacheKey, result, TTL_24H)
         result
     }
 
-    suspend fun fetchSeasonEpisodes(type: String, rawId: String, seasonNumber: Int): List<Episode> {
+    suspend fun fetchSeasonEpisodes(
+        type: String,
+        rawId: String,
+        seasonNumber: Int,
+        forceRefresh: Boolean = false,
+    ): List<Episode> {
         if (apiKey.isBlank()) return emptyList()
-        val cacheKey = "$type:$rawId:$seasonNumber:$apiKey"
-        PersistentApiCache.getTyped<List<Episode>>(NS_TMDB_EPISODES, cacheKey)?.let { cached ->
-            if (cached.value.isNotEmpty()) return cached.value
-        }
-        val numericId = resolveNumericTmdbId(type, rawId) ?: return emptyList()
-        val url = "$TMDB_BASE/tv/$numericId/season/$seasonNumber?api_key=$apiKey"
-        val data = HttpClients.getJson<JsonObject>(url) ?: return emptyList()
-        val eps = data.getAsJsonArray("episodes") ?: return emptyList()
-        val baseImdb = rawId.takeIf { it.startsWith("tt") }
-            ?: metaCache["series:$rawId:$apiKey"]?.imdbId
-            ?: rawId
-
-        val parsed = eps.mapNotNull { el ->
-            val e = el.asJsonObject
-            val epNum = e.int("episode_number") ?: return@mapNotNull null
-            val sNum = e.int("season_number") ?: seasonNumber
-            Episode(
-                id = "$baseImdb:$sNum:$epNum",
-                episodeNumber = epNum,
-                seasonNumber = sNum,
-                name = e.str("name") ?: "Episode $epNum",
-                overview = e.str("overview") ?: "",
-                stillPath = e.str("still_path")?.let { "https://image.tmdb.org/t/p/w500$it" },
-                airDate = e.str("air_date") ?: "",
-                runtime = e.int("runtime"),
-            )
-        }
-        if (parsed.isNotEmpty()) {
-            PersistentApiCache.put(NS_TMDB_EPISODES, cacheKey, parsed, TTL_12H)
-        }
-        return parsed
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getMetaFreshTtlMs(),
+            staleMs = PrefsStore.getMetaStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<List<Episode>>(
+            key = "tmdb|episodes|$type|$rawId|$seasonNumber",
+            kind = CacheKind.META,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            fetcher = { _ ->
+                val numericId = resolveNumericTmdbId(type, rawId) ?: return@cachedFetchTyped null
+                val url = "$TMDB_BASE/tv/$numericId/season/$seasonNumber?api_key=$apiKey"
+                val data = HttpClients.getJson<JsonObject>(url) ?: return@cachedFetchTyped null
+                val eps = data.getAsJsonArray("episodes") ?: JsonArray()
+                val baseImdb = rawId.takeIf { it.startsWith("tt") }
+                    ?: metaCache["tmdb|meta|series|$rawId"]?.imdbId
+                    ?: rawId
+                val parsed = eps.mapNotNull { el ->
+                    val e = el.asJsonObject
+                    val epNum = e.int("episode_number") ?: return@mapNotNull null
+                    val sNum = e.int("season_number") ?: seasonNumber
+                    Episode(
+                        id = "$baseImdb:$sNum:$epNum",
+                        episodeNumber = epNum,
+                        seasonNumber = sNum,
+                        name = e.str("name") ?: "Episode $epNum",
+                        overview = e.str("overview") ?: "",
+                        stillPath = e.str("still_path")?.let { "https://image.tmdb.org/t/p/w500$it" },
+                        airDate = e.str("air_date") ?: "",
+                        runtime = e.int("runtime"),
+                    )
+                }
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(parsed),
+                    isEmptyPayload = parsed.isEmpty(),
+                )
+            },
+        )
+        return cached?.value.orEmpty()
     }
 
     suspend fun search(query: String): List<Meta> {
         if (apiKey.isBlank()) return emptyList()
         val cleanQ = query.trim()
-        val cacheKey = "${cleanQ.lowercase()}:$apiKey"
-        PersistentApiCache.getTyped<List<Meta>>(NS_TMDB_SEARCH, cacheKey)?.let { cached ->
-            if (cached.value.isNotEmpty()) return cached.value
-        }
-        val url = "$TMDB_BASE/search/multi?api_key=$apiKey&query=${enc(cleanQ)}"
-        val data = HttpClients.getJson<JsonObject>(url) ?: return emptyList()
-        val results = data.getAsJsonArray("results") ?: return emptyList()
-        val parsed = parseTmdbList(results)
-        if (parsed.isNotEmpty()) {
-            PersistentApiCache.put(NS_TMDB_SEARCH, cacheKey, parsed, TTL_1H)
-        }
-        return parsed
+        if (cleanQ.isBlank()) return emptyList()
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+            key = "tmdb|search|${cleanQ.lowercase()}",
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            fetcher = { _ ->
+                val url = "$TMDB_BASE/search/multi?api_key=$apiKey&query=${enc(cleanQ)}"
+                val data = HttpClients.getJson<JsonObject>(url) ?: return@cachedFetchTyped null
+                val results = data.getAsJsonArray("results") ?: JsonArray()
+                val parsed = parseTmdbList(results)
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(parsed),
+                    isEmptyPayload = parsed.isEmpty(),
+                )
+            },
+        )
+        return cached?.value.orEmpty()
     }
 
     suspend fun fetchTrailerYouTubeKey(
@@ -603,73 +761,86 @@ class TmdbClient {
         rawId: String,
         title: String?,
         year: String?,
+        forceRefresh: Boolean = false,
     ): ResolvedTrailer? {
         if (apiKey.isBlank()) return null
-        val trailerKey = "$type:$rawId:${title.orEmpty().trim().lowercase()}:${year.orEmpty().take(4)}:$apiKey"
-        PersistentApiCache.get(NS_TMDB_TRAILER, trailerKey, ResolvedTrailer::class.java)?.let {
-            return it.value
-        }
-        val isTv = type.equals("series", true) || type.equals("tv", true)
-        val tmdbType = if (isTv) "tv" else "movie"
-        var numericId = resolveNumericTmdbId(type, rawId)
-        if (numericId == null && !title.isNullOrBlank()) {
-            val cleanTitle = title.trim()
-            val y = year?.take(4)?.takeIf { it.length == 4 }
-            val yearParam = if (y != null) {
-                if (isTv) "&first_air_date_year=$y" else "&year=$y"
-            } else ""
-            val searchUrl = "$TMDB_BASE/search/$tmdbType?api_key=$apiKey&query=${enc(cleanTitle)}$yearParam"
-            val (sOk, _, sBody) = HttpClients.timedGetString(searchUrl)
-            if (sOk && !sBody.isNullOrBlank()) {
-                val sObj = runCatching { HttpClients.gson.fromJson(sBody, JsonObject::class.java) }.getOrNull()
-                numericId = sObj?.getAsJsonArray("results")?.firstOrNull()?.asJsonObject?.int("id")
-            }
-        }
-        if (numericId == null) return null
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getTrailerFreshTtlMs(),
+            staleMs = PrefsStore.getTrailerStaleTtlMs(),
+        )
+        val cached = HttpCacheRepository.cachedFetchTyped<ResolvedTrailer>(
+            key = "tmdb|trailer|$type|$rawId|${title.orEmpty().trim().lowercase()}|${year.orEmpty().take(4)}",
+            kind = CacheKind.OTHER,
+            ttl = ttl,
+            addonId = "tmdb-trailer",
+            forceRefresh = forceRefresh,
+            fetcher = { _ ->
+                val isTv = type.equals("series", true) || type.equals("tv", true)
+                val tmdbType = if (isTv) "tv" else "movie"
+                var numericId = resolveNumericTmdbId(type, rawId)
+                if (numericId == null && !title.isNullOrBlank()) {
+                    val cleanTitle = title.trim()
+                    val y = year?.take(4)?.takeIf { it.length == 4 }
+                    val yearParam = if (y != null) {
+                        if (isTv) "&first_air_date_year=$y" else "&year=$y"
+                    } else ""
+                    val searchUrl = "$TMDB_BASE/search/$tmdbType?api_key=$apiKey&query=${enc(cleanTitle)}$yearParam"
+                    val (sOk, _, sBody) = HttpClients.timedGetString(searchUrl)
+                    if (sOk && !sBody.isNullOrBlank()) {
+                        val sObj = runCatching { HttpClients.gson.fromJson(sBody, JsonObject::class.java) }.getOrNull()
+                        numericId = sObj?.getAsJsonArray("results")?.firstOrNull()?.asJsonObject?.int("id")
+                    }
+                }
+                if (numericId == null) return@cachedFetchTyped null
 
-        val videosUrl = "$TMDB_BASE/$tmdbType/$numericId/videos?api_key=$apiKey"
-        val (ok, elapsed, body) = HttpClients.timedGetString(videosUrl)
-        if (!ok || body.isNullOrBlank()) {
-            AppLogger.trailer("TMDB videos failed status=$body type=$tmdbType tmdbId=$numericId (${elapsed}ms)")
-            return null
-        }
+                val videosUrl = "$TMDB_BASE/$tmdbType/$numericId/videos?api_key=$apiKey"
+                val (ok, elapsed, body) = HttpClients.timedGetString(videosUrl)
+                if (!ok || body.isNullOrBlank()) {
+                    AppLogger.trailer("TMDB videos failed type=$tmdbType tmdbId=$numericId (${elapsed}ms)")
+                    return@cachedFetchTyped null
+                }
 
-        val root = runCatching { HttpClients.gson.fromJson(body, JsonObject::class.java) }.getOrNull()
-            ?: return null
-        val results = root.getAsJsonArray("results") ?: return null
-        val candidates = results.mapNotNull { el ->
-            val obj = el.asJsonObject
-            val site = obj.str("site").orEmpty()
-            val key = obj.str("key").orEmpty()
-            if (!site.equals("YouTube", ignoreCase = true) || key.isBlank()) return@mapNotNull null
-            val vType = obj.str("type").orEmpty()
-            val vName = obj.str("name").orEmpty()
-            val official = runCatching { obj.get("official")?.takeIf { !it.isJsonNull }?.asBoolean == true }.getOrDefault(false)
-            val lang = obj.str("iso_639_1").orEmpty()
-            val lowerName = vName.lowercase()
-            if (lowerName.contains("reaction") || lowerName.contains("parody") || lowerName.contains("fan made")) {
-                return@mapNotNull null
-            }
-            var score = 0
-            when {
-                vType.equals("Trailer", ignoreCase = true) -> score += 40
-                vType.equals("Teaser", ignoreCase = true) -> score += 20
-                vType.equals("Clip", ignoreCase = true) -> score += 5
-            }
-            if (official) score += 25
-            if (lowerName.contains("official trailer")) score += 15
-            if (lang.equals("en", ignoreCase = true)) score += 5
-            Triple(key, vName.ifBlank { "${title.orEmpty()} Official Trailer".trim() }, score)
-        }
-        val best = candidates.maxByOrNull { it.third } ?: return null
-        AppLogger.trailer("TMDB fallback hit ytId=${best.first} type=$tmdbType tmdbId=$numericId (${elapsed}ms)")
-        return ResolvedTrailer(
-            ytId = best.first,
-            title = best.second,
-            streamUrl = null,
-        ).also {
-            PersistentApiCache.put(NS_TMDB_TRAILER, trailerKey, it, TTL_7D)
-        }
+                val root = runCatching { HttpClients.gson.fromJson(body, JsonObject::class.java) }.getOrNull()
+                    ?: return@cachedFetchTyped null
+                val results = root.getAsJsonArray("results") ?: return@cachedFetchTyped null
+                val candidates = results.mapNotNull { el ->
+                    val obj = el.asJsonObject
+                    val site = obj.str("site").orEmpty()
+                    val key = obj.str("key").orEmpty()
+                    if (!site.equals("YouTube", ignoreCase = true) || key.isBlank()) return@mapNotNull null
+                    val vType = obj.str("type").orEmpty()
+                    val vName = obj.str("name").orEmpty()
+                    val official = runCatching { obj.get("official")?.takeIf { !it.isJsonNull }?.asBoolean == true }.getOrDefault(false)
+                    val lang = obj.str("iso_639_1").orEmpty()
+                    val lowerName = vName.lowercase()
+                    if (lowerName.contains("reaction") || lowerName.contains("parody") || lowerName.contains("fan made")) {
+                        return@mapNotNull null
+                    }
+                    var score = 0
+                    when {
+                        vType.equals("Trailer", ignoreCase = true) -> score += 40
+                        vType.equals("Teaser", ignoreCase = true) -> score += 20
+                        vType.equals("Clip", ignoreCase = true) -> score += 5
+                    }
+                    if (official) score += 25
+                    if (lowerName.contains("official trailer")) score += 15
+                    if (lang.equals("en", ignoreCase = true)) score += 5
+                    Triple(key, vName.ifBlank { "${title.orEmpty()} Official Trailer".trim() }, score)
+                }
+                val best = candidates.maxByOrNull { it.third } ?: return@cachedFetchTyped null
+                AppLogger.trailer("TMDB fallback hit ytId=${best.first} type=$tmdbType tmdbId=$numericId (${elapsed}ms)")
+                val resolved = ResolvedTrailer(
+                    ytId = best.first,
+                    title = best.second,
+                    streamUrl = null,
+                )
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(resolved),
+                    isEmptyPayload = false,
+                )
+            },
+        )
+        return cached?.value
     }
 
     private fun interleaveResults(movieJson: JsonObject?, tvJson: JsonObject?): List<Meta> {
@@ -753,18 +924,5 @@ class TmdbClient {
 
     companion object {
         private const val TMDB_BASE = "https://api.themoviedb.org/3"
-        private const val NS_TMDB_CATALOG = "tmdb_catalog"
-        private const val NS_TMDB_PLATFORM = "tmdb_platform"
-        private const val NS_TMDB_META = "tmdb_meta"
-        private const val NS_TMDB_SIMILAR = "tmdb_similar"
-        private const val NS_TMDB_PERSON = "tmdb_person"
-        private const val NS_TMDB_EPISODES = "tmdb_episodes"
-        private const val NS_TMDB_SEARCH = "tmdb_search"
-        private const val NS_TMDB_TRAILER = "tmdb_trailer"
-        private const val TTL_1H = 60L * 60L * 1000L
-        private const val TTL_6H = 6L * 60L * 60L * 1000L
-        private const val TTL_12H = 12L * 60L * 60L * 1000L
-        private const val TTL_24H = 24L * 60L * 60L * 1000L
-        private const val TTL_7D = 7L * 24L * 60L * 60L * 1000L
     }
 }
