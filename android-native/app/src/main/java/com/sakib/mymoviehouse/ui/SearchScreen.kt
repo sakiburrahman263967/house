@@ -64,8 +64,7 @@ fun SearchScreen(
         else -> state.results
     }
 
-    val trendingMovies = state.suggestedTrending.filter { it.type == "movie" || it.displayTitle.isNotBlank() }
-    val trendingSeries = state.suggestedTrending.filter { it.type == "series" || it.type == "tv" }
+    val trendingMovies = state.suggestedTrending.filter { it.displayTitle.isNotBlank() }
 
     val quickSuggestions = listOf("Action", "Marvel", "Sci-Fi", "Series", "Thriller", "Horror", "Animation", "Bangla", "Anime")
     val matchingSuggestions = if (state.query.isNotBlank()) {

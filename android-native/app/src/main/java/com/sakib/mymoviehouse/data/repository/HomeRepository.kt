@@ -378,7 +378,7 @@ open class HomeRepository {
             return cached.value
         }
         if (DirectSiteScrapers.isCustomScrapedId(id)) {
-            DirectSiteScrapers.getCustomMeta(id)?.let {
+            DirectSiteScrapers.getCustomMeta(id).let {
                 PersistentApiCache.put(NS_META, metaCacheKey, it, TTL_META_24H)
                 return it
             }

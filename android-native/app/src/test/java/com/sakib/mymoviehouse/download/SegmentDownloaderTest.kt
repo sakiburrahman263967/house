@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -767,31 +768,32 @@ class SegmentDownloaderTest {
                         .setResponseCode(200)
                         .setHeader("Content-Length", len)
                 }
-                if (request.getHeader("Range") == "bytes=0-0") {
+                val range = request.getHeader("Range")
+                if (range == "bytes=0-0") {
                     return MockResponse()
                         .setResponseCode(200)
+                        .setBody(fullPayload)
                         .setHeader("Content-Length", len)
                 }
                 val attempt = getAttempts.incrementAndGet()
-                val range = request.getHeader("Range")
-                if (attempt == 1 && range == null) {
-                    // Simulate server advertising full Content-Length=36 but dropping connection after 10 bytes
+                if (range == null && attempt == 1) {
+                    // Simulate server advertising full Content-Length=36 but dropping connection after 10 bytes.
+                    // Note: setHeader("Content-Length", ...) MUST come after setBody(...) because setBody overwrites Content-Length.
                     return MockResponse()
                         .setResponseCode(200)
-                        .setHeader("Content-Length", len)
                         .setBody(okio.Buffer().write(fullBytes, 0, 10))
+                        .setHeader("Content-Length", len)
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
                 }
                 if (range != null && range.startsWith("bytes=10-")) {
                     val rest = fullBytes.sliceArray(10 until fullBytes.size)
                     return MockResponse()
                         .setResponseCode(206)
                         .setHeader("Content-Range", "bytes 10-${len - 1}/$len")
-                        .setHeader("Content-Length", rest.size.toLong())
                         .setBody(okio.Buffer().write(rest))
                 }
                 return MockResponse()
                     .setResponseCode(200)
-                    .setHeader("Content-Length", len)
                     .setBody(fullPayload)
             }
         }
