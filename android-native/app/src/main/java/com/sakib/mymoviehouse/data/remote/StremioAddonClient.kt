@@ -54,7 +54,13 @@ class StremioAddonClient {
         } else {
             val clean = manifestUrl.trim()
             manifestCache.remove(clean)
+            val base = baseUrlOf(clean)
+            manifestCache.remove(base)
+            manifestCache.remove("$base/manifest.json")
             PersistentApiCache.invalidate(NS_MANIFEST, clean)
+            if (base != clean) {
+                PersistentApiCache.invalidate(NS_MANIFEST, "$base/manifest.json")
+            }
             AppLogger.addon("manifestCache invalidated host=${AppLogger.maskUrl(clean)}")
         }
     }

@@ -1,6 +1,7 @@
 package com.sakib.mymoviehouse.viewmodel
 
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
+import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddonConfig
 import com.sakib.mymoviehouse.data.remote.StremioAddonClient
@@ -25,11 +26,15 @@ class LiveAddonCacheInvalidationTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        PersistentApiCache.clearAll()
+        PersistentApiCache.flushIoForTest()
     }
 
     @After
     fun tearDown() {
         server.shutdown()
+        PersistentApiCache.clearAll()
+        PersistentApiCache.flushIoForTest()
     }
 
     @Test
@@ -60,7 +65,9 @@ class LiveAddonCacheInvalidationTest {
         assertEquals(1, hits.get())
 
         client.invalidateManifestCache(addon.manifestUrl)
+        PersistentApiCache.flushIoForTest()
         val reloaded = client.fetchManifest(addon)
+        assertNotNull(reloaded)
         assertEquals("Addon v2", reloaded?.name)
         assertEquals(2, hits.get())
     }

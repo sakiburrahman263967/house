@@ -153,7 +153,9 @@ object PersistentApiCache {
 
         val dir = cacheDir ?: return
         ioExecutor.execute {
-            writeEntryToDisk(dir, namespace, key, entry)
+            if (memory[composite] === entry) {
+                writeEntryToDisk(dir, namespace, key, entry)
+            }
         }
     }
 
@@ -161,6 +163,7 @@ object PersistentApiCache {
         val composite = compositeKey(namespace, key)
         memory.remove(composite)
         val dir = cacheDir ?: return
+        runCatching { fileFor(dir, namespace, key).delete() }
         ioExecutor.execute {
             runCatching { fileFor(dir, namespace, key).delete() }
         }
@@ -170,6 +173,10 @@ object PersistentApiCache {
         val prefix = "$namespace|"
         memory.keys.filter { it.startsWith(prefix) }.forEach { memory.remove(it) }
         val dir = cacheDir ?: return
+        runCatching {
+            val nsDir = File(dir, sanitizeNamespace(namespace))
+            if (nsDir.exists()) nsDir.deleteRecursively()
+        }
         ioExecutor.execute {
             runCatching {
                 val nsDir = File(dir, sanitizeNamespace(namespace))
@@ -181,6 +188,11 @@ object PersistentApiCache {
     fun clearAll() {
         memory.clear()
         val dir = cacheDir ?: return
+        runCatching {
+            dir.listFiles()?.forEach { child ->
+                if (child.isDirectory) child.deleteRecursively() else child.delete()
+            }
+        }
         ioExecutor.execute {
             runCatching {
                 dir.listFiles()?.forEach { child ->
