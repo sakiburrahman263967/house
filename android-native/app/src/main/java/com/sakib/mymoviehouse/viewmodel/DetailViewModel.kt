@@ -812,80 +812,73 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         episodes: List<Episode>,
         targetQuality: String,
         targetLanguage: String,
+        minGb: Double = 0.7,
+        maxGb: Double = 3.0,
+        strictSize: Boolean = false,
     ) {
         if (episodes.isEmpty()) return
         val appCtx = context.applicationContext
         val meta = _uiState.value.meta
-        val metaId = meta?.id?.ifBlank { currentId } ?: currentId
-        val streamBase = meta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: metaId
         val seriesTitle = meta?.displayTitle ?: "Series"
-        val currentEpId = _uiState.value.selectedEpisodeId
-        val currentEpStreams = _uiState.value.streams
 
         viewModelScope.launch(Dispatchers.IO) {
-            val semaphore = Semaphore(permits = 3)
-            val streamsByEpId: Map<String, List<ResolvedStream>> = coroutineScope {
-                episodes.map { ep ->
-                    async {
-                        semaphore.withPermit {
-                            val epStreamId = ep.id.takeIf { it.isNotBlank() }
-                                ?: "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
-                            val fetched = runCatching {
-                                repository.fetchStreams("series", epStreamId, meta)
-                                    .mapNotNull { StreamUrlResolver.resolve(it) }
-                            }.getOrDefault(emptyList())
-                            val fallback = if (currentEpId == epStreamId) currentEpStreams else emptyList()
-                            ep.id to fetched.ifEmpty { fallback }
-                        }
-                    }
-                }.awaitAll().toMap()
+            AppLogger.dl("series-dl: hop=1 enqueueSeasonBatchDownloads started title='$seriesTitle' eps=${episodes.size} q=$targetQuality lang=$targetLanguage range=${minGb}-${maxGb}GB strict=$strictSize")
+            
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(appCtx, "Fetching sources for ${episodes.size} episodes...", android.widget.Toast.LENGTH_SHORT).show()
             }
 
-            val consistentPicks = DownloadEngine.pickSeasonConsistentSources(
+            val streamsByEp = BatchPlanner.fetchSourcesForEpisodes(
                 episodes = episodes,
-                streamsByEpisodeId = streamsByEpId,
-                targetQuality = targetQuality,
-                targetLanguage = targetLanguage,
+                meta = meta,
+                repository = repository,
+                concurrency = 3,
+                timeoutMs = 8000L,
+                onProgress = { done, total, epName ->
+                    AppLogger.dl("series-dl: hop=2 batch fetch progress $done/$total ($epName)")
+                },
             )
 
-            episodes.forEach { ep ->
-                var chosen = consistentPicks[ep.id]?.stream
-                    ?: DownloadEngine.pickBestSourceDetailed(
-                        streams = streamsByEpId[ep.id].orEmpty(),
-                        targetQuality = targetQuality,
-                        targetLanguage = targetLanguage,
-                        isSeries = true,
-                    )?.stream
-                if (chosen != null && chosen.fromStaleCache) {
-                    val ok = HttpClients.checkStreamUrlHealthy(chosen.playableUrl, chosen.headers)
-                    if (!ok) {
-                        val epStreamId = ep.id.takeIf { it.isNotBlank() }
-                            ?: "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
-                        val refreshed = runCatching {
-                            repository.refreshStreamsStreaming("series", epStreamId, meta, onAddonStatus = {})
-                                .mapNotNull { StreamUrlResolver.resolve(it) }
-                        }.getOrDefault(emptyList())
-                        chosen = DownloadEngine.pickBestSourceDetailed(
-                            streams = refreshed,
-                            targetQuality = targetQuality,
-                            targetLanguage = targetLanguage,
-                            isSeries = true,
-                        )?.stream
-                    }
-                }
+            val plan = BatchPlanner.planBatch(
+                episodes = episodes,
+                streamsByEpisodeId = streamsByEp,
+                targetQuality = targetQuality,
+                targetLanguage = targetLanguage,
+                sizeRange = BatchPlanner.SizeRange(minGb, maxGb),
+                strictSize = strictSize,
+            )
+
+            AppLogger.dl("series-dl: hop=3 batch planned inRange=${plan.inRangeCount} outRange=${plan.outRangeCount} skipped=${plan.skippedCount}")
+
+            var enqueuedCount = 0
+            plan.items.forEach { item ->
+                val chosen = item.chosenStream
                 if (chosen != null) {
-                    val item = DownloadManager.buildDownloadItem(
+                    val dlItem = DownloadManager.buildDownloadItem(
                         context = appCtx,
                         stream = chosen,
                         title = seriesTitle,
                         type = "series",
-                        posterUrl = ep.stillPath ?: meta?.poster,
-                        seasonNumber = ep.seasonNumber,
-                        episodeNumber = ep.episodeNumber,
-                        episodeLabel = "S${ep.seasonNumber}E${ep.episodeNumber} ${ep.name}",
+                        posterUrl = item.episode.stillPath ?: meta?.poster,
+                        seasonNumber = item.episode.seasonNumber,
+                        episodeNumber = item.episode.episodeNumber,
+                        episodeLabel = "S${item.episode.seasonNumber}E${item.episode.episodeNumber} ${item.episode.name}",
                     )
-                    DownloadManager.enqueueDownload(appCtx, item)
+                    DownloadManager.enqueueDownload(appCtx, dlItem)
+                    enqueuedCount++
+                    AppLogger.dl("series-dl: hop=4 enqueued S${item.episode.seasonNumber}E${item.episode.episodeNumber} id=${dlItem.id}")
+                } else {
+                    AppLogger.dlWarn("series-dl: hop=4 skipped S${item.episode.seasonNumber}E${item.episode.episodeNumber}: ${item.reason}")
                 }
+            }
+
+            withContext(Dispatchers.Main) {
+                val msg = if (enqueuedCount > 0) {
+                    "Enqueued $enqueuedCount of ${episodes.size} episodes"
+                } else {
+                    "No downloadable episodes enqueued (check size range or sources)"
+                }
+                android.widget.Toast.makeText(appCtx, msg, android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
