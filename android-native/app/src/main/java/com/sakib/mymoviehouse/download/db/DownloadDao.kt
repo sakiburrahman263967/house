@@ -14,7 +14,7 @@ interface DownloadDao {
     @Query("SELECT * FROM download_items ORDER BY createdAt DESC")
     fun getAllDownloads(): Flow<List<DownloadItemEntity>>
 
-    @Query("SELECT * FROM download_items WHERE status IN ('QUEUED', 'PROBING', 'DOWNLOADING', 'PAUSED', 'FAILED') ORDER BY createdAt ASC")
+    @Query("SELECT * FROM download_items WHERE status IN ('QUEUED', 'PROBING', 'DOWNLOADING', 'PAUSED', 'MOVING', 'FAILED') ORDER BY createdAt ASC")
     fun getActiveDownloads(): Flow<List<DownloadItemEntity>>
 
     @Query("SELECT * FROM download_items WHERE status = 'COMPLETED' ORDER BY updatedAt DESC")
@@ -26,8 +26,20 @@ interface DownloadDao {
     @Query("SELECT * FROM download_items WHERE status = 'QUEUED' ORDER BY createdAt ASC LIMIT 1")
     suspend fun getNextQueuedDownload(): DownloadItemEntity?
 
+    @Query("SELECT COUNT(*) FROM download_items WHERE status IN ('QUEUED', 'PROBING', 'DOWNLOADING', 'MOVING')")
+    suspend fun countPendingQueueItems(): Int
+
+    @Query("SELECT targetFilePath FROM download_items WHERE status IN ('QUEUED', 'PROBING', 'DOWNLOADING', 'PAUSED', 'MOVING', 'COMPLETED')")
+    suspend fun getKnownTargetPaths(): List<String>
+
+    @Query("SELECT partFilePath FROM download_items UNION SELECT targetFilePath FROM download_items")
+    suspend fun getAllReferencedFilePaths(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateDownload(item: DownloadItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDownloads(items: List<DownloadItemEntity>)
 
     @Update
     suspend fun updateDownload(item: DownloadItemEntity)
@@ -41,7 +53,7 @@ interface DownloadDao {
     @Query("UPDATE download_items SET errorMessage = NULL, updatedAt = :updatedAt WHERE id = :id")
     suspend fun clearError(id: String, updatedAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE download_items SET status = 'QUEUED', updatedAt = :updatedAt WHERE status IN ('PROBING', 'DOWNLOADING')")
+    @Query("UPDATE download_items SET status = 'QUEUED', updatedAt = :updatedAt WHERE status IN ('PROBING', 'DOWNLOADING', 'MOVING')")
     suspend fun requeueInterruptedDownloads(updatedAt: Long = System.currentTimeMillis())
 
     @Query(
@@ -61,6 +73,19 @@ interface DownloadDao {
 
     @Query("UPDATE download_items SET downloadedBytes = :downloaded, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateProgress(id: String, downloaded: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query(
+        "UPDATE download_items SET status = :status, finalUri = :finalUri, finalPath = :finalPath, " +
+            "downloadedBytes = :downloadedBytes, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateFinalMoveResult(
+        id: String,
+        status: DownloadStatus,
+        finalUri: String?,
+        finalPath: String?,
+        downloadedBytes: Long,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
 
     @Query("DELETE FROM download_items WHERE id = :id")
     suspend fun deleteDownload(id: String)

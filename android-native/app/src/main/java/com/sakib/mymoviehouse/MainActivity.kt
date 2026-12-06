@@ -1,11 +1,17 @@
 package com.sakib.mymoviehouse
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,6 +24,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,7 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -41,7 +52,11 @@ import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
+import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
+import java.io.File
+import com.sakib.mymoviehouse.startup.AppStartupCoordinator
+import com.sakib.mymoviehouse.startup.SplashGatePolicy
 import com.sakib.mymoviehouse.ui.AddonsScreen
 import com.sakib.mymoviehouse.ui.DownloadsScreen
 import com.sakib.mymoviehouse.ui.DUMMY_VIDEO_URL
@@ -52,6 +67,7 @@ import com.sakib.mymoviehouse.ui.SearchScreen
 import com.sakib.mymoviehouse.ui.SettingsScreen
 import com.sakib.mymoviehouse.ui.VideoPlayerScreen
 import com.sakib.mymoviehouse.ui.components.AppNavTab
+import com.sakib.mymoviehouse.ui.components.BrandedSplashOverlay
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
 import com.sakib.mymoviehouse.ui.components.LivePipSession
 import com.sakib.mymoviehouse.ui.components.LiveTvPipOverlay
@@ -63,12 +79,65 @@ import com.sakib.mymoviehouse.viewmodel.HomeViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        PrefsStore.init(applicationContext)
+
+        AppStartupCoordinator.startCoreStorageInit(applicationContext)
+        val isColdStartIntro = AppStartupCoordinator.consumeColdStartIntro(savedInstanceState != null)
+        val reducedMotion = AppStartupCoordinator.isReducedMotionEnabled(this)
+        AppStartupCoordinator.onSplashShown(isColdStartIntro)
+
+        splashScreen.setKeepOnScreenCondition { !AppStartupCoordinator.isAppReadyForSystemSplash() }
+        splashScreen.setOnExitAnimationListener { splashProvider ->
+            runCatching {
+                val targetView = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    splashProvider.view
+                } else {
+                    splashProvider.view
+                }
+                if (reducedMotion) {
+                    ObjectAnimator.ofFloat(targetView, View.ALPHA, 1f, 0f).apply {
+                        duration = 150L
+                        addListener(object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                splashProvider.remove()
+                            }
+                            override fun onAnimationCancel(animation: Animator) {
+                                splashProvider.remove()
+                            }
+                        })
+                        start()
+                    }
+                } else {
+                    AnimatorSet().apply {
+                        playTogether(
+                            ObjectAnimator.ofFloat(targetView, View.ALPHA, 1f, 0f),
+                            ObjectAnimator.ofFloat(targetView, View.SCALE_X, 1f, 1.06f),
+                            ObjectAnimator.ofFloat(targetView, View.SCALE_Y, 1f, 1.06f),
+                        )
+                        duration = SplashGatePolicy.SYSTEM_SPLASH_EXIT_ANIM_MS
+                        interpolator = AccelerateDecelerateInterpolator()
+                        addListener(object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                splashProvider.remove()
+                            }
+                            override fun onAnimationCancel(animation: Animator) {
+                                splashProvider.remove()
+                            }
+                        })
+                        start()
+                    }
+                }
+            }.onFailure {
+                runCatching { splashProvider.remove() }
+            }
+        }
+
         enableEdgeToEdge()
         enableHighRefreshRate120Hz()
         setContent {
             LiquidGlassTheme {
+                var showBrandedIntro by remember { mutableStateOf(isColdStartIntro) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val notifLauncher = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.RequestPermission(),
@@ -124,6 +193,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val showBottomBar = AppNavTab.entries.any { it.route == currentRoute }
+                val snackbarHostState = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) {
+                    DownloadManager.snackbarEvents.collect { msg ->
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
 
                 LiquidGlassBackground(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -210,14 +285,16 @@ class MainActivity : ComponentActivity() {
                                 DownloadsScreen(
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
                                     onPlayOffline = { item: DownloadItemEntity ->
-                                        val local = java.io.File(item.targetFilePath)
-                                        val fileUri = android.net.Uri.fromFile(local).toString()
+                                        val playUri = item.finalUri?.takeIf { it.isNotBlank() }
+                                            ?: Uri.fromFile(File(item.targetFilePath)).toString()
                                         val route = buildString {
-                                            append("player?url=").append(Uri.encode(fileUri))
-                                            append("&rawUrl=").append(Uri.encode(fileUri))
+                                            append("player?url=").append(Uri.encode(playUri))
+                                            append("&rawUrl=").append(Uri.encode(playUri))
                                             append("&headers=")
                                             append("&title=").append(Uri.encode(item.title))
-                                            append("&preferLibVlc=true")
+                                            append("&preferLibVlc=false")
+                                            append("&mediaType=").append(Uri.encode(item.type))
+                                            append("&ep=").append(Uri.encode(item.episodeLabel.orEmpty()))
                                             append("&resumeMs=").append(0)
                                         }
                                         navController.navigate(route)
@@ -453,6 +530,21 @@ class MainActivity : ComponentActivity() {
                                 onClose = {
                                     livePipSession = null
                                 },
+                            )
+                        }
+
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = if (showBottomBar) 88.dp else 20.dp),
+                        )
+
+                        if (showBrandedIntro) {
+                            BrandedSplashOverlay(
+                                reducedMotion = reducedMotion,
+                                onIntroFinished = { showBrandedIntro = false },
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }

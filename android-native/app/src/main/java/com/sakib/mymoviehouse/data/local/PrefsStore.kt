@@ -58,6 +58,12 @@ object PrefsStore {
     private const val KEY_DL_ENGINE = "dl_engine"
     private const val KEY_DEV_TRAILER_DEBUG = "dev_trailer_debug"
     private const val KEY_DL_TEST_URL = "dl_test_url"
+    private const val KEY_SAVE_LOCATION_TYPE = "dl_save_location_type"
+    private const val KEY_SAVE_TREE_URI = "dl_save_tree_uri"
+    private const val KEY_BATCH_SIZE_LIMIT_ENABLED = "batch_size_limit_enabled"
+    private const val KEY_BATCH_SIZE_MIN_PREFIX = "batch_size_min_mb_"
+    private const val KEY_BATCH_SIZE_MAX_PREFIX = "batch_size_max_mb_"
+    private const val KEY_BATCH_SIZE_STRICT_PREFIX = "batch_size_strict_"
 
     // HTTP Cache & Prefetch settings keys
     private const val KEY_CACHE_MAX_SIZE_MB = "cache_max_size_mb"
@@ -158,6 +164,15 @@ object PrefsStore {
     private val _downloadTestUrl = MutableStateFlow("https://speedtest.tele2.net/10MB.zip")
     val downloadTestUrl: StateFlow<String> = _downloadTestUrl.asStateFlow()
 
+    private val _saveLocationType = MutableStateFlow("APP_PRIMARY")
+    val saveLocationType: StateFlow<String> = _saveLocationType.asStateFlow()
+
+    private val _saveTreeUri = MutableStateFlow("")
+    val saveTreeUri: StateFlow<String> = _saveTreeUri.asStateFlow()
+
+    private val _sizeRangeVersion = MutableStateFlow(0)
+    val sizeRangeVersion: StateFlow<Int> = _sizeRangeVersion.asStateFlow()
+
     private val _trailerDebugEnabled = MutableStateFlow(false)
     val trailerDebugEnabled: StateFlow<Boolean> = _trailerDebugEnabled.asStateFlow()
 
@@ -199,6 +214,7 @@ object PrefsStore {
     val prefetchStreamsOnSeason: StateFlow<Boolean> = _prefetchStreamsOnSeason.asStateFlow()
 
 
+    @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -232,6 +248,8 @@ object PrefsStore {
         _downloadWifiOnlyHosts.value = loadWifiOnlyHosts(sp)
         _downloadEngine.value = if (sp.getString(KEY_DL_ENGINE, ENGINE_KOTLIN) == ENGINE_RUST) ENGINE_RUST else ENGINE_KOTLIN
         _downloadTestUrl.value = sp.getString(KEY_DL_TEST_URL, "https://speedtest.tele2.net/10MB.zip") ?: "https://speedtest.tele2.net/10MB.zip"
+        _saveLocationType.value = sp.getString(KEY_SAVE_LOCATION_TYPE, "APP_PRIMARY") ?: "APP_PRIMARY"
+        _saveTreeUri.value = sp.getString(KEY_SAVE_TREE_URI, "") ?: ""
         _trailerDebugEnabled.value = sp.getBoolean(KEY_DEV_TRAILER_DEBUG, false)
 
         _cacheMaxSizeMb.value = sp.getInt(KEY_CACHE_MAX_SIZE_MB, 150).coerceIn(25, 2048)
@@ -341,6 +359,53 @@ object PrefsStore {
         val normalized = if (engine.equals(ENGINE_RUST, ignoreCase = true)) ENGINE_RUST else ENGINE_KOTLIN
         _downloadEngine.value = normalized
         prefs?.edit()?.putString(KEY_DL_ENGINE, normalized)?.apply()
+    }
+
+    fun setSaveLocation(type: String, treeUri: String? = null) {
+        val normType = com.sakib.mymoviehouse.download.SaveLocationType.fromPref(type).prefValue
+        val cleanUri = treeUri?.trim().orEmpty()
+        _saveLocationType.value = normType
+        _saveTreeUri.value = cleanUri
+        prefs?.edit()
+            ?.putString(KEY_SAVE_LOCATION_TYPE, normType)
+            ?.putString(KEY_SAVE_TREE_URI, cleanUri)
+            ?.apply()
+    }
+
+    fun getSizeRangeSpec(
+        quality: String,
+        isSeries: Boolean,
+    ): com.sakib.mymoviehouse.download.SizeRangeReducer.SizeRangeSpec {
+        val sp = prefs
+        val canonical = com.sakib.mymoviehouse.download.SizeRangeReducer.canonicalQualityKey(quality)
+        val suffix = "${canonical}_${if (isSeries) "ep" else "mv"}"
+        val savedMin = sp?.getInt("${KEY_BATCH_SIZE_MIN_PREFIX}$suffix", -1)?.takeIf { it > 0 }
+        val savedMax = sp?.getInt("${KEY_BATCH_SIZE_MAX_PREFIX}$suffix", -1)?.takeIf { it > 0 }
+        val strict = sp?.getBoolean("${KEY_BATCH_SIZE_STRICT_PREFIX}$suffix", false) ?: false
+        val limitEnabled = sp?.getBoolean(KEY_BATCH_SIZE_LIMIT_ENABLED, true) ?: true
+        return com.sakib.mymoviehouse.download.SizeRangeReducer.autoRangeForQuality(
+            quality = canonical,
+            isSeries = isSeries,
+            savedMinMb = savedMin,
+            savedMaxMb = savedMax,
+            strictSize = strict,
+            limitEnabled = limitEnabled,
+        )
+    }
+
+    fun setSizeRangeSpec(
+        spec: com.sakib.mymoviehouse.download.SizeRangeReducer.SizeRangeSpec,
+        isSeries: Boolean,
+    ) {
+        val canonical = com.sakib.mymoviehouse.download.SizeRangeReducer.canonicalQualityKey(spec.quality)
+        val suffix = "${canonical}_${if (isSeries) "ep" else "mv"}"
+        prefs?.edit()
+            ?.putInt("${KEY_BATCH_SIZE_MIN_PREFIX}$suffix", spec.minMb.coerceAtLeast(100))
+            ?.putInt("${KEY_BATCH_SIZE_MAX_PREFIX}$suffix", maxOf(spec.minMb + 100, spec.maxMb))
+            ?.putBoolean("${KEY_BATCH_SIZE_STRICT_PREFIX}$suffix", spec.strictSize)
+            ?.putBoolean(KEY_BATCH_SIZE_LIMIT_ENABLED, spec.limitEnabled)
+            ?.apply()
+        _sizeRangeVersion.value += 1
     }
 
     fun normalizeHostKey(urlOrHost: String): String {

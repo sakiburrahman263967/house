@@ -312,10 +312,13 @@ object DownloadEngine {
         val reason: String,
         val isDirtyFallback: Boolean = false,
         val releaseGroup: String? = null,
+        val isInRange: Boolean = true,
+        val qualityWarning: String? = null,
+        val realQuality: String = stream.qualityBadge,
     )
 
     private val dirtyTagRegex = Regex(
-        "\\b(CAM|HDCAM|HD-CAM|TS|HDTS|HD-TS|TELESYNC|TELECINE|SCREENER|SCR|DVDSCR|WORKPRINT|HARDSUB|HC-RIP|HCRip|LOWCAM)\\b",
+        "\\b(CAM|HDCAM|HD-CAM|TS|HDTS|HD-TS|TELESYNC|TELECINE|SCREENER|SCR|DVDSCR|WORKPRINT|SAMPLE|HARDSUB|HARDSUBS|HC-RIP|HCRip|LOWCAM)\\b",
         RegexOption.IGNORE_CASE,
     )
     private val flexibleSizeRegex = Regex(
@@ -347,24 +350,26 @@ object DownloadEngine {
         val q = quality.uppercase(Locale.US)
         return if (isSeries) {
             when {
-                q.contains("4K") || q.contains("2160") -> TargetSizeWindow(1_200_000_000L, 2_800_000_000L, 6_000_000_000L)
-                q.contains("1080") || q.contains("FHD") -> TargetSizeWindow(350_000_000L, 800_000_000L, 1_800_000_000L)
-                q.contains("720") || q.contains("HD") -> TargetSizeWindow(150_000_000L, 350_000_000L, 700_000_000L)
-                q.contains("480") || q.contains("SD") -> TargetSizeWindow(80_000_000L, 180_000_000L, 350_000_000L)
-                else -> TargetSizeWindow(350_000_000L, 800_000_000L, 1_800_000_000L)
+                q.contains("4K") || q.contains("2160") -> TargetSizeWindow(2_147_483_648L, 4_294_967_296L, 8_589_934_592L)
+                q.contains("1080") || q.contains("FHD") -> TargetSizeWindow(350_000_000L, 1_400_000_000L, 3_221_225_472L)
+                q.contains("720") || q.contains("HD") -> TargetSizeWindow(150_000_000L, 900_000_000L, 2_147_483_648L)
+                q.contains("480") || q.contains("SD") -> TargetSizeWindow(80_000_000L, 600_000_000L, 1_610_612_736L)
+                else -> TargetSizeWindow(350_000_000L, 1_400_000_000L, 3_221_225_472L)
             }
         } else {
             when {
-                q.contains("4K") || q.contains("2160") -> TargetSizeWindow(6_000_000_000L, 12_000_000_000L, 25_000_000_000L)
-                q.contains("1080") || q.contains("FHD") -> TargetSizeWindow(1_200_000_000L, 2_500_000_000L, 5_000_000_000L)
-                q.contains("720") || q.contains("HD") -> TargetSizeWindow(MOVIE_LOWER_QUALITY_FLOOR_BYTES, 1_100_000_000L, 2_000_000_000L)
-                q.contains("480") || q.contains("SD") -> TargetSizeWindow(MOVIE_LOWER_QUALITY_FLOOR_BYTES, 700_000_000L, 1_200_000_000L)
-                else -> TargetSizeWindow(1_200_000_000L, 2_500_000_000L, 5_000_000_000L)
+                q.contains("4K") || q.contains("2160") -> TargetSizeWindow(4_294_967_296L, 10_737_418_240L, 21_474_836_480L)
+                q.contains("1080") || q.contains("FHD") -> TargetSizeWindow(751_619_276L, 2_500_000_000L, 4_294_967_296L)
+                q.contains("720") || q.contains("HD") -> TargetSizeWindow(MOVIE_LOWER_QUALITY_FLOOR_BYTES, 1_100_000_000L, 2_147_483_648L)
+                q.contains("480") || q.contains("SD") -> TargetSizeWindow(MOVIE_LOWER_QUALITY_FLOOR_BYTES, 800_000_000L, 1_610_612_736L)
+                else -> TargetSizeWindow(751_619_276L, 2_500_000_000L, 4_294_967_296L)
             }
         }
     }
 
     fun extractStreamSizeBytes(stream: ResolvedStream): Long {
+        if (stream.videoSizeBytes > 0L) return stream.videoSizeBytes
+
         val fromBadge = StreamUrlResolver.parseSizeBytes(stream.sizeBadge)
         if (fromBadge > 0L) return fromBadge
 
@@ -469,99 +474,169 @@ object DownloadEngine {
         targetLanguage: String = "Both",
         isSeries: Boolean = false,
         preferredGroup: String? = null,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec? = null,
     ): AutoPickResult? {
         val downloadable = streams.filter {
             it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls && it.playableUrl.startsWith("http", ignoreCase = true)
         }
         if (downloadable.isEmpty()) return null
+        return scoreAndPickFromPool(
+            pool = downloadable,
+            targetQuality = targetQuality,
+            targetLanguage = targetLanguage,
+            isSeries = isSeries,
+            preferredGroup = preferredGroup,
+            sizeRangeSpec = sizeRangeSpec,
+        )
+    }
 
-        val cleanPool = downloadable.filterNot { isDirtyStream(it) }
+    /**
+     * Streaming auto-pick (Play Now & Player Settings): respects user quality, saved per-quality size range,
+     * language, and Quality Truth checks across all playable streams (including HLS/LAN/direct).
+     */
+    fun pickBestStreamingSource(
+        streams: List<ResolvedStream>,
+        targetQuality: String = "1080p",
+        targetLanguage: String = "Both",
+        isSeries: Boolean = false,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec? = null,
+    ): AutoPickResult? {
+        val playable = streams.filter { it.isPlayable && !it.isEmbed && it.playableUrl.isNotBlank() }
+        val pool = if (playable.isNotEmpty()) playable else streams.filter { it.isPlayable }
+        if (pool.isEmpty()) return null
+        return scoreAndPickFromPool(
+            pool = pool,
+            targetQuality = targetQuality,
+            targetLanguage = targetLanguage,
+            isSeries = isSeries,
+            preferredGroup = null,
+            sizeRangeSpec = sizeRangeSpec,
+        )
+    }
+
+    private fun scoreAndPickFromPool(
+        pool: List<ResolvedStream>,
+        targetQuality: String,
+        targetLanguage: String,
+        isSeries: Boolean,
+        preferredGroup: String?,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec?,
+    ): AutoPickResult? {
+        val cleanPool = pool.filterNot { isDirtyStream(it) }
         val isDirtyFallback = cleanPool.isEmpty()
-        val candidatePool = if (cleanPool.isNotEmpty()) cleanPool else downloadable
-        val window = targetSizeWindow(targetQuality, isSeries)
+        val candidatePool = if (cleanPool.isNotEmpty()) cleanPool else pool
+        val defaultWindow = targetSizeWindow(targetQuality, isSeries)
+        val activeMin = if (sizeRangeSpec?.limitEnabled == true) sizeRangeSpec.minBytes else defaultWindow.minBytes
+        val activeMax = if (sizeRangeSpec?.limitEnabled == true) sizeRangeSpec.maxBytes else defaultWindow.maxBytes
+        val activeSweet = if (sizeRangeSpec?.limitEnabled == true) sizeRangeSpec.middleBytes else defaultWindow.sweetSpotBytes
+        val canonTarget = SizeRangeReducer.canonicalQualityKey(targetQuality)
 
         fun scoreCandidate(st: ResolvedStream): AutoPickResult {
             var score = 0
             val reasons = mutableListOf<String>()
+            val estBytes = extractStreamSizeBytes(st)
+            val truth = SizeRangeReducer.inspectQualityTruth(st, estBytes, isSeries)
+            val effectiveQuality = truth.realQuality.uppercase(Locale.US)
 
-            // 1. Quality scoring
-            val qTag = st.qualityBadge.uppercase(Locale.US)
-            when (targetQuality.uppercase(Locale.US)) {
+            // 1. Quality scoring (scored against REAL quality, not misleading title tag alone)
+            when (canonTarget.uppercase(Locale.US)) {
                 "4K", "2160P" -> when {
-                    qTag.contains("4K") || qTag.contains("2160") -> {
+                    effectiveQuality.contains("4K") || effectiveQuality.contains("2160") -> {
                         score += 140
                         reasons.add("4K target match")
                     }
-                    qTag.contains("1080") -> {
-                        score += 60
-                        reasons.add("1080p fallback")
+                    effectiveQuality.contains("1080") -> {
+                        score += 70
+                        reasons.add(if (truth.isSuspicious4KLabel) "1080p (claimed 4K too small)" else "1080p fallback")
                     }
                 }
                 "1080P" -> when {
-                    qTag.contains("1080") || qTag.contains("FHD") -> {
+                    effectiveQuality.contains("1080") || effectiveQuality.contains("FHD") -> {
                         score += 140
                         reasons.add("1080p match")
                     }
-                    qTag.contains("720") -> {
+                    effectiveQuality.contains("720") -> {
                         score += 60
                         reasons.add("720p fallback")
                     }
-                    qTag.contains("4K") || qTag.contains("2160") -> score += 25
+                    effectiveQuality.contains("4K") || effectiveQuality.contains("2160") -> score += 25
                 }
                 "720P" -> when {
-                    qTag.contains("720") || qTag.contains("HD") -> {
+                    effectiveQuality.contains("720") || effectiveQuality.contains("HD") -> {
                         score += 140
                         reasons.add("720p match")
                     }
-                    qTag.contains("1080") -> {
+                    effectiveQuality.contains("1080") -> {
                         score += 55
                         reasons.add("1080p step-up")
                     }
-                    qTag.contains("480") -> score += 35
+                    effectiveQuality.contains("480") -> score += 35
                 }
                 "480P" -> when {
-                    qTag.contains("480") || qTag.contains("SD") -> {
+                    effectiveQuality.contains("480") || effectiveQuality.contains("SD") -> {
                         score += 140
                         reasons.add("480p match")
                     }
-                    qTag.contains("720") -> score += 45
+                    effectiveQuality.contains("720") -> score += 45
                 }
                 else -> score += 50
             }
 
-            // 2. Target Size Window scoring (Movie vs Episode)
-            val estBytes = extractStreamSizeBytes(st)
+            if (truth.isSuspicious4KLabel) {
+                score -= 180
+                reasons.add(truth.warningMessage ?: "labelled 4K - maybe not real 4K")
+            }
+
+            // 2. Target Size Window / User Range scoring (Movie vs Episode)
+            var isInRange = true
             if (estBytes > 0L) {
                 when {
                     estBytes < 30_000_000L -> {
+                        isInRange = false
                         score -= 220
                         reasons.add("${formatReadableBytes(estBytes)} too small")
                     }
                     !isSeries && estBytes < MOVIE_LOWER_QUALITY_FLOOR_BYTES -> {
+                        isInRange = false
                         score -= 120
                         reasons.add("${formatReadableBytes(estBytes)} below 500 MB floor")
                     }
-                    estBytes in window.minBytes..window.maxBytes -> {
-                        val distRatio = abs(estBytes - window.sweetSpotBytes).toDouble() / window.sweetSpotBytes.coerceAtLeast(1L)
+                    estBytes in activeMin..activeMax && !(canonTarget == "4K" && truth.isSuspicious4KLabel) -> {
+                        isInRange = true
+                        val distRatio = abs(estBytes - activeSweet).toDouble() / activeSweet.coerceAtLeast(1L)
                         val closenessBonus = ((1.0 - distRatio.coerceAtMost(1.0)) * 30.0).roundToInt()
-                        score += 110 + closenessBonus
-                        reasons.add("${formatReadableBytes(estBytes)} in ideal ${if (isSeries) "episode" else "movie"} range")
+                        score += (if (sizeRangeSpec?.limitEnabled == true) 150 else 110) + closenessBonus
+                        reasons.add(
+                            if (sizeRangeSpec?.limitEnabled == true) {
+                                "${formatReadableBytes(estBytes)} in ideal ${if (isSeries) "episode" else "movie"} range"
+                            } else {
+                                "${formatReadableBytes(estBytes)} in ideal ${if (isSeries) "episode" else "movie"} range"
+                            }
+                        )
                     }
-                    estBytes > window.maxBytes * 2L -> {
-                        score -= 80
+                    estBytes > activeMax * 2L -> {
+                        isInRange = sizeRangeSpec?.limitEnabled != true
+                        score -= if (sizeRangeSpec?.limitEnabled == true) 150 else 80
                         reasons.add("${formatReadableBytes(estBytes)} oversized")
                     }
-                    estBytes > window.maxBytes -> {
-                        score -= 30
+                    estBytes > activeMax -> {
+                        isInRange = sizeRangeSpec?.limitEnabled != true
+                        score -= if (sizeRangeSpec?.limitEnabled == true) 120 else 30
                         reasons.add("${formatReadableBytes(estBytes)} above target")
                     }
                     else -> {
-                        score -= 20
+                        isInRange = sizeRangeSpec?.limitEnabled != true
+                        score -= if (sizeRangeSpec?.limitEnabled == true) 120 else 20
                         reasons.add("${formatReadableBytes(estBytes)} below target")
                     }
                 }
             } else {
+                isInRange = true
                 reasons.add("size unknown")
+            }
+
+            if (canonTarget == "4K" && truth.isSuspicious4KLabel && sizeRangeSpec?.limitEnabled == true) {
+                isInRange = false
             }
 
             // 3. Language scoring
@@ -622,6 +697,9 @@ object DownloadEngine {
                 reason = reasons.distinct().joinToString(" • "),
                 isDirtyFallback = isDirtyFallback,
                 releaseGroup = group,
+                isInRange = isInRange,
+                qualityWarning = truth.warningMessage,
+                realQuality = truth.realQuality,
             )
         }
 
@@ -634,6 +712,7 @@ object DownloadEngine {
         targetLanguage: String = "Both",
         isSeries: Boolean = false,
         preferredGroup: String? = null,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec? = null,
     ): AutoPickResult? = withContext(Dispatchers.IO) {
         val downloadable = streams.filter {
             it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls && it.playableUrl.startsWith("http", ignoreCase = true)
@@ -662,6 +741,7 @@ object DownloadEngine {
             targetLanguage = targetLanguage,
             isSeries = isSeries,
             preferredGroup = preferredGroup,
+            sizeRangeSpec = sizeRangeSpec,
         )
     }
 

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Symbol placed inside 108dp adaptive safe zone [24..84] -->
+    <!-- Water droplet above roof -->
+    <path android:pathData="M54,24 C54,24 59.5,30.2 59.5,33.2 C59.5,36.2 57.0,38.7 54,38.7 C51.0,38.7 48.5,36.2 48.5,33.2 C48.5,30.2 54,24 54,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="39"
+                android:startX="54"
+                android:startY="24"
+                android:type="linear">
+                <item android:color="#ECFEFF" android:offset="0.0" />
+                <item android:color="#22D3EE" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- House body -->
+    <path android:pathData="M35,55 L54,43 L73,55 L73,77 Q73,81 69,81 L39,81 Q35,81 35,77 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="81"
+                android:startX="54"
+                android:startY="43"
+                android:type="linear">
+                <item android:color="#F8FAFC" android:offset="0.0" />
+                <item android:color="#BAE6FD" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Film-strip gable roof -->
+    <path
+        android:fillColor="#082038"
+        android:pathData="M27,55.5 L52,39.5 Q54,38 56,39.5 L81,55.5 L76.5,61 L54,46.5 L31.5,61 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,55.5 L52,39.5 Q54,38 56,39.5 L81,55.5 L76.5,61 L54,46.5 L31.5,61 Z"
+        android:strokeAlpha="0.65"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.0" />
+
+    <!-- Film-strip perforations -->
+    <path
+        android:fillColor="#67E8F9"
+        android:pathData="M32.5,54.2 L35.2,52.5 L36.7,54.7 L34,56.5 Z M39,50 L41.7,48.2 L43.2,50.5 L40.5,52.2 Z M45.5,45.8 L48.2,44 L49.7,46.3 L47,48 Z M59.8,44 L62.5,45.8 L61,48 L58.3,46.3 Z M66.3,48.2 L69,50 L67.5,52.2 L64.8,50.5 Z M72.8,52.5 L75.5,54.2 L74,56.5 L71.3,54.7 Z" />
+
+    <!-- Doorway -->
+    <path
+        android:fillColor="#071228"
+        android:pathData="M45,64 Q45,60 49,60 L59,60 Q63,60 63,64 L63,81 L45,81 Z" />
+
+    <!-- Glowing Play triangle -->
+    <path android:pathData="M51.2,65.8 Q51.2,64.3 52.5,65.0 L58.8,68.6 Q60.1,69.4 58.8,70.2 L52.5,73.8 Q51.2,74.5 51.2,73.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="60"
+                android:endY="74"
+                android:startX="51"
+                android:startY="64"
+                android:type="linear">
+                <item android:color="#67E8F9" android:offset="0.0" />
+                <item android:color="#22D3EE" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

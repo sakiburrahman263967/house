@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.repository.HomeRepository
+import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
@@ -148,8 +149,12 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
     init {
         load()
-        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-            loadPlatformContent(PRESET_STREAMING_PLATFORMS.first())
+        viewModelScope.launch {
+            AppStartupCoordinator.awaitCoreStorageReady()
+            AppStartupCoordinator.awaitFirstHomeFrame()
+            if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                loadPlatformContent(PRESET_STREAMING_PLATFORMS.first())
+            }
         }
         viewModelScope.launch {
             combine(
@@ -187,6 +192,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     fun load(keepExistingRows: Boolean = false, forceRefresh: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            AppStartupCoordinator.awaitCoreStorageReady()
             val cachedSnapshot = if (!forceRefresh) {
                 withContext(Dispatchers.IO) { repository.getCachedHomeSnapshot(allowStale = true) }
             } else {
@@ -199,8 +205,13 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 liveTvCount = cachedSnapshot.value.iptvCount
                 AppLogger.cache("HomeViewModel snapshot hit stale=${cachedSnapshot.isStale} rows=${cachedHomeRows.size} defs=${allCatalogDefs.size}")
                 applyCategoryFilter(_categoryFilter.value, isUpdatingRows = cachedSnapshot.isStale)
-                prewarmHomeMeta(cachedHomeRows)
+                AppStartupCoordinator.markHomeDataReady(
+                    fromCache = true,
+                    rowCount = cachedHomeRows.size + allCatalogDefs.size,
+                )
                 if (!cachedSnapshot.isStale) {
+                    AppStartupCoordinator.awaitFirstHomeFrame()
+                    prewarmHomeMeta(cachedHomeRows)
                     return@launch
                 }
             } else {
@@ -210,6 +221,13 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 } else {
                     _uiState.value = HomeUiState.Loading
                 }
+                AppStartupCoordinator.markHomeDataReady(fromCache = true, rowCount = 0)
+            }
+
+            // Ensure no network/addon refresh runs before the first Home frame renders
+            AppStartupCoordinator.awaitFirstHomeFrame()
+            if (cachedHomeRows.isNotEmpty()) {
+                prewarmHomeMeta(cachedHomeRows)
             }
 
             if (forceRefresh) {
@@ -248,6 +266,10 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     }
                     AppLogger.addon("HomeViewModel rows reloaded -> homeRows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}")
                     applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
+                    AppStartupCoordinator.markHomeDataReady(
+                        fromCache = false,
+                        rowCount = cachedHomeRows.size + allCatalogDefs.size,
+                    )
                     prewarmHomeMeta(cachedHomeRows)
                 } else {
                     val current = _uiState.value
@@ -256,8 +278,10 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     } else {
                         applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
                     }
+                    AppStartupCoordinator.markHomeDataReady(fromCache = false, rowCount = cachedHomeRows.size)
                 }
             } catch (e: Exception) {
+                AppStartupCoordinator.markHomeDataReady(fromCache = false, rowCount = cachedHomeRows.size)
                 if (cachedHomeRows.isNotEmpty() || _uiState.value is HomeUiState.Success) {
                     val current = _uiState.value
                     if (current is HomeUiState.Success) {

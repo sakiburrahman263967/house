@@ -14,6 +14,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.drawable.Icon as AndroidIcon
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.util.Rational
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -153,6 +154,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -177,6 +179,8 @@ import com.sakib.mymoviehouse.data.remote.HttpClients
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.repository.HomeRepository
+import com.sakib.mymoviehouse.download.DownloadEngine
+import com.sakib.mymoviehouse.download.SizeRangeReducer
 import com.sakib.mymoviehouse.ui.components.CleanEmbedWebView
 import com.sakib.mymoviehouse.ui.player.AudioEffectsHelper
 import com.sakib.mymoviehouse.ui.player.PlayerSettingsSidePanel
@@ -476,8 +480,8 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ─── Engine 1: LibVLC (Hardware MKV/AC3/HEVC/DTS/FTP/Emby) ───
-    val vlcHolder = remember(vlcPlayableUrl, useLibVlc, activeIsEmbed, reloadNonce) {
+    // ─── Engine 1: LibVLC (Hardware MKV/AC3/HEVC/DTS/FTP/Emby + SAF content:// via ParcelFileDescriptor) ───
+    val vlcSession = remember(vlcPlayableUrl, useLibVlc, activeIsEmbed, reloadNonce) {
         if (activeIsEmbed || !useLibVlc || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
         else {
             val options = arrayListOf(
@@ -489,7 +493,18 @@ fun VideoPlayerScreen(
             )
             val libVlc = LibVLC(context, options)
             val player = MediaPlayer(libVlc)
-            val media = Media(libVlc, Uri.parse(vlcPlayableUrl)).apply {
+            var openedPfd: ParcelFileDescriptor? = null
+            val parsedUri = Uri.parse(vlcPlayableUrl)
+            val media = if (vlcPlayableUrl.startsWith("content://", ignoreCase = true)) {
+                openedPfd = runCatching { context.contentResolver.openFileDescriptor(parsedUri, "r") }.getOrNull()
+                if (openedPfd != null) {
+                    Media(libVlc, openedPfd.fileDescriptor)
+                } else {
+                    Media(libVlc, parsedUri)
+                }
+            } else {
+                Media(libVlc, parsedUri)
+            }.apply {
                 setHWDecoderEnabled(true, false)
                 addOption(":network-caching=2500")
                 (activeHeaders["User-Agent"] ?: activeHeaders["user-agent"])?.let {
@@ -501,9 +516,10 @@ fun VideoPlayerScreen(
             }
             player.media = media
             media.release()
-            libVlc to player
+            Triple(libVlc, player, openedPfd)
         }
     }
+    val vlcHolder = remember(vlcSession) { vlcSession?.let { it.first to it.second } }
 
     // ─── Engine 2: Media3 ExoPlayer w/ Custom AudioProcessor + TextureView ───
     val exoAudioProcessor = remember { PotExoAudioProcessor() }
@@ -558,8 +574,10 @@ fun VideoPlayerScreen(
                 }
             }
 
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
             ExoPlayer.Builder(context, renderersFactory)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
                 .build()
                 .apply {
                     setMediaItem(mediaItem)
@@ -1000,8 +1018,22 @@ fun VideoPlayerScreen(
                                     accumulated.addAll(fresh)
                                     liveRawStreams = accumulated.toList()
                                     if (!hasManualChoice && activeStreamUrl == DUMMY_VIDEO_URL) {
-                                        autoPickCandidate = StreamUrlResolver.sortStreams(accumulated)
-                                            .firstOrNull { it.isPlayable && !failedUrls.contains(it.playableUrl) }
+                                        val prefQ = PrefsStore.preferredQuality.value
+                                            .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                                            ?: PrefsStore.downloadQuality.value
+                                        val canonQ = SizeRangeReducer.canonicalQualityKey(prefQ)
+                                        val prefLang = PrefsStore.preferredAudio.value
+                                            .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                                            ?: "Both"
+                                        val rangeSpec = PrefsStore.getSizeRangeSpec(canonQ, isSeries)
+                                        val eligible = accumulated.filter { it.isPlayable && !failedUrls.contains(it.playableUrl) }
+                                        autoPickCandidate = DownloadEngine.pickBestStreamingSource(
+                                            streams = eligible,
+                                            targetQuality = canonQ,
+                                            targetLanguage = prefLang,
+                                            isSeries = isSeries,
+                                            sizeRangeSpec = rangeSpec,
+                                        )?.stream ?: StreamUrlResolver.sortStreams(eligible).firstOrNull()
                                     }
                                 }
                             }
@@ -1149,10 +1181,10 @@ fun VideoPlayerScreen(
     }
 
     // LibVLC lifecycle & events
-    DisposableEffect(vlcHolder) {
-        val pair = vlcHolder
-        if (pair != null) {
-            val (libVlc, mp) = pair
+    DisposableEffect(vlcSession) {
+        val session = vlcSession
+        if (session != null) {
+            val (libVlc, mp, openedPfd) = session
             var seekedInitial = false
             mp.setEventListener { event ->
                 when (event.type) {
@@ -1232,6 +1264,7 @@ fun VideoPlayerScreen(
                 runCatching { mp.detachViews() }
                 runCatching { mp.release() }
                 runCatching { libVlc.release() }
+                runCatching { openedPfd?.close() }
             }
         } else {
             onDispose { }

@@ -11,10 +11,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
-import kotlin.math.abs
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+
+enum class EpisodeFetchState {
+    IDLE,
+    LOADING,
+    WAITING_SLOW,
+    LOADED,
+    EMPTY,
+    TIMEOUT,
+    ERROR,
+}
+
+data class EpisodeFetchInfo(
+    val state: EpisodeFetchState,
+    val streams: List<ResolvedStream> = emptyList(),
+    val errorMessage: String? = null,
+    val attempts: Int = 0,
+)
 
 data class BatchEpisodePlan(
     val episode: Episode,
@@ -24,6 +46,12 @@ data class BatchEpisodePlan(
     val reason: String,
     val sizeBytes: Long,
     val isInRange: Boolean,
+    val qualityWarning: String? = null,
+    val sourceFamilyNote: String? = null,
+    val inRangeCount: Int = 0,
+    val outRangeCount: Int = 0,
+    val sourceType: String = "Direct",
+    val isUnknownSize: Boolean = false,
 )
 
 enum class EpisodePlanStatus {
@@ -42,6 +70,7 @@ data class BatchPlanResult(
     val skippedCount: Int,
     val sizeVarianceWarning: Boolean,
     val warningMessage: String?,
+    val nextBestQuality: String? = null,
 )
 
 object BatchPlanner {
@@ -52,42 +81,268 @@ object BatchPlanner {
     ) {
         val minBytes: Long get() = (minGb * 1024.0 * 1024.0 * 1024.0).toLong()
         val maxBytes: Long get() = (maxGb * 1024.0 * 1024.0 * 1024.0).toLong()
-        val middleBytes: Long get() = (minBytes + maxBytes) / 2L
+        val middleBytes: Long get() = ((minBytes + maxBytes) / 2L).coerceAtLeast(1L)
+
+        fun toSpec(
+            quality: String,
+            strictSize: Boolean = false,
+            limitEnabled: Boolean = true,
+        ): SizeRangeReducer.SizeRangeSpec = SizeRangeReducer.SizeRangeSpec(
+            quality = SizeRangeReducer.canonicalQualityKey(quality),
+            minMb = (minGb * 1024.0).roundToInt(),
+            maxMb = (maxGb * 1024.0).roundToInt(),
+            strictSize = strictSize,
+            limitEnabled = limitEnabled,
+        )
     }
 
+    /**
+     * Fetches sources for episodes with concurrency limit [concurrency] (default 3):
+     * - Streams cached/fast addon results immediately
+     * - At [slowThresholdMs] (8s), snapshots what arrived and marks row WAITING_SLOW ("waiting for slow addons")
+     *   while continuing to collect remaining addons until all finish or [hardTimeoutMs] (25s) elapses.
+     * - Retries once on error/timeout/empty with alternate episode ID if available.
+     */
     suspend fun fetchSourcesForEpisodes(
         episodes: List<Episode>,
         meta: Meta?,
         repository: HomeRepository,
         concurrency: Int = 3,
-        timeoutMs: Long = 8000L,
+        timeoutMs: Long = 25_000L,
+        slowThresholdMs: Long = 8_000L,
+        onEpisodeLoaded: (episodeId: String, info: EpisodeFetchInfo, completed: Int, total: Int) -> Unit = { _, _, _, _ -> },
         onProgress: (completed: Int, total: Int, currentEpName: String) -> Unit = { _, _, _ -> },
-    ): Map<String, List<ResolvedStream>> = coroutineScope {
+    ): Map<String, List<ResolvedStream>> {
+        val states = fetchSourcesWithStatus(
+            episodes = episodes,
+            meta = meta,
+            repository = repository,
+            concurrency = concurrency,
+            timeoutMs = timeoutMs,
+            slowThresholdMs = slowThresholdMs,
+            onEpisodeLoaded = onEpisodeLoaded,
+            onProgress = onProgress,
+        )
+        return states.mapValues { it.value.streams }
+    }
+
+    suspend fun fetchSourcesWithStatus(
+        episodes: List<Episode>,
+        meta: Meta?,
+        repository: HomeRepository,
+        concurrency: Int = 3,
+        timeoutMs: Long = 25_000L,
+        slowThresholdMs: Long = 8_000L,
+        onEpisodeLoaded: (episodeId: String, info: EpisodeFetchInfo, completed: Int, total: Int) -> Unit = { _, _, _, _ -> },
+        onProgress: (completed: Int, total: Int, currentEpName: String) -> Unit = { _, _, _ -> },
+    ): Map<String, EpisodeFetchInfo> = coroutineScope {
+        val hardTimeoutMs = maxOf(timeoutMs, 25_000L)
+        val slowMs = slowThresholdMs.coerceAtMost(hardTimeoutMs - 1_000L).coerceAtLeast(1_000L)
         val streamBase = meta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: meta?.id.orEmpty()
         val semaphore = kotlinx.coroutines.sync.Semaphore(concurrency.coerceIn(1, 6))
         val total = episodes.size
-        var completed = 0
+        val completed = AtomicInteger(0)
 
         episodes.map { ep ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val epStreamId = ep.id.takeIf { it.isNotBlank() }
-                        ?: "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
-                    val rawStreams = withTimeoutOrNull(timeoutMs) {
-                        runCatching {
-                            repository.fetchStreams("series", epStreamId, meta)
-                                .mapNotNull { StreamUrlResolver.resolve(it) }
-                        }.getOrDefault(emptyList())
-                    } ?: emptyList()
+                    val candidateIds = buildList {
+                        ep.id.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (streamBase.isNotBlank()) {
+                            val composed = "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
+                            if (composed != ep.id) add(composed)
+                        }
+                    }.ifEmpty { listOf("${ep.seasonNumber}:${ep.episodeNumber}") }
 
-                    val currentCompleted = ++completed
-                    onProgress(currentCompleted, total, ep.name.ifBlank { "Episode ${ep.episodeNumber}" })
-                    AppLogger.dl("batch-planner: episode S${ep.seasonNumber}E${ep.episodeNumber} loaded streams=${rawStreams.size}")
-                    ep.id to rawStreams
+                    var lastInfo = EpisodeFetchInfo(EpisodeFetchState.EMPTY, emptyList(), "No source", 0)
+                    val maxAttempts = 2
+                    val epLabel = ep.name.ifBlank { "S${ep.seasonNumber}E${ep.episodeNumber}" }
+
+                    for (attempt in 1..maxAttempts) {
+                        val targetId = candidateIds.getOrElse(attempt - 1) { candidateIds.first() }
+                        val batchMutex = Mutex()
+                        val accumulated = mutableListOf<ResolvedStream>()
+                        var failedMsg: String? = null
+                        val finishedAllAddons = AtomicBoolean(false)
+
+                        val slowWatcher = launch {
+                            delay(slowMs)
+                            if (!finishedAllAddons.get()) {
+                                val snapshot = batchMutex.withLock {
+                                    accumulated.distinctBy { it.playableUrl }
+                                }
+                                onEpisodeLoaded(
+                                    ep.id,
+                                    EpisodeFetchInfo(
+                                        state = EpisodeFetchState.WAITING_SLOW,
+                                        streams = snapshot,
+                                        errorMessage = "waiting for slow addons",
+                                        attempts = attempt,
+                                    ),
+                                    completed.get(),
+                                    total,
+                                )
+                            }
+                        }
+
+                        val fetchOutcome: List<ResolvedStream>? = try {
+                            withTimeoutOrNull(hardTimeoutMs) {
+                                val finalRaw = repository.fetchStreamsStreaming(
+                                    type = "series",
+                                    id = targetId,
+                                    meta = meta,
+                                    onStreamsBatch = { rawBatch ->
+                                        val resolvedBatch = rawBatch.mapNotNull { StreamUrlResolver.resolve(it) }
+                                        if (resolvedBatch.isNotEmpty()) {
+                                            val snapshot = batchMutex.withLock {
+                                                accumulated.addAll(resolvedBatch)
+                                                accumulated.distinctBy { it.playableUrl }
+                                            }
+                                            if (!finishedAllAddons.get()) {
+                                                onEpisodeLoaded(
+                                                    ep.id,
+                                                    EpisodeFetchInfo(
+                                                        state = EpisodeFetchState.LOADING,
+                                                        streams = snapshot,
+                                                        errorMessage = null,
+                                                        attempts = attempt,
+                                                    ),
+                                                    completed.get(),
+                                                    total,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onAddonStatus = { _ -> },
+                                )
+                                val merged = batchMutex.withLock {
+                                    (accumulated + finalRaw.mapNotNull { StreamUrlResolver.resolve(it) })
+                                        .distinctBy { it.playableUrl }
+                                }
+                                merged
+                            }
+                        } catch (ce: CancellationException) {
+                            slowWatcher.cancel()
+                            throw ce
+                        } catch (e: Exception) {
+                            failedMsg = e.message ?: e::class.java.simpleName
+                            null
+                        } finally {
+                            finishedAllAddons.set(true)
+                            slowWatcher.cancel()
+                        }
+
+                        val partialAtTimeout = batchMutex.withLock { accumulated.distinctBy { it.playableUrl } }
+                        val resolvedList = fetchOutcome ?: partialAtTimeout
+
+                        if (fetchOutcome == null && resolvedList.isEmpty()) {
+                            val isTimeout = failedMsg == null
+                            lastInfo = EpisodeFetchInfo(
+                                state = if (isTimeout) EpisodeFetchState.TIMEOUT else EpisodeFetchState.ERROR,
+                                streams = emptyList(),
+                                errorMessage = if (isTimeout) "Timed out (${hardTimeoutMs / 1000}s)" else (failedMsg ?: "Fetch error"),
+                                attempts = attempt,
+                            )
+                            AppLogger.dl(
+                                "batch-fetch: ep=S${ep.seasonNumber}E${ep.episodeNumber} attempt=$attempt/$maxAttempts " +
+                                    "state=${lastInfo.state} reason=${lastInfo.errorMessage}",
+                            )
+                            continue
+                        }
+
+                        if (resolvedList.isNotEmpty()) {
+                            lastInfo = EpisodeFetchInfo(
+                                state = EpisodeFetchState.LOADED,
+                                streams = resolvedList,
+                                errorMessage = null,
+                                attempts = attempt,
+                            )
+                            break
+                        } else {
+                            lastInfo = EpisodeFetchInfo(
+                                state = EpisodeFetchState.EMPTY,
+                                streams = emptyList(),
+                                errorMessage = "No source returned",
+                                attempts = attempt,
+                            )
+                            if (attempt < maxAttempts && candidateIds.size > 1) {
+                                continue
+                            }
+                            break
+                        }
+                    }
+
+                    val currentCompleted = completed.incrementAndGet()
+                    onEpisodeLoaded(ep.id, lastInfo, currentCompleted, total)
+                    onProgress(currentCompleted, total, epLabel)
+                    AppLogger.dl(
+                        "batch-planner: episode S${ep.seasonNumber}E${ep.episodeNumber} state=${lastInfo.state} " +
+                            "streams=${lastInfo.streams.size} attempts=${lastInfo.attempts}",
+                    )
+                    ep.id to lastInfo
                 }
             }
         }.awaitAll().toMap()
     }
+
+    /**
+     * Shared planner for Single Episode & Movie downloads powered by [BatchSelectionPlanner].
+     */
+    fun planSingleItem(
+        itemId: String,
+        title: String,
+        streams: List<ResolvedStream>,
+        targetQuality: String,
+        targetLanguage: String,
+        sizeRange: SizeRange,
+        strictSize: Boolean,
+        isSeries: Boolean,
+        limitEnabled: Boolean = true,
+        seasonNumber: Int = 1,
+        episodeNumber: Int = 1,
+    ): BatchEpisodePlan {
+        val pseudoEpisode = Episode(
+            id = itemId,
+            episodeNumber = episodeNumber,
+            seasonNumber = seasonNumber,
+            name = title,
+        )
+        val result = planBatchInternal(
+            episodes = listOf(pseudoEpisode),
+            streamsByEpisodeId = mapOf(pseudoEpisode.id to streams),
+            targetQuality = targetQuality,
+            targetLanguage = targetLanguage,
+            sizeRange = sizeRange,
+            strictSize = strictSize,
+            isSeries = isSeries,
+            limitEnabled = limitEnabled,
+            fetchStates = emptyMap(),
+            freeSpaceBytes = Long.MAX_VALUE / 4L,
+        )
+        return result.items.first()
+    }
+
+    fun planSingleItem(
+        title: String,
+        streams: List<ResolvedStream>,
+        targetQuality: String,
+        targetLanguage: String,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
+        isSeries: Boolean,
+        episode: Episode? = null,
+    ): BatchEpisodePlan = planSingleItem(
+        itemId = episode?.id ?: title,
+        title = episode?.name?.ifBlank { title } ?: title,
+        streams = streams,
+        targetQuality = targetQuality,
+        targetLanguage = targetLanguage,
+        sizeRange = SizeRange(sizeRangeSpec.minGb, sizeRangeSpec.maxGb),
+        strictSize = sizeRangeSpec.strictSize,
+        isSeries = isSeries,
+        limitEnabled = sizeRangeSpec.limitEnabled,
+        seasonNumber = episode?.seasonNumber ?: 1,
+        episodeNumber = episode?.episodeNumber ?: 1,
+    )
 
     fun planBatch(
         episodes: List<Episode>,
@@ -96,209 +351,133 @@ object BatchPlanner {
         targetLanguage: String,
         sizeRange: SizeRange,
         strictSize: Boolean,
+        limitEnabled: Boolean = true,
+        fetchStates: Map<String, EpisodeFetchInfo> = emptyMap(),
+        freeSpaceBytes: Long = Long.MAX_VALUE / 4L,
+    ): BatchPlanResult = planBatchInternal(
+        episodes = episodes,
+        streamsByEpisodeId = streamsByEpisodeId,
+        targetQuality = targetQuality,
+        targetLanguage = targetLanguage,
+        sizeRange = sizeRange,
+        strictSize = strictSize,
+        isSeries = true,
+        limitEnabled = limitEnabled,
+        fetchStates = fetchStates,
+        freeSpaceBytes = freeSpaceBytes,
+    )
+
+    private fun planBatchInternal(
+        episodes: List<Episode>,
+        streamsByEpisodeId: Map<String, List<ResolvedStream>>,
+        targetQuality: String,
+        targetLanguage: String,
+        sizeRange: SizeRange,
+        strictSize: Boolean,
+        isSeries: Boolean,
+        limitEnabled: Boolean,
+        fetchStates: Map<String, EpisodeFetchInfo>,
+        freeSpaceBytes: Long,
     ): BatchPlanResult {
         if (episodes.isEmpty()) {
-            return BatchPlanResult(emptyList(), 0L, 0, 0, 0, false, null)
+            return BatchPlanResult(emptyList(), 0L, 0, 0, 0, false, null, null)
         }
 
-        // 1. Season consistency: find dominant release group
-        val groupCoverage = linkedMapOf<String, MutableSet<String>>()
-        val qUpper = targetQuality.uppercase(Locale.US)
-        episodes.forEach { ep ->
-            val pool = streamsByEpisodeId[ep.id].orEmpty().filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }
-            val qMatched = pool.filter {
-                it.qualityBadge.uppercase(Locale.US).contains(qUpper.removeSuffix("P")) || qUpper == "AUTO"
-            }.ifEmpty { pool }
-            qMatched.forEach inner@{ st ->
-                val g = DownloadEngine.extractReleaseGroup(st)?.trim()?.takeIf { it.isNotBlank() } ?: return@inner
-                groupCoverage.getOrPut(g.lowercase(Locale.US)) { linkedSetOf() }.add(ep.id)
+        val epInputs = episodes.map { ep ->
+            val rawStreams = streamsByEpisodeId[ep.id].orEmpty()
+            val fInfo = fetchStates[ep.id]
+            val fStateStr = when (fInfo?.state) {
+                EpisodeFetchState.TIMEOUT -> "TIMEOUT"
+                EpisodeFetchState.ERROR -> "ERROR"
+                EpisodeFetchState.EMPTY -> "EMPTY"
+                EpisodeFetchState.WAITING_SLOW -> "WAITING_SLOW"
+                EpisodeFetchState.LOADING -> "LOADING"
+                else -> "LOADED"
             }
-        }
-        val dominantGroup = groupCoverage.maxByOrNull { it.value.size }
-            ?.key
-            ?.takeIf { (groupCoverage[it]?.size ?: 0) >= 2 }
-
-        val dominantDisplayGroup = dominantGroup?.let { key ->
-            episodes.asSequence()
-                .flatMap { streamsByEpisodeId[it.id].orEmpty().asSequence() }
-                .mapNotNull { DownloadEngine.extractReleaseGroup(it) }
-                .firstOrNull { it.equals(key, ignoreCase = true) }
-                ?: key
-        }
-
-        val plans = mutableListOf<BatchEpisodePlan>()
-        val episodeSizes = mutableListOf<Long>()
-
-        episodes.forEach { ep ->
-            val allCandidates = streamsByEpisodeId[ep.id].orEmpty().filter {
-                it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls
-            }
-
-            if (allCandidates.isEmpty()) {
-                plans.add(
-                    BatchEpisodePlan(
-                        episode = ep,
-                        chosenStream = null,
-                        allCandidates = emptyList(),
-                        status = EpisodePlanStatus.NO_DOWNLOADABLE_SOURCE,
-                        reason = "No downloadable MP4 sources found",
-                        sizeBytes = 0L,
-                        isInRange = false,
-                    )
-                )
-                return@forEach
-            }
-
-            // Quality filter
-            val qualityFiltered = allCandidates.filter {
-                it.qualityBadge.uppercase(Locale.US).contains(qUpper.removeSuffix("P")) || qUpper == "AUTO"
-            }
-            val qualityPool = qualityFiltered.ifEmpty { allCandidates }
-
-            // Language filter
-            val langFiltered = qualityPool.filter { st ->
-                val hasHin = st.audioLangs.any { it.contains("Hindi", true) || it.contains("hin", true) } || st.languageLabel.contains("Hindi", true)
-                val hasEng = st.audioLangs.any { it.contains("English", true) || it.contains("eng", true) } || st.languageLabel.contains("English", true)
-                val isDual = st.isDualAudio || (hasHin && hasEng)
-                when (targetLanguage.uppercase(Locale.US)) {
-                    "HINDI" -> hasHin
-                    "ENGLISH" -> hasEng
-                    "BOTH" -> isDual || (hasHin || hasEng)
-                    else -> true
-                }
-            }
-            val workingPool = langFiltered.ifEmpty { qualityPool }
-
-            // Clean vs Dirty (reject CAM/TS unless nothing else)
-            val cleanPool = workingPool.filterNot { DownloadEngine.isDirtyStream(it) }
-            val candidatePool = cleanPool.ifEmpty { workingPool }
-
-            // Score and categorize by size range
-            data.class ScoredCandidate(
-                val stream: ResolvedStream,
-                val sizeBytes: Long,
-                val isInRange: Boolean,
-                val score: Int,
+            BatchSelectionPlanner.EpisodeInput(
+                episodeId = ep.id,
+                seasonNumber = ep.seasonNumber,
+                episodeNumber = ep.episodeNumber,
+                title = ep.name.ifBlank { "Episode ${ep.episodeNumber}" },
+                candidates = rawStreams.mapIndexed { idx, st ->
+                    BatchSelectionPlanner.fromResolvedStream(st, idx)
+                },
+                fetchState = fStateStr,
+                fetchError = fInfo?.errorMessage,
             )
+        }
 
-            val scored = candidatePool.map { st ->
-                val sz = DownloadEngine.extractStreamSizeBytes(st)
-                val inRange = sz <= 0L || sz in sizeRange.minBytes..sizeRange.maxBytes
-                var sc = 0
-                if (sz > 0L && sz in sizeRange.minBytes..sizeRange.maxBytes) {
-                    val dist = abs(sz - sizeRange.middleBytes)
-                    sc += 200 - ((dist.toDouble() / sizeRange.middleBytes.coerceAtLeast(1L)) * 50.0).roundToInt()
-                } else if (sz > 0L) {
-                    sc += 50 // out of range but known size
-                } else {
-                    sc += 20 // unknown size
-                }
-                val g = DownloadEngine.extractReleaseGroup(st)
-                if (!dominantDisplayGroup.isNullOrBlank() && g.equals(dominantDisplayGroup, ignoreCase = true)) {
-                    sc += 100
-                }
-                if (!DownloadEngine.isDirtyStream(st)) {
-                    sc += 80
-                }
-                ScoredCandidate(st, sz, inRange, sc)
+        val spec = sizeRange.toSpec(targetQuality, strictSize, limitEnabled)
+        val summary = BatchSelectionPlanner.plan(
+            BatchSelectionPlanner.SelectionInput(
+                episodes = epInputs,
+                selectedQuality = targetQuality,
+                targetLanguage = targetLanguage,
+                minSizeMb = spec.minMb,
+                maxSizeMb = spec.maxMb,
+                limitSize = limitEnabled,
+                strictSize = strictSize,
+                freeSpaceBytes = freeSpaceBytes,
+                isSeries = isSeries,
+            )
+        )
+
+        val mappedPlans = episodes.mapIndexed { idx, ep ->
+            val ch = summary.choices[idx]
+            val rawList = streamsByEpisodeId[ep.id].orEmpty()
+            val downloadable = rawList.filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }
+            val chosenStream = ch.chosen?.let { picked ->
+                downloadable.firstOrNull { it.playableUrl == picked.url }
+                    ?: rawList.firstOrNull { it.playableUrl == picked.url }
             }
-
-            val inRangeCandidates = scored.filter { it.isInRange }
-            val chosenScored = if (inRangeCandidates.isNotEmpty()) {
-                inRangeCandidates.maxByOrNull { it.score }
-            } else {
-                scored.maxByOrNull { it.score }
-            }
-
-            if (chosenScored == null) {
-                plans.add(
-                    BatchEpisodePlan(
-                        episode = ep,
-                        chosenStream = allCandidates.firstOrNull(),
-                        allCandidates = allCandidates,
-                        status = EpisodePlanStatus.NO_DOWNLOADABLE_SOURCE,
-                        reason = "No source matching quality $targetQuality",
-                        sizeBytes = 0L,
-                        isInRange = false,
-                    )
-                )
-                return@forEach
-            }
-
-            val st = chosenScored.stream
-            val sz = chosenScored.sizeBytes
-            val inRange = chosenScored.isInRange
+            val (inCnt, outCnt) = SizeRangeReducer.countInAndOutOfRange(downloadable, spec, isSeries)
+            val fetchState = fetchStates[ep.id]?.state
 
             val status = when {
-                inRange -> EpisodePlanStatus.READY
-                !inRange && strictSize -> EpisodePlanStatus.SKIPPED_STRICT_RANGE
-                else -> EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE
+                chosenStream != null && !ch.outsideRange -> EpisodePlanStatus.READY
+                chosenStream != null && ch.outsideRange -> EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE
+                ch.skipReason?.contains("strict", ignoreCase = true) == true -> EpisodePlanStatus.SKIPPED_STRICT_RANGE
+                fetchState == EpisodeFetchState.TIMEOUT || fetchState == EpisodeFetchState.ERROR -> EpisodePlanStatus.LOAD_FAILED
+                else -> EpisodePlanStatus.NO_DOWNLOADABLE_SOURCE
             }
 
-            val reasonStr = buildString {
-                if (!inRange && sz > 0L) {
-                    append("Outside size range: ${DownloadEngine.formatReadableBytes(sz)} (limit ${sizeRange.minGb}-${sizeRange.maxGb} GB)")
-                } else if (sz > 0L) {
-                    append("In range (${DownloadEngine.formatReadableBytes(sz)})")
-                } else {
-                    append("Size unknown")
-                }
-                if (!dominantDisplayGroup.isNullOrBlank()) {
-                    append(" • Group [$dominantDisplayGroup]")
-                }
+            val familyNote = when {
+                ch.differentSource -> "different source"
+                !summary.dominantFamily.isNullOrBlank() && chosenStream != null -> "Group [${summary.dominantFamily}]"
+                else -> null
             }
 
-            if (status != EpisodePlanStatus.SKIPPED_STRICT_RANGE && sz > 0L) {
-                episodeSizes.add(sz)
-            }
-
-            plans.add(
-                BatchEpisodePlan(
-                    episode = ep,
-                    chosenStream = if (status == EpisodePlanStatus.SKIPPED_STRICT_RANGE) null else st,
-                    allCandidates = allCandidates,
-                    status = status,
-                    reason = reasonStr,
-                    sizeBytes = sz,
-                    isInRange = inRange,
-                )
+            BatchEpisodePlan(
+                episode = ep,
+                chosenStream = chosenStream,
+                allCandidates = downloadable,
+                status = status,
+                reason = ch.skipReason ?: ch.whyPicked,
+                sizeBytes = ch.sizeBytes,
+                isInRange = chosenStream != null && !ch.outsideRange,
+                qualityWarning = ch.qualityWarning,
+                sourceFamilyNote = familyNote,
+                inRangeCount = inCnt,
+                outRangeCount = outCnt,
+                sourceType = ch.sourceType,
+                isUnknownSize = ch.unknownSize,
             )
         }
 
-        val activeSizes = episodeSizes.filter { it > 0L }
-        val maxSize = activeSizes.maxOrNull() ?: 0L
-        val minSize = activeSizes.minOrNull() ?: 0L
-        val sizeVarianceWarning = maxSize > 0L && minSize > 0L && (maxSize.toDouble() / minSize.toDouble() >= 3.0)
-        val warningMsg = if (sizeVarianceWarning) {
-            "Size variance warning: one episode is ${DownloadEngine.formatReadableBytes(maxSize)} while others are around ${DownloadEngine.formatReadableBytes(minSize)} - tap to review."
-        } else {
-            null
-        }
-
-        val totalBytes = plans.filter { it.status != EpisodePlanStatus.SKIPPED_STRICT_RANGE && it.chosenStream != null }
-            .sumOf { if (it.sizeBytes > 0L) it.sizeBytes else targetWinBytes(targetQuality) }
-
-        val inRangeCount = plans.count { it.isInRange && it.chosenStream != null }
-        val outRangeCount = plans.count { !it.isInRange && it.status == EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE }
-        val skippedCount = plans.count { it.status == EpisodePlanStatus.SKIPPED_STRICT_RANGE || it.chosenStream == null }
+        val combinedWarning = listOfNotNull(
+            summary.spaceWarning,
+            summary.sizeVarianceMessage,
+        ).joinToString(" • ").takeIf { it.isNotBlank() }
 
         return BatchPlanResult(
-            items = plans,
-            totalEstimatedBytes = totalBytes,
-            inRangeCount = inRangeCount,
-            outRangeCount = outRangeCount,
-            skippedCount = skippedCount,
-            sizeVarianceWarning = sizeVarianceWarning,
-            warningMessage = warningMsg,
+            items = mappedPlans,
+            totalEstimatedBytes = summary.totalEstimatedBytes,
+            inRangeCount = summary.inRangeCount,
+            outRangeCount = summary.outRangeCount,
+            skippedCount = summary.skippedCount,
+            sizeVarianceWarning = summary.sizeVarianceWarning || summary.insufficientSpace,
+            warningMessage = combinedWarning,
+            nextBestQuality = summary.nextBestQuality,
         )
-    }
-
-    private fun targetWinBytes(quality: String): Long {
-        return when (quality.uppercase(Locale.US)) {
-            "4K", "2160P" -> 2_800_000_000L
-            "1080P" -> 800_000_000L
-            "720P" -> 350_000_000L
-            else -> 180_000_000L
-        }
     }
 }

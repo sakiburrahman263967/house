@@ -15,6 +15,7 @@ object AppLogger {
     const val TAG_STREAMS = "STREAMS"
     const val TAG_PROVIDERS = "PROVIDERS"
     const val TAG_CACHE = "CACHE"
+    const val TAG_START = "START"
 
     @Volatile
     var enabled: Boolean = true
@@ -57,6 +58,8 @@ object AppLogger {
 
     fun cache(message: String) = d(TAG_CACHE, message)
     fun cacheWarn(message: String) = w(TAG_CACHE, message)
+
+    fun start(message: String) = d(TAG_START, message)
 
     fun d(tag: String, message: String) {
         if (!enabled) return

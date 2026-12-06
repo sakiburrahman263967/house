@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -21,6 +22,7 @@ import androidx.core.content.ContextCompat
 import com.sakib.mymoviehouse.MainActivity
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.download.db.DownloadDatabase
+import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.download.db.DownloadStatus
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +88,7 @@ class DownloadService : Service() {
             AppLogger.dlWarn("startForegroundCompat deferred/skipped: ${e.localizedMessage ?: e.javaClass.simpleName}")
             false
         }
-        AppLogger.dl("DownloadService onStartCommand action=$action id=$downloadId fg=$startedFg")
+        AppLogger.dl("series-dl: hop=6 service_start action=$action id=$downloadId fg=$startedFg")
 
         when (action) {
             ACTION_PAUSE -> {
@@ -95,11 +97,7 @@ class DownloadService : Service() {
                     activeDownloaders.remove(it)
                     DownloadManager.clearProgress(it)
                 }
-                if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
-                    stopForegroundSafely()
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
+                checkStopAfterSingleAction("pause", startId)
             }
             ACTION_CANCEL -> {
                 downloadId?.let {
@@ -107,11 +105,7 @@ class DownloadService : Service() {
                     activeDownloaders.remove(it)
                     DownloadManager.clearProgress(it)
                 }
-                if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
-                    stopForegroundSafely()
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
+                checkStopAfterSingleAction("cancel", startId)
             }
             ACTION_PAUSE_ALL -> {
                 activeDownloaders.forEach { (id, downloader) ->
@@ -120,8 +114,8 @@ class DownloadService : Service() {
                 }
                 activeDownloaders.clear()
                 serviceScope.launch {
+                    val dao = DownloadDatabase.getInstance(applicationContext).downloadDao()
                     try {
-                        val dao = DownloadDatabase.getInstance(applicationContext).downloadDao()
                         val active = dao.getActiveDownloads().firstOrNull() ?: emptyList()
                         active.forEach {
                             if (it.status == DownloadStatus.DOWNLOADING ||
@@ -132,7 +126,9 @@ class DownloadService : Service() {
                             }
                         }
                     } finally {
-                        if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
+                        val pendingDb = runCatching { dao.countPendingQueueItems() }.getOrDefault(0)
+                        if (DownloadServiceStopPolicy.shouldStopService(isQueueProcessing.get(), activeDownloaders.size, pendingDb)) {
+                            AppLogger.dl("series-dl: hop=8 service_stop reason=pause_all")
                             stopForegroundSafely()
                             stopSelf(startId)
                         }
@@ -166,18 +162,19 @@ class DownloadService : Service() {
             }
             ACTION_CLEAR_COMPLETED -> {
                 serviceScope.launch {
+                    val dao = DownloadDatabase.getInstance(applicationContext).downloadDao()
                     try {
-                        val dao = DownloadDatabase.getInstance(applicationContext).downloadDao()
                         val completed = dao.getCompletedDownloads().firstOrNull() ?: emptyList()
                         completed.forEach { item ->
                             if (deleteFiles) {
-                                runCatching { File(item.targetFilePath).delete() }
-                                runCatching { File(item.partFilePath).delete() }
+                                StorageVolumeHelper.deleteStoredMedia(applicationContext, item)
                             }
                             dao.deleteDownload(item.id)
                         }
                     } finally {
-                        if (!isQueueProcessing.get() && activeDownloaders.isEmpty()) {
+                        val pendingDb = runCatching { dao.countPendingQueueItems() }.getOrDefault(0)
+                        if (DownloadServiceStopPolicy.shouldStopService(isQueueProcessing.get(), activeDownloaders.size, pendingDb)) {
+                            AppLogger.dl("series-dl: hop=8 service_stop reason=clear_completed")
                             stopForegroundSafely()
                             stopSelf(startId)
                         }
@@ -191,6 +188,23 @@ class DownloadService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun checkStopAfterSingleAction(actionName: String, startId: Int) {
+        serviceScope.launch {
+            val dao = DownloadDatabase.getInstance(applicationContext).downloadDao()
+            // Brief settle for Room updateStatus(PAUSED)/deleteDownload commit before checking pending queue
+            delay(80L)
+            val pendingDb = runCatching { dao.countPendingQueueItems() }.getOrDefault(0)
+            if (DownloadServiceStopPolicy.shouldStopService(isQueueProcessing.get(), activeDownloaders.size, pendingDb)) {
+                AppLogger.dl("series-dl: hop=8 service_stop reason=${actionName}_no_pending")
+                stopForegroundSafely()
+                stopSelf(startId)
+            } else if (pendingDb > 0 && !isQueueProcessing.get()) {
+                AppLogger.dl("series-dl: $actionName left $pendingDb pending DB items -> continuing queue")
+                triggerQueue(requeueInterrupted = false)
+            }
+        }
     }
 
     private fun triggerQueue(requeueInterrupted: Boolean = false) {
@@ -281,29 +295,80 @@ class DownloadService : Service() {
             }
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
+            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, stageFile, finalSize ->
+                if (dlItem.saveLocationType == SaveLocationType.SAF.prefValue && !dlItem.saveTreeUri.isNullOrBlank()) {
+                    dao.updateProgress(dlItem.id, finalSize)
+                    dao.updateStatus(dlItem.id, DownloadStatus.MOVING)
+                    AppLogger.dl("series-dl: hop=7 SAF move start id=${dlItem.id} bytes=$finalSize")
+                    val moveRes = StorageVolumeHelper.moveStagingFileToSaf(
+                        context = applicationContext,
+                        stagingFile = stageFile,
+                        treeUriString = dlItem.saveTreeUri,
+                        displayFileName = stageFile.name,
+                        onProgress = { pct, copied ->
+                            DownloadManager.updateMoveProgress(dlItem.id, pct)
+                            updateMoveNotification(dlItem.title, pct, copied, finalSize.coerceAtLeast(1L))
+                        },
+                    )
+                    DownloadManager.clearMoveProgress(dlItem.id)
+                    moveRes.fold(
+                        onSuccess = { (finalUri, finalPath) ->
+                            dao.updateFinalMoveResult(dlItem.id, DownloadStatus.COMPLETED, finalUri, finalPath, finalSize)
+                            DownloadManager.markStorageUnavailableCleared()
+                            AppLogger.dl("series-dl: hop=7 COMPLETED SAF id=${dlItem.id} finalPath=$finalPath")
+                            true
+                        },
+                        onFailure = { err ->
+                            val msg = "Move to chosen folder failed: ${err.message ?: "permission error"}"
+                            AppLogger.dlError("series-dl: hop=7 SAF move FAILED id=${dlItem.id}: $msg", err)
+                            dao.updateFailed(dlItem.id, msg)
+                            DownloadManager.notifyLocationError(msg)
+                            false
+                        },
+                    )
+                } else {
+                    dao.updateFinalMoveResult(
+                        id = dlItem.id,
+                        status = DownloadStatus.COMPLETED,
+                        finalUri = Uri.fromFile(stageFile).toString(),
+                        finalPath = stageFile.absolutePath,
+                        downloadedBytes = finalSize,
+                    )
+                    AppLogger.dl("series-dl: hop=7 COMPLETED local id=${dlItem.id} file=${stageFile.name}")
+                    true
+                }
+            }
 
             while (true) {
                 rescanRequested.set(false)
                 val firstPeek = dao.getNextQueuedDownload()
                 if (firstPeek == null) {
                     if (rescanRequested.get()) continue
-                    AppLogger.dl("DownloadService queue empty, finishing loop")
+                    AppLogger.dl("series-dl: queue empty, finishing loop")
                     break
                 }
 
                 coroutineScope {
-                    val slots = (0 until maxConcurrentItems).map {
+                    val slots = (0 until maxConcurrentItems).map { slotIdx ->
                         async(Dispatchers.IO) {
                             while (true) {
                                 val nextItem = dequeueMutex.withLock {
                                     dao.getNextQueuedDownload()?.also {
                                         dao.updateStatus(it.id, DownloadStatus.PROBING)
                                     }
-                                } ?: break
+                                }
+                                if (nextItem == null) {
+                                    // If a rescan arrived concurrently (another item just committed), check again once before breaking
+                                    if (rescanRequested.compareAndSet(true, false)) {
+                                        delay(40L)
+                                        continue
+                                    }
+                                    break
+                                }
 
                                 val netPolicyErr = waitAndCheckNetworkPolicyError()
                                 if (netPolicyErr != null) {
-                                    AppLogger.dlWarn("DownloadService policy blocked id=${nextItem.id}: $netPolicyErr")
+                                    AppLogger.dlWarn("series-dl: hop=6 policy blocked id=${nextItem.id}: $netPolicyErr")
                                     dao.updateFailed(nextItem.id, netPolicyErr)
                                     continue
                                 }
@@ -313,11 +378,14 @@ class DownloadService : Service() {
                                 if (selectedEngine == PrefsStore.ENGINE_RUST && multiBoost) {
                                     AppLogger.dl("Multi-network uses the Kotlin engine (id=${nextItem.id})")
                                 }
-                                AppLogger.dl("DownloadService dequeued id=${nextItem.id} title=${nextItem.title} engine=${if (useRustEngine) "rust" else "kotlin"}")
+                                AppLogger.dl(
+                                    "series-dl: hop=7 queue_next slot=$slotIdx id=${nextItem.id} title=${nextItem.title} " +
+                                        "host=${AppLogger.maskUrl(nextItem.streamUrl)} engine=${if (useRustEngine) "rust" else "kotlin"} loc=${nextItem.saveLocationType}",
+                                )
                                 val downloader: DownloaderEngine = if (useRustEngine) {
-                                    RustDownloadAdapter(dao)
+                                    RustDownloadAdapter(dao, onFinalizeStage = finalizeStage)
                                 } else {
-                                    SegmentDownloader(dao)
+                                    SegmentDownloader(dao, onFinalizeStage = finalizeStage)
                                 }
                                 activeDownloaders[nextItem.id] = downloader
 
@@ -365,7 +433,7 @@ class DownloadService : Service() {
                                     false
                                 }
 
-                                AppLogger.dl("DownloadService finished id=${nextItem.id} success=$success")
+                                AppLogger.dl("series-dl: hop=7 finished slot=$slotIdx id=${nextItem.id} success=$success")
                                 DownloadManager.clearProgress(nextItem.id)
                                 activeDownloaders.remove(nextItem.id)
                             }
@@ -376,14 +444,41 @@ class DownloadService : Service() {
             }
         } finally {
             runCatching { networkSession?.release() }
-            val hasPending = runCatching { dao.getNextQueuedDownload() != null }.getOrDefault(false)
+            val pendingDb = runCatching { dao.countPendingQueueItems() }.getOrDefault(0)
+            val hasNextQueued = runCatching { dao.getNextQueuedDownload() != null }.getOrDefault(false)
             isQueueProcessing.set(false)
-            if (rescanRequested.get() || hasPending) {
+            if (rescanRequested.get() || hasNextQueued || pendingDb > 0) {
                 triggerQueue(requeueInterrupted = false)
-            } else if (activeDownloaders.isEmpty()) {
+            } else if (DownloadServiceStopPolicy.shouldStopService(false, activeDownloaders.size, pendingDb)) {
+                AppLogger.dl("series-dl: hop=8 service_stop reason=queue_drained")
                 stopForegroundSafely()
                 stopSelf()
             }
+        }
+    }
+
+    private fun updateMoveNotification(title: String, pct: Int, copiedBytes: Long, totalBytes: Long) {
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val intent = Intent(this, MainActivity::class.java)
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val mbCopied = copiedBytes / (1024f * 1024f)
+            val mbTotal = totalBytes / (1024f * 1024f)
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Saving $title")
+                .setContentText(String.format(Locale.US, "Moving to chosen folder %d%% (%.1f/%.1f MB)", pct, mbCopied, mbTotal))
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentIntent(pendingIntent)
+                .setProgress(100, pct, false)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+            manager.notify(NOTIFICATION_ID, notification)
         }
     }
 
@@ -495,6 +590,7 @@ class DownloadService : Service() {
 
             manager.notify(TIMEOUT_NOTIFICATION_ID, timeoutNotification)
         }
+        AppLogger.dl("series-dl: hop=8 service_stop reason=onTimeout")
         stopForegroundSafely()
         stopSelf(startId)
     }

@@ -212,7 +212,25 @@ data class Stream(
     val fileIdx: Int? = null,
     val behaviorHints: BehaviorHints? = null,
     @Transient val fromStaleCache: Boolean = false,
-)
+) {
+    fun videoSizeBytes(): Long {
+        val hintSize = behaviorHints?.videoSize
+        if (hintSize != null && hintSize > 0L) return hintSize
+        val text = listOfNotNull(size, description, title, name, behaviorHints?.filename)
+            .joinToString(" ")
+            .replace(Regex("~?[\\d.]+\\s*[KMGT]?bps", RegexOption.IGNORE_CASE), "")
+        val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(GB|GiB|MB|MiB|KB|KiB)\\b", RegexOption.IGNORE_CASE).find(text)
+            ?: return 0L
+        val num = match.groupValues[1].toDoubleOrNull() ?: return 0L
+        val unit = match.groupValues[2].uppercase(java.util.Locale.US)
+        return when {
+            unit.startsWith("G") -> (num * 1024.0 * 1024.0 * 1024.0).toLong()
+            unit.startsWith("M") -> (num * 1024.0 * 1024.0).toLong()
+            unit.startsWith("K") -> (num * 1024.0).toLong()
+            else -> 0L
+        }
+    }
+}
 
 data class BehaviorHints(
     val notWebReady: Boolean? = null,

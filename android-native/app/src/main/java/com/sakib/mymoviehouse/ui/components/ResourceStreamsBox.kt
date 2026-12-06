@@ -61,7 +61,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.download.DownloadEngine
 import com.sakib.mymoviehouse.download.DownloadManager
+import com.sakib.mymoviehouse.download.SizeRangeReducer
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.download.db.DownloadStatus
 import com.sakib.mymoviehouse.ui.theme.GlassColors
@@ -122,9 +125,15 @@ fun ResourceStreamsBox(
     onAutoPickBest: (() -> Unit)? = null,
     onDownloadStream: ((ResolvedStream) -> Unit)? = null,
     idleHintMessage: String? = null,
+    isSeries: Boolean = false,
 ) {
     val context = LocalContext.current
     val allDownloads by DownloadManager.observeAllDownloads(context).collectAsStateWithLifecycle(emptyList())
+    val dlQuality by PrefsStore.downloadQuality.collectAsStateWithLifecycle()
+    val sizeRangeVer by PrefsStore.sizeRangeVersion.collectAsStateWithLifecycle()
+    val activeRangeSpec = remember(dlQuality, isSeries, sizeRangeVer) {
+        PrefsStore.getSizeRangeSpec(dlQuality, isSeries)
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var qualityFilter by remember { mutableStateOf("All") } // All | 4K | 1080p | 720p
@@ -132,8 +141,22 @@ fun ResourceStreamsBox(
     var selectedSourceKey by remember { mutableStateOf<String?>(null) }
     var groupBySource by remember { mutableStateOf(true) }
 
-    val sortedStreams = remember(streams, selectedStreamUrl) {
-        StreamUrlResolver.sortStreamsForResourceBox(streams, selectedStreamUrl)
+    val sortedStreams = remember(streams, selectedStreamUrl, activeRangeSpec, isSeries) {
+        val base = StreamUrlResolver.sortStreamsForResourceBox(streams, selectedStreamUrl)
+        // Float real-quality & in-range downloadable sources ahead of suspicious/out-of-range ones (keeping selected first)
+        base.sortedWith(
+            compareByDescending<ResolvedStream> { selectedStreamUrl != null && it.playableUrl == selectedStreamUrl }
+                .thenByDescending { st ->
+                    val sz = DownloadEngine.extractStreamSizeBytes(st)
+                    val truth = SizeRangeReducer.inspectQualityTruth(st, sz, isSeries)
+                    !truth.isSuspicious4KLabel && st.isPlayable
+                }
+                .thenByDescending { st ->
+                    val sz = DownloadEngine.extractStreamSizeBytes(st)
+                    if (!st.isDownloadable || st.isEmbed || st.isHls) false
+                    else SizeRangeReducer.isStreamInRange(st, activeRangeSpec, isSeries, sz)
+                }
+        )
     }
 
 
@@ -630,6 +653,8 @@ fun ResourceStreamsBox(
                                                 onClick = { onSelectStream(stream) },
                                                 onDownload = { onDownloadStream?.invoke(stream) },
                                                 downloadItem = dlItem,
+                                                sizeRangeSpec = activeRangeSpec,
+                                                isSeries = isSeries,
                                             )
                                         }
                                     }
@@ -646,6 +671,8 @@ fun ResourceStreamsBox(
                                             onClick = { onSelectStream(stream) },
                                             onDownload = { onDownloadStream?.invoke(stream) },
                                             downloadItem = dlItem,
+                                            sizeRangeSpec = activeRangeSpec,
+                                            isSeries = isSeries,
                                         )
                                     }
                                 }
@@ -852,10 +879,21 @@ private fun ResourceStreamRow(
     onClick: () -> Unit,
     onDownload: () -> Unit,
     downloadItem: DownloadItemEntity?,
+    sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
+    isSeries: Boolean,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showMenu by remember { mutableStateOf(false) }
+
+    val estSizeBytes = remember(stream) { DownloadEngine.extractStreamSizeBytes(stream) }
+    val truth = remember(stream, estSizeBytes, isSeries) {
+        SizeRangeReducer.inspectQualityTruth(stream, estSizeBytes, isSeries)
+    }
+    val isInActiveRange = remember(stream, sizeRangeSpec, isSeries, estSizeBytes) {
+        if (!stream.isDownloadable || stream.isEmbed || stream.isHls) true
+        else SizeRangeReducer.isStreamInRange(stream, sizeRangeSpec, isSeries, estSizeBytes)
+    }
 
     val linkToTake = stream.copyableLink?.takeIf { it.isNotBlank() }
         ?: stream.playableUrl.takeIf { it.isNotBlank() }
@@ -991,6 +1029,40 @@ private fun ResourceStreamRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                } else if (truth.isSuspicious4KLabel || (!isInActiveRange && sizeRangeSpec.limitEnabled && estSizeBytes > 0L)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (truth.isSuspicious4KLabel) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(PlayerDesignTokens.AmberTint)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "Maybe not real 4K",
+                                    color = PlayerDesignTokens.Amber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (!isInActiveRange && sizeRangeSpec.limitEnabled && estSizeBytes > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(PlayerDesignTokens.Border.copy(alpha = 0.55f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "Outside your range",
+                                    color = PlayerDesignTokens.Amber,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

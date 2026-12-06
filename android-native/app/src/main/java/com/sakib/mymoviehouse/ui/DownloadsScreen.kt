@@ -1,5 +1,8 @@
 package com.sakib.mymoviehouse.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -80,6 +83,8 @@ import com.sakib.mymoviehouse.download.DeviceStorageInfo
 import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.download.NetworkBinder
 import com.sakib.mymoviehouse.download.NetworkSpeedStats
+import com.sakib.mymoviehouse.download.SaveLocationType
+import com.sakib.mymoviehouse.download.StorageVolumeHelper
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.download.db.DownloadSegmentEntity
 import com.sakib.mymoviehouse.download.db.DownloadStatus
@@ -113,8 +118,22 @@ fun DownloadsScreen(
     val networkSpeedMap by DownloadManager.networkSpeedMap.collectAsStateWithLifecycle()
     val connectionsMap by DownloadManager.connectionsMap.collectAsStateWithLifecycle()
     val aggregateSpeed by DownloadManager.aggregateSpeedBps.collectAsStateWithLifecycle()
+    val moveProgressMap by DownloadManager.moveProgressMap.collectAsStateWithLifecycle()
+    val batchResult by DownloadManager.batchResult.collectAsStateWithLifecycle()
+    val locationBanner by DownloadManager.locationUnavailableBanner.collectAsStateWithLifecycle()
     val wifiOnlyHosts by PrefsStore.downloadWifiOnlyHosts.collectAsStateWithLifecycle()
     val multiNetworkBoostEnabled by PrefsStore.downloadMultiNetworkBoost.collectAsStateWithLifecycle()
+
+    val safRecoveryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            if (StorageVolumeHelper.persistSafPermission(context, uri)) {
+                PrefsStore.setSaveLocation(SaveLocationType.SAF.prefValue, uri.toString())
+                DownloadManager.markStorageUnavailableCleared()
+            }
+        }
+    }
 
     var storageInfo by remember { mutableStateOf<DeviceStorageInfo?>(null) }
     var detailSheetItem by remember { mutableStateOf<DownloadItemEntity?>(null) }
@@ -122,6 +141,13 @@ fun DownloadsScreen(
 
     LaunchedEffect(Unit) {
         storageInfo = DownloadManager.getStorageInfo(context)
+    }
+
+    val queuedPosById = remember(activeDownloads) {
+        activeDownloads
+            .filter { it.status == DownloadStatus.QUEUED }
+            .mapIndexed { idx, item -> item.id to (idx + 1) }
+            .toMap()
     }
 
     Column(
@@ -182,7 +208,8 @@ fun DownloadsScreen(
                     val anyActive = activeDownloads.any {
                         it.status == DownloadStatus.DOWNLOADING ||
                             it.status == DownloadStatus.QUEUED ||
-                            it.status == DownloadStatus.PROBING
+                            it.status == DownloadStatus.PROBING ||
+                            it.status == DownloadStatus.MOVING
                     }
                     GlassPillButton(
                         onClick = {
@@ -267,6 +294,136 @@ fun DownloadsScreen(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                     )
+                }
+            }
+        }
+
+        // Persistent Location Unavailable Banner (explicit user choice; never silent fallback)
+        locationBanner?.let { bannerMsg ->
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = 10.dp,
+                borderColor = PlayerDesignTokens.Danger,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = bannerMsg,
+                        color = PlayerDesignTokens.Danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassPillButton(
+                            onClick = { safRecoveryPicker.launch(null) },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
+                            borderColor = GlassColors.AccentCyan,
+                        ) {
+                            Text(
+                                text = "Choose Location",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                PrefsStore.setSaveLocation(SaveLocationType.APP_PRIMARY.prefValue, null)
+                                DownloadManager.markStorageUnavailableCleared()
+                            },
+                        ) {
+                            Text(
+                                text = "Use Phone Storage",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Persistent Batch Enqueue Result Card ("Started X of Y episodes" + skipped reasons + Retry)
+        batchResult?.let { summary ->
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = 12.dp,
+                borderColor = if (summary.skippedItems.isNotEmpty()) PlayerDesignTokens.Amber else Color(0xFF10B981),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Batch result: ${summary.seriesTitle}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Started ${summary.startedCount} of ${summary.totalSelected} episodes",
+                                color = if (summary.startedCount > 0) Color(0xFF10B981) else PlayerDesignTokens.Danger,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (summary.skippedItems.isNotEmpty() && summary.repositoryRef != null) {
+                                GlassPillButton(
+                                    onClick = { DownloadManager.retrySkippedBatchItems(context) },
+                                    containerColor = PlayerDesignTokens.AmberTint,
+                                    borderColor = PlayerDesignTokens.Amber,
+                                ) {
+                                    Text(
+                                        text = "Retry Skipped (${summary.skippedItems.size})",
+                                        color = PlayerDesignTokens.Amber,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            GlassPillButton(onClick = { DownloadManager.dismissBatchResult() }) {
+                                Text(
+                                    text = "Dismiss",
+                                    color = GlassColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (summary.skippedItems.isNotEmpty()) {
+                        summary.skippedItems.take(4).forEach { skipped ->
+                            Text(
+                                text = "• ${skipped.epTag}: ${skipped.reason}",
+                                color = PlayerDesignTokens.Amber,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (summary.skippedItems.size > 4) {
+                            Text(
+                                text = "• +${summary.skippedItems.size - 4} more skipped",
+                                color = GlassColors.TextTertiary,
+                                fontSize = 10.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -364,6 +521,8 @@ fun DownloadsScreen(
                     DownloadItemCard(
                         item = item,
                         speedBps = speedMap[item.id] ?: 0L,
+                        moveProgressPct = moveProgressMap[item.id],
+                        queuePosition = queuedPosById[item.id],
                         netStats = networkSpeedMap[item.id],
                         showNetworkSpeeds = multiNetworkBoostEnabled,
                         isUserMarkedWifiOnly = isUserMarkedWifi,
@@ -405,6 +564,8 @@ fun DownloadsScreen(
                                 DownloadItemCard(
                                     item = epItem,
                                     speedBps = speedMap[epItem.id] ?: 0L,
+                                    moveProgressPct = moveProgressMap[epItem.id],
+                                    queuePosition = queuedPosById[epItem.id],
                                     netStats = networkSpeedMap[epItem.id],
                                     showNetworkSpeeds = multiNetworkBoostEnabled,
                                     isUserMarkedWifiOnly = epUserWifi,
@@ -468,6 +629,8 @@ fun DownloadsScreen(
 private fun DownloadItemCard(
     item: DownloadItemEntity,
     speedBps: Long,
+    moveProgressPct: Int? = null,
+    queuePosition: Int? = null,
     netStats: NetworkSpeedStats?,
     showNetworkSpeeds: Boolean,
     isUserMarkedWifiOnly: Boolean,
@@ -604,7 +767,11 @@ private fun DownloadItemCard(
                     when (item.status) {
                         DownloadStatus.QUEUED -> {
                             Text(
-                                text = "Queued • Waiting to start...",
+                                text = if (queuePosition != null) {
+                                    "Queued (position $queuePosition)"
+                                } else {
+                                    "Queued • Waiting to start..."
+                                },
                                 color = GlassColors.AccentHover,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -614,6 +781,15 @@ private fun DownloadItemCard(
                             Text(
                                 text = "Probing server & headers...",
                                 color = GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        DownloadStatus.MOVING -> {
+                            val pct = moveProgressPct ?: 0
+                            Text(
+                                text = "Moving to chosen folder ($pct%)",
+                                color = PlayerDesignTokens.Amber,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -729,7 +905,8 @@ private fun DownloadItemCard(
                     } else {
                         val isActiveState = item.status == DownloadStatus.DOWNLOADING ||
                             item.status == DownloadStatus.QUEUED ||
-                            item.status == DownloadStatus.PROBING
+                            item.status == DownloadStatus.PROBING ||
+                            item.status == DownloadStatus.MOVING
                         GlassPillButton(onClick = if (isActiveState) onPause else onResume) {
                             Icon(
                                 imageVector = when {
@@ -754,24 +931,34 @@ private fun DownloadItemCard(
             if (item.status != DownloadStatus.COMPLETED) {
                 val isIndeterminate = (item.status == DownloadStatus.QUEUED ||
                     item.status == DownloadStatus.PROBING ||
+                    (item.status == DownloadStatus.MOVING && moveProgressPct == null) ||
                     (item.status == DownloadStatus.DOWNLOADING && item.totalBytes <= 0L))
+                val displayedFraction = if (item.status == DownloadStatus.MOVING && moveProgressPct != null) {
+                    (moveProgressPct / 100f).coerceIn(0f, 1f)
+                } else {
+                    (progressPct / 100f).coerceIn(0f, 1f)
+                }
                 if (isIndeterminate) {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = GlassColors.AccentCyan,
+                        color = if (item.status == DownloadStatus.MOVING) PlayerDesignTokens.Amber else GlassColors.AccentCyan,
                         trackColor = GlassColors.GlassBorder,
                     )
                 } else {
                     LinearProgressIndicator(
-                        progress = { progressPct / 100f },
+                        progress = { displayedFraction },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = if (item.status == DownloadStatus.FAILED) PlayerDesignTokens.Danger else GlassColors.AccentCyan,
+                        color = when (item.status) {
+                            DownloadStatus.FAILED -> PlayerDesignTokens.Danger
+                            DownloadStatus.MOVING -> PlayerDesignTokens.Amber
+                            else -> GlassColors.AccentCyan
+                        },
                         trackColor = GlassColors.GlassBorder,
                     )
                 }
@@ -906,10 +1093,12 @@ private fun DeviceStorageBar(info: DeviceStorageInfo) {
                 ) {
                     Icon(Icons.Filled.Storage, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
                     Text(
-                        text = "Device Storage",
+                        text = info.locationLabel,
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
@@ -1017,7 +1206,7 @@ private fun DownloadDetailBottomSheet(
                     DetailRow("Error Reason", item.errorMessage)
                 }
                 DetailRow("Active TCP Sockets", "$activeConns / ${item.connectionCount.coerceAtLeast(1)} (HTTP/1.1 Parallel Sockets)")
-                DetailRow("Target File", item.targetFilePath.substringAfterLast('/'))
+                DetailRow("Target File", item.finalPath?.takeIf { it.isNotBlank() } ?: item.targetFilePath.substringAfterLast('/'))
                 if (speedBps > 0) {
                     DetailRow("Current Speed", String.format(Locale.US, "%.2f MB/s", speedBps / (1024f * 1024f)))
                 }
@@ -1106,7 +1295,8 @@ private fun DownloadDetailBottomSheet(
                 } else {
                     val isDownloading = item.status == DownloadStatus.DOWNLOADING ||
                         item.status == DownloadStatus.QUEUED ||
-                        item.status == DownloadStatus.PROBING
+                        item.status == DownloadStatus.PROBING ||
+                        item.status == DownloadStatus.MOVING
                     AccentPillButton(
                         onClick = if (isDownloading) onPause else onResume,
                         modifier = Modifier.weight(1f),

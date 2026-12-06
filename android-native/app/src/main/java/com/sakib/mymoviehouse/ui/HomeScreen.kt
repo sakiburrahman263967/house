@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +89,7 @@ import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
+import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.viewmodel.CatalogExplorerState
 import com.sakib.mymoviehouse.viewmodel.HomeCategoryFilter
 import com.sakib.mymoviehouse.viewmodel.HomeUiState
@@ -124,6 +126,12 @@ fun HomeScreen(
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val explorerState by viewModel.explorerState.collectAsStateWithLifecycle()
     val repoGroupModal by viewModel.repoGroupModal.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current.applicationContext
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        AppStartupCoordinator.onFirstHomeFrameDrawn(appContext)
+    }
 
     Column(
         modifier = modifier

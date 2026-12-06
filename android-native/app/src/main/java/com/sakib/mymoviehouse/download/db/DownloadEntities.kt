@@ -10,6 +10,7 @@ enum class DownloadStatus {
     PROBING,
     DOWNLOADING,
     PAUSED,
+    MOVING,
     COMPLETED,
     FAILED,
 }
@@ -43,6 +44,10 @@ data class DownloadItemEntity(
     val sourceName: String = "",
     val hostName: String = "",
     val connectionCount: Int = 8,
+    val saveLocationType: String = "APP_PRIMARY",
+    val saveTreeUri: String? = null,
+    val finalUri: String? = null,
+    val finalPath: String? = null,
 )
 
 @Entity(

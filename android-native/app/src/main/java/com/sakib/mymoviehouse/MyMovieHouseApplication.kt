@@ -5,33 +5,23 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
-import com.sakib.mymoviehouse.data.local.LocalSourcesStore
-import com.sakib.mymoviehouse.data.local.PersistentApiCache
-import com.sakib.mymoviehouse.data.local.PrefsStore
-import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
-import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
+import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.NetworkUtils
-
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * Application entry point initializing SharedPreferences store, persistent API/addon disk cache,
- * Coil image memory+disk cache, native .cs3 DexClassLoader runtime, and local 127.0.0.1:8080 CloudStream proxy.
+ * Application entry point delegating storage/cache initialization to [AppStartupCoordinator] on IO
+ * so Application.onCreate stays fast on the main thread, while heavy warmups run after the first Home frame.
  */
 class MyMovieHouseApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        PrefsStore.init(this)
+        AppStartupCoordinator.onProcessStart()
         NetworkUtils.init(this)
-        PersistentApiCache.init(this)
-        HttpCacheRepository.init(this)
-        LocalSourcesStore.init(this)
-        CloudstreamPluginLoader.init(this)
-        Thread { LocalCloudstreamProxy.ensureStarted() }.start()
+        AppStartupCoordinator.startCoreStorageInit(this)
     }
 
     override fun newImageLoader(): ImageLoader {

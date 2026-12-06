@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicReference
 class RustDownloadAdapter(
     private val downloadDao: DownloadDao,
     private val bridge: RustEngineBridge = PlatformRustEngineBridge,
-    private val fallbackFactory: (DownloadDao) -> DownloaderEngine = { dao -> SegmentDownloader(dao) },
+    private val onFinalizeStage: (suspend (DownloadItemEntity, File, Long) -> Boolean)? = null,
+    private val fallbackFactory: (DownloadDao) -> DownloaderEngine = { dao -> SegmentDownloader(dao, onFinalizeStage = onFinalizeStage) },
     private val perHostCapProvider: () -> Int = { PrefsStore.downloadHostCap.value },
 ) : DownloaderEngine {
 
@@ -84,6 +85,14 @@ class RustDownloadAdapter(
             AppLogger.dlWarn("rust download rejected id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
             downloadDao.updateFailed(item.id, reason)
             return@withContext false
+        }
+
+        val preStagedFile = File(item.targetFilePath)
+        if (onFinalizeStage != null && preStagedFile.exists() && preStagedFile.length() > 0L &&
+            (item.totalBytes <= 0L || preStagedFile.length() == item.totalBytes)
+        ) {
+            AppLogger.dl("rust resuming SAF finalize from existing staging file id=${item.id} size=${preStagedFile.length()}")
+            return@withContext onFinalizeStage.invoke(item, preStagedFile, preStagedFile.length())
         }
 
         if (!bridge.isAvailable()) {
@@ -256,13 +265,18 @@ class RustDownloadAdapter(
 
             when (outcome) {
                 is Outcome.Done -> {
-                    val finalSize = File(outcome.path).takeIf { it.exists() }?.length()
+                    val outFile = File(outcome.path)
+                    val finalSize = outFile.takeIf { it.exists() }?.length()
                         ?: latestTotalBytes.coerceAtLeast(0L)
-                    downloadDao.updateProgress(item.id, finalSize)
-                    downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
-                    runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
-                    AppLogger.dl("rust COMPLETED id=${item.id} size=$finalSize file=${File(outcome.path).name}")
-                    true
+                    if (onFinalizeStage != null) {
+                        onFinalizeStage.invoke(item, outFile, finalSize)
+                    } else {
+                        downloadDao.updateProgress(item.id, finalSize)
+                        downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
+                        runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
+                        AppLogger.dl("rust COMPLETED id=${item.id} size=$finalSize file=${outFile.name}")
+                        true
+                    }
                 }
 
                 is Outcome.Error -> {

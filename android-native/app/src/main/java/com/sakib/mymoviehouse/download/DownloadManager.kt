@@ -5,7 +5,10 @@ import android.os.Environment
 import android.os.StatFs
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.Episode
+import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
+import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
+import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.download.db.DownloadDatabase
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.download.db.DownloadSegmentEntity
@@ -15,9 +18,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -25,12 +31,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 data class DeviceStorageInfo(
     val totalBytes: Long,
     val freeBytes: Long,
     val usedByDownloadsBytes: Long,
+    val locationLabel: String = "Phone storage",
 )
 
 data class NetworkSpeedStats(
@@ -39,9 +47,39 @@ data class NetworkSpeedStats(
     val fallbackWifiOnly: Boolean = false,
 )
 
+data class SkippedBatchItem(
+    val episode: Episode,
+    val epTag: String,
+    val reason: String,
+)
+
+data class BatchEnqueueSummary(
+    val seriesTitle: String,
+    val totalSelected: Int,
+    val startedCount: Int,
+    val skippedItems: List<SkippedBatchItem>,
+    val targetQuality: String,
+    val targetLanguage: String,
+    val sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
+    val saveLocationType: SaveLocationType?,
+    val saveTreeUri: String?,
+    val posterUrl: String?,
+    val meta: Meta?,
+    val repositoryRef: HomeRepository?,
+    val verifyFn: (suspend (ResolvedStream, Episode) -> ResolvedStream?)?,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 object DownloadManager {
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    /**
+     * Application-lifetime scope so batch fetching & enqueuing survives closing sheets/DetailScreen.
+     */
+    val appScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    val downloadScope: CoroutineScope get() = appScope
+    private val scope = appScope
+
+    private val reservedTargetPaths = mutableSetOf<String>()
 
     private val _speedMap = MutableStateFlow<Map<String, Long>>(emptyMap())
     val speedMap: StateFlow<Map<String, Long>> = _speedMap.asStateFlow()
@@ -52,22 +90,64 @@ object DownloadManager {
     private val _connectionsMap = MutableStateFlow<Map<String, Int>>(emptyMap())
     val connectionsMap: StateFlow<Map<String, Int>> = _connectionsMap.asStateFlow()
 
+    private val _moveProgressMap = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val moveProgressMap: StateFlow<Map<String, Int>> = _moveProgressMap.asStateFlow()
+
+    private val _batchResult = MutableStateFlow<BatchEnqueueSummary?>(null)
+    val batchResult: StateFlow<BatchEnqueueSummary?> = _batchResult.asStateFlow()
+
+    private val _locationUnavailableBanner = MutableStateFlow<String?>(null)
+    val locationUnavailableBanner: StateFlow<String?> = _locationUnavailableBanner.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
     val aggregateSpeedBps: StateFlow<Long> = _speedMap
         .map { map -> map.values.sum() }
         .stateIn(scope, SharingStarted.Eagerly, 0L)
 
+    fun dismissBatchResult() {
+        _batchResult.value = null
+    }
+
+    fun markStorageUnavailableCleared() {
+        _locationUnavailableBanner.value = null
+    }
+
+    fun notifyLocationError(reason: String) {
+        _locationUnavailableBanner.value = reason
+        _snackbarEvents.tryEmit(reason)
+    }
+
+    fun emitSnackbar(message: String) {
+        if (message.isNotBlank()) {
+            _snackbarEvents.tryEmit(message)
+        }
+    }
+
+    fun updateMoveProgress(itemId: String, pct: Int) {
+        val current = _moveProgressMap.value.toMutableMap()
+        current[itemId] = pct.coerceIn(0, 100)
+        _moveProgressMap.value = current
+    }
+
+    fun clearMoveProgress(itemId: String) {
+        val current = _moveProgressMap.value.toMutableMap()
+        current.remove(itemId)
+        _moveProgressMap.value = current
+    }
+
     fun getDownloadDir(context: Context): File {
-        val customLoc = PrefsStore.downloadStorageLocation.value.trim()
-        val baseDir = if (customLoc.isNotBlank()) {
-            File(customLoc)
-        } else {
-            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+        val resolved = StorageVolumeHelper.resolveCurrentLocation(context)
+        val dir = when (resolved) {
+            is ResolvedSaveLocation.Available -> resolved.stagingDir
+            is ResolvedSaveLocation.Unavailable -> resolved.fallbackPrimary?.stagingDir
+                ?: File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir, "MMH_Downloads")
         }
-        val target = File(baseDir, "MMH_Downloads")
-        if (!target.exists()) {
-            target.mkdirs()
+        if (!dir.exists()) {
+            dir.mkdirs()
         }
-        return target
+        return dir
     }
 
     fun updateProgress(
@@ -107,6 +187,8 @@ object DownloadManager {
         val currentConns = _connectionsMap.value.toMutableMap()
         currentConns.remove(itemId)
         _connectionsMap.value = currentConns
+
+        clearMoveProgress(itemId)
     }
 
     fun observeAllDownloads(context: Context): Flow<List<DownloadItemEntity>> {
@@ -128,7 +210,7 @@ object DownloadManager {
     fun enqueueDownload(context: Context, item: DownloadItemEntity) {
         val appCtx = context.applicationContext
         val cleanUrl = item.streamUrl.trim()
-        AppLogger.dl("enqueueDownload id=${item.id} title=${item.title} host=${AppLogger.maskUrl(cleanUrl)}")
+        AppLogger.dl("series-dl: hop=4 enqueueDownload id=${item.id} title=${item.title} host=${AppLogger.maskUrl(cleanUrl)}")
         scope.launch {
             try {
                 val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
@@ -149,22 +231,360 @@ object DownloadManager {
                             updatedAt = System.currentTimeMillis(),
                         )
                     )
+                    emitSnackbar("${item.title}: $invalidReason")
                     return@launch
                 }
+
+                // Location check (never silently falls back)
+                val itemLocType = SaveLocationType.fromPref(item.saveLocationType)
+                val resolvedLoc = StorageVolumeHelper.resolveCurrentLocation(
+                    context = appCtx,
+                    typeOverride = itemLocType,
+                    treeUriOverride = item.saveTreeUri,
+                )
+                if (resolvedLoc is ResolvedSaveLocation.Unavailable) {
+                    AppLogger.dlWarn("enqueueDownload location unavailable id=${item.id}: ${resolvedLoc.reason}")
+                    dao.insertOrUpdateDownload(
+                        item.copy(
+                            status = DownloadStatus.FAILED,
+                            errorMessage = resolvedLoc.reason,
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                    )
+                    notifyLocationError(resolvedLoc.reason)
+                    return@launch
+                }
+
+                val avail = resolvedLoc as ResolvedSaveLocation.Available
+                val spaceErr = StorageVolumeHelper.checkFreeSpaceForDownload(avail, item.totalBytes)
+                if (spaceErr != null) {
+                    AppLogger.dlWarn("enqueueDownload insufficient space id=${item.id}: $spaceErr")
+                    dao.insertOrUpdateDownload(
+                        item.copy(
+                            status = DownloadStatus.FAILED,
+                            errorMessage = spaceErr,
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                    )
+                    emitSnackbar(spaceErr)
+                    return@launch
+                }
+
+                val normalizedType = if (item.type.equals("tv", ignoreCase = true)) "series" else item.type
                 dao.insertOrUpdateDownload(
                     item.copy(
+                        type = normalizedType,
                         streamUrl = cleanUrl,
                         status = DownloadStatus.QUEUED,
                         errorMessage = null,
                         updatedAt = System.currentTimeMillis(),
                     )
                 )
-                AppLogger.dl("Room inserted QUEUED id=${item.id} -> starting DownloadService")
+                AppLogger.dl("series-dl: hop=5 room_insert id=${item.id} loc=${avail.type} host=${AppLogger.maskUrl(cleanUrl)}")
                 DownloadService.startDownload(appCtx, item.id)
+                emitSnackbar("Queued: ${item.episodeLabel?.takeIf { it.isNotBlank() } ?: item.title}")
             } catch (e: Exception) {
-                AppLogger.dlError("enqueueDownload exception id=${item.id}: ${e.localizedMessage}", e)
+                val msg = e.localizedMessage ?: e.javaClass.simpleName
+                AppLogger.dlError("enqueueDownload exception id=${item.id}: $msg", e)
+                emitSnackbar("Download error: $msg")
             }
         }
+    }
+
+    fun enqueueBatch(
+        context: Context,
+        episodes: List<Episode>,
+        meta: Meta?,
+        seriesTitle: String,
+        repository: HomeRepository,
+        targetQuality: String,
+        targetLanguage: String,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
+        initialStreamsByEp: Map<String, List<ResolvedStream>> = emptyMap(),
+        initialFetchStates: Map<String, EpisodeFetchInfo> = emptyMap(),
+        saveLocationType: SaveLocationType? = null,
+        saveTreeUri: String? = null,
+        verifyFn: (suspend (ResolvedStream, Episode) -> ResolvedStream?)? = null,
+    ) = enqueueBatchInAppScope(
+        context = context,
+        episodes = episodes,
+        meta = meta,
+        seriesTitle = seriesTitle,
+        repository = repository,
+        targetQuality = targetQuality,
+        targetLanguage = targetLanguage,
+        sizeRangeSpec = sizeRangeSpec,
+        initialStreamsByEp = initialStreamsByEp,
+        initialFetchStates = initialFetchStates,
+        saveLocationType = saveLocationType,
+        saveTreeUri = saveTreeUri,
+        verifyFn = verifyFn,
+    )
+
+    /**
+     * Application-scoped batch download launcher for ALL ticked episodes.
+     * Continues fetching any still-loading episodes even after sheet/screen closes, validates each stream,
+     * checks chosen save location & free space, inserts ALL queued rows atomically BEFORE starting DownloadService,
+     * and surfaces a detailed result summary in both snackbar and Downloads "Batch result" card.
+     */
+    fun enqueueBatchInAppScope(
+        context: Context,
+        episodes: List<Episode>,
+        meta: Meta?,
+        seriesTitle: String,
+        repository: HomeRepository,
+        targetQuality: String,
+        targetLanguage: String,
+        sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
+        initialStreamsByEp: Map<String, List<ResolvedStream>> = emptyMap(),
+        initialFetchStates: Map<String, EpisodeFetchInfo> = emptyMap(),
+        saveLocationType: SaveLocationType? = null,
+        saveTreeUri: String? = null,
+        verifyFn: (suspend (ResolvedStream, Episode) -> ResolvedStream?)? = null,
+    ) {
+        if (episodes.isEmpty()) {
+            emitSnackbar("No episodes selected for download")
+            return
+        }
+        val appCtx = context.applicationContext
+        val posterFallback = meta?.poster
+
+        appScope.launch {
+            AppLogger.dl(
+                "series-dl: hop=2 enqueueBatchInAppScope title='$seriesTitle' selected=${episodes.size} " +
+                    "q=$targetQuality lang=$targetLanguage range=${String.format(Locale.US, "%.1f-%.1f", sizeRangeSpec.minGb, sizeRangeSpec.maxGb)}GB " +
+                    "strict=${sizeRangeSpec.strictSize} limit=${sizeRangeSpec.limitEnabled}",
+            )
+
+            // 1. Verify chosen save location (never silent fallback)
+            val resolvedLoc = StorageVolumeHelper.resolveCurrentLocation(
+                context = appCtx,
+                typeOverride = saveLocationType,
+                treeUriOverride = saveTreeUri,
+            )
+            if (resolvedLoc is ResolvedSaveLocation.Unavailable) {
+                val skipped = episodes.map { ep ->
+                    SkippedBatchItem(ep, "S${ep.seasonNumber}E${ep.episodeNumber}", resolvedLoc.reason)
+                }
+                _batchResult.value = BatchEnqueueSummary(
+                    seriesTitle = seriesTitle,
+                    totalSelected = episodes.size,
+                    startedCount = 0,
+                    skippedItems = skipped,
+                    targetQuality = targetQuality,
+                    targetLanguage = targetLanguage,
+                    sizeRangeSpec = sizeRangeSpec,
+                    saveLocationType = saveLocationType,
+                    saveTreeUri = saveTreeUri,
+                    posterUrl = posterFallback,
+                    meta = meta,
+                    repositoryRef = repository,
+                    verifyFn = verifyFn,
+                )
+                notifyLocationError(resolvedLoc.reason)
+                AppLogger.dlWarn("batch: selected=${episodes.size} planned=0 skipped=${episodes.size}(location_unavailable) enqueued=0")
+                return@launch
+            }
+            val availLoc = resolvedLoc as ResolvedSaveLocation.Available
+
+            // 2. Finish fetching any episodes that were still loading, waiting slow addons, or unfetched
+            val mergedStreams = initialStreamsByEp.toMutableMap()
+            val mergedStates = initialFetchStates.toMutableMap()
+            val pendingEps = episodes.filter { ep ->
+                val st = mergedStates[ep.id]?.state
+                st == null ||
+                    st == EpisodeFetchState.IDLE ||
+                    st == EpisodeFetchState.LOADING ||
+                    st == EpisodeFetchState.WAITING_SLOW
+            }
+            if (pendingEps.isNotEmpty()) {
+                AppLogger.dl("series-dl: hop=2 finishing background fetch for ${pendingEps.size}/${episodes.size} pending episodes")
+                emitSnackbar("Preparing ${episodes.size} episodes (finding ${pendingEps.size} remaining sources)...")
+                val fetchedStates = BatchPlanner.fetchSourcesWithStatus(
+                    episodes = pendingEps,
+                    meta = meta,
+                    repository = repository,
+                    concurrency = 3,
+                    timeoutMs = 25_000L,
+                    slowThresholdMs = 8_000L,
+                )
+                fetchedStates.forEach { (epId, info) ->
+                    mergedStates[epId] = info
+                    mergedStreams[epId] = info.streams
+                }
+            }
+
+            // 3. Plan batch using unified BatchPlanner / BatchSelectionPlanner
+            val batchRange = BatchPlanner.SizeRange(sizeRangeSpec.minGb, sizeRangeSpec.maxGb)
+            val plan = BatchPlanner.planBatch(
+                episodes = episodes,
+                streamsByEpisodeId = mergedStreams,
+                targetQuality = targetQuality,
+                targetLanguage = targetLanguage,
+                sizeRange = batchRange,
+                strictSize = sizeRangeSpec.strictSize,
+                limitEnabled = sizeRangeSpec.limitEnabled,
+                fetchStates = mergedStates,
+                freeSpaceBytes = availLoc.freeBytes,
+            )
+
+            // 4. Verify stale-cache streams & build entities with collision-free target paths
+            val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+            val existingDbPaths = runCatching { dao.getKnownTargetPaths().toMutableSet() }.getOrDefault(mutableSetOf())
+            val queuedItems = mutableListOf<DownloadItemEntity>()
+            val skippedList = mutableListOf<SkippedBatchItem>()
+
+            for (epPlan in plan.items) {
+                val ep = epPlan.episode
+                val epTag = "S${ep.seasonNumber}E${ep.episodeNumber}"
+                val candidate = epPlan.chosenStream
+                if (candidate == null) {
+                    skippedList.add(SkippedBatchItem(ep, epTag, epPlan.reason))
+                    AppLogger.dlWarn("batch-item: ep=$epTag state=skipped reason=${epPlan.reason}")
+                    continue
+                }
+
+                val verifiedStream = try {
+                    if (verifyFn != null && candidate.fromStaleCache) {
+                        verifyFn.invoke(candidate, ep)
+                    } else {
+                        candidate
+                    }
+                } catch (e: Exception) {
+                    AppLogger.dlWarn("series-dl: verifyStreamBeforeStart threw for $epTag: ${e.message}")
+                    null
+                }
+
+                if (verifiedStream == null) {
+                    val reason = "Cached stream unavailable or expired"
+                    skippedList.add(SkippedBatchItem(ep, epTag, reason))
+                    AppLogger.dlWarn("batch-item: ep=$epTag state=skipped reason=$reason")
+                    continue
+                }
+
+                val url = verifiedStream.playableUrl.trim()
+                val badUrlReason = when {
+                    !url.startsWith("http://", true) && !url.startsWith("https://", true) ->
+                        "Not a direct HTTP/HTTPS link"
+                    url.contains(".m3u8", true) || verifiedStream.isHls || verifiedStream.isEmbed ->
+                        "No downloadable source (only embed/HLS)"
+                    else -> null
+                }
+                if (badUrlReason != null) {
+                    skippedList.add(SkippedBatchItem(ep, epTag, badUrlReason))
+                    AppLogger.dlWarn("batch-item: ep=$epTag state=skipped reason=$badUrlReason")
+                    continue
+                }
+
+                val entity = buildDownloadItem(
+                    context = appCtx,
+                    stream = verifiedStream,
+                    title = seriesTitle,
+                    type = "series",
+                    posterUrl = ep.stillPath ?: posterFallback,
+                    seasonNumber = ep.seasonNumber,
+                    episodeNumber = ep.episodeNumber,
+                    episodeLabel = "S${ep.seasonNumber}E${ep.episodeNumber} ${ep.name.ifBlank { "Episode ${ep.episodeNumber}" }}",
+                    extraExistingPaths = existingDbPaths,
+                    resolvedLoc = availLoc,
+                )
+                existingDbPaths.add(entity.targetFilePath)
+                queuedItems.add(entity)
+                AppLogger.dl(
+                    "batch-item: ep=$epTag state=queued reason=${epPlan.reason} id=${entity.id} " +
+                        "host=${AppLogger.maskUrl(url)} loc=${availLoc.type}",
+                )
+            }
+
+            // 5. Free-space pre-check for total batch against CHOSEN location
+            val totalNeededBytes = queuedItems.sumOf { if (it.totalBytes > 0L) it.totalBytes else 0L }
+            val batchSpaceErr = StorageVolumeHelper.checkFreeSpaceForDownload(availLoc, totalNeededBytes)
+            if (batchSpaceErr != null && queuedItems.isNotEmpty()) {
+                val allSkipped = queuedItems.map { item ->
+                    val ep = episodes.firstOrNull {
+                        it.seasonNumber == item.seasonNumber && it.episodeNumber == item.episodeNumber
+                    } ?: Episode(id = item.id, episodeNumber = item.episodeNumber ?: 0, seasonNumber = item.seasonNumber ?: 1, name = item.title)
+                    SkippedBatchItem(ep, "S${item.seasonNumber ?: 1}E${item.episodeNumber ?: 0}", batchSpaceErr)
+                } + skippedList
+                _batchResult.value = BatchEnqueueSummary(
+                    seriesTitle = seriesTitle,
+                    totalSelected = episodes.size,
+                    startedCount = 0,
+                    skippedItems = allSkipped,
+                    targetQuality = targetQuality,
+                    targetLanguage = targetLanguage,
+                    sizeRangeSpec = sizeRangeSpec,
+                    saveLocationType = availLoc.type,
+                    saveTreeUri = availLoc.treeUriString,
+                    posterUrl = posterFallback,
+                    meta = meta,
+                    repositoryRef = repository,
+                    verifyFn = verifyFn,
+                )
+                emitSnackbar(batchSpaceErr)
+                AppLogger.dlWarn("batch: selected=${episodes.size} planned=${queuedItems.size} skipped=${allSkipped.size}(insufficient_space) enqueued=0")
+                return@launch
+            }
+
+            // 6. Atomic Room batch insert BEFORE starting DownloadService (fixes multi-slot empty dequeue race!)
+            if (queuedItems.isNotEmpty()) {
+                dao.insertDownloads(queuedItems)
+                AppLogger.dl("series-dl: hop=5 room_insert batch count=${queuedItems.size} -> starting DownloadService")
+                DownloadService.startDownload(appCtx, queuedItems.first().id)
+            }
+
+            val reasonsCompact = skippedList.take(3).joinToString("; ") { "${it.epTag} ${it.reason}" }
+            AppLogger.dl(
+                "batch: selected=${episodes.size} planned=${plan.items.count { it.chosenStream != null }} " +
+                    "skipped=${skippedList.size}($reasonsCompact) enqueued=${queuedItems.size}",
+            )
+
+            _batchResult.value = BatchEnqueueSummary(
+                seriesTitle = seriesTitle,
+                totalSelected = episodes.size,
+                startedCount = queuedItems.size,
+                skippedItems = skippedList,
+                targetQuality = targetQuality,
+                targetLanguage = targetLanguage,
+                sizeRangeSpec = sizeRangeSpec,
+                saveLocationType = availLoc.type,
+                saveTreeUri = availLoc.treeUriString,
+                posterUrl = posterFallback,
+                meta = meta,
+                repositoryRef = repository,
+                verifyFn = verifyFn,
+            )
+
+            val summaryMsg = buildString {
+                append("Started ${queuedItems.size} of ${episodes.size} episodes")
+                if (skippedList.isNotEmpty()) {
+                    val firstTwo = skippedList.take(2).joinToString(", ") { "${it.epTag} ${it.reason}" }
+                    val more = if (skippedList.size > 2) " (+${skippedList.size - 2} more)" else ""
+                    append(". ${skippedList.size} skipped: $firstTwo$more")
+                }
+            }
+            emitSnackbar(summaryMsg)
+        }
+    }
+
+    fun retrySkippedBatchItems(context: Context) {
+        val current = _batchResult.value ?: return
+        val repo = current.repositoryRef ?: return
+        if (current.skippedItems.isEmpty()) return
+        val epsToRetry = current.skippedItems.map { it.episode }
+        enqueueBatchInAppScope(
+            context = context,
+            episodes = epsToRetry,
+            meta = current.meta,
+            seriesTitle = current.seriesTitle,
+            repository = repo,
+            targetQuality = current.targetQuality,
+            targetLanguage = current.targetLanguage,
+            sizeRangeSpec = current.sizeRangeSpec,
+            saveLocationType = current.saveLocationType,
+            saveTreeUri = current.saveTreeUri,
+            verifyFn = current.verifyFn,
+        )
     }
 
     fun pauseDownload(context: Context, downloadId: String) {
@@ -201,9 +621,13 @@ object DownloadManager {
             }
             val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
             val item = dao.getDownloadById(downloadId)
-            if (item != null && deleteFiles) {
-                runCatching { File(item.partFilePath).delete() }
-                runCatching { File(item.targetFilePath).delete() }
+            if (item != null) {
+                synchronized(reservedTargetPaths) {
+                    reservedTargetPaths.remove(item.targetFilePath)
+                }
+                if (deleteFiles) {
+                    StorageVolumeHelper.deleteStoredMedia(appCtx, item)
+                }
             }
             dao.deleteDownload(downloadId)
         }
@@ -259,8 +683,7 @@ object DownloadManager {
                 val completed = dao.getCompletedDownloads().firstOrNull() ?: emptyList()
                 completed.forEach { item ->
                     if (deleteFiles) {
-                        runCatching { File(item.targetFilePath).delete() }
-                        runCatching { File(item.partFilePath).delete() }
+                        StorageVolumeHelper.deleteStoredMedia(appCtx, item)
                     }
                     dao.deleteDownload(item.id)
                 }
@@ -269,10 +692,21 @@ object DownloadManager {
     }
 
     suspend fun getStorageInfo(context: Context): DeviceStorageInfo = withContext(Dispatchers.IO) {
-        val dir = getDownloadDir(context)
+        val resolved = StorageVolumeHelper.resolveCurrentLocation(context)
+        val dir = when (resolved) {
+            is ResolvedSaveLocation.Available -> resolved.stagingDir
+            is ResolvedSaveLocation.Unavailable -> resolved.fallbackPrimary?.stagingDir ?: getDownloadDir(context)
+        }
         val stat = StatFs(dir.absolutePath)
         val totalBytes = stat.blockCountLong * stat.blockSizeLong
-        val freeBytes = stat.availableBlocksLong * stat.blockSizeLong
+        val freeBytes = when (resolved) {
+            is ResolvedSaveLocation.Available -> resolved.freeBytes.takeIf { it > 0L } ?: (stat.availableBlocksLong * stat.blockSizeLong)
+            is ResolvedSaveLocation.Unavailable -> stat.availableBlocksLong * stat.blockSizeLong
+        }
+        val label = when (resolved) {
+            is ResolvedSaveLocation.Available -> resolved.displayLabel
+            is ResolvedSaveLocation.Unavailable -> resolved.reason
+        }
 
         var usedBytes = 0L
         dir.listFiles()?.forEach { file ->
@@ -285,6 +719,7 @@ object DownloadManager {
             totalBytes = totalBytes,
             freeBytes = freeBytes,
             usedByDownloadsBytes = usedBytes,
+            locationLabel = label,
         )
     }
 
@@ -297,35 +732,60 @@ object DownloadManager {
         seasonNumber: Int? = null,
         episodeNumber: Int? = null,
         episodeLabel: String? = null,
+        extraExistingPaths: Set<String> = emptySet(),
+        resolvedLoc: ResolvedSaveLocation.Available? = null,
     ): DownloadItemEntity {
-        val downloadDir = getDownloadDir(context)
-        val cleanTitle = DownloadEngine.cleanFilename(title)
+        val activeLoc = resolvedLoc ?: when (val r = StorageVolumeHelper.resolveCurrentLocation(context)) {
+            is ResolvedSaveLocation.Available -> r
+            is ResolvedSaveLocation.Unavailable -> r.fallbackPrimary
+        }
+        val downloadDir = activeLoc?.stagingDir ?: getDownloadDir(context)
+        if (!downloadDir.exists()) downloadDir.mkdirs()
+
+        val normalizedType = if (type.equals("tv", ignoreCase = true)) "series" else type
+        val safeTitle = title.ifBlank { "Untitled" }
+        val cleanTitle = DownloadEngine.cleanFilename(safeTitle)
         val cleanQuality = DownloadEngine.cleanFilename(stream.qualityBadge).ifBlank { "HD" }
         val cleanHost = DownloadEngine.maskHostName(stream.playableUrl)
         val itemId = UUID.randomUUID().toString()
         val shortId = itemId.take(6)
 
-        val fileBaseName = if (type == "series" && seasonNumber != null && episodeNumber != null) {
+        val fileBaseName = if (normalizedType == "series" && seasonNumber != null && episodeNumber != null) {
             "${cleanTitle}_S${seasonNumber}E${episodeNumber}_${cleanQuality}"
         } else {
             "${cleanTitle}_${cleanQuality}"
         }
 
-        val defaultTarget = File(downloadDir, "$fileBaseName.mp4")
-        val targetFile = if (defaultTarget.exists()) {
-            File(downloadDir, "${fileBaseName}_$shortId.mp4")
-        } else {
-            defaultTarget
+        val targetFile = synchronized(reservedTargetPaths) {
+            val defaultTarget = File(downloadDir, "$fileBaseName.mp4")
+            val collision = defaultTarget.exists() ||
+                defaultTarget.absolutePath in reservedTargetPaths ||
+                defaultTarget.absolutePath in extraExistingPaths
+            val chosen = if (collision) {
+                File(downloadDir, "${fileBaseName}_$shortId.mp4")
+            } else {
+                defaultTarget
+            }
+            reservedTargetPaths.add(chosen.absolutePath)
+            chosen
         }
         // Always keep .part path unique per download ID so retries or mirrors never corrupt each other
         val partFile = File(downloadDir, "${fileBaseName}_$shortId.mp4.part")
 
-        val initialSize = com.sakib.mymoviehouse.data.remote.StreamUrlResolver.parseSizeBytes(stream.sizeBadge)
+        val initialSize = DownloadEngine.extractStreamSizeBytes(stream)
+            .takeIf { it > 0L } ?: StreamUrlResolver.parseSizeBytes(stream.sizeBadge)
+
+        val requestedSaveType = resolvedLoc?.type ?: SaveLocationType.fromPref(PrefsStore.saveLocationType.value)
+        val requestedTreeUri = if (requestedSaveType == SaveLocationType.SAF) {
+            resolvedLoc?.treeUriString ?: PrefsStore.saveTreeUri.value.takeIf { it.isNotBlank() }
+        } else null
+        val saveType = requestedSaveType
+        val treeUri = requestedTreeUri
 
         return DownloadItemEntity(
             id = itemId,
-            title = title,
-            type = type,
+            title = safeTitle,
+            type = normalizedType,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
             episodeLabel = episodeLabel,
@@ -346,6 +806,8 @@ object DownloadManager {
             connectionCount = PrefsStore.downloadConnections.value,
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
+            saveLocationType = saveType.prefValue,
+            saveTreeUri = treeUri,
         )
     }
 }

@@ -21,8 +21,12 @@ import com.sakib.mymoviehouse.data.remote.ResolvedTrailer
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.remote.YouTubioClient
 import com.sakib.mymoviehouse.data.repository.HomeRepository
+import com.sakib.mymoviehouse.download.BatchPlanner
 import com.sakib.mymoviehouse.download.DownloadEngine
 import com.sakib.mymoviehouse.download.DownloadManager
+import com.sakib.mymoviehouse.download.EpisodeFetchInfo
+import com.sakib.mymoviehouse.download.SaveLocationType
+import com.sakib.mymoviehouse.download.SizeRangeReducer
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
@@ -526,7 +530,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     if (resolvedBatch.isNotEmpty()) {
                         val merged = (_uiState.value.streams + resolvedBatch)
                         val autoPick = _uiState.value.selectedStreamUrl
-                            ?: StreamUrlResolver.sortStreamsForResourceBox(merged, null).firstOrNull { it.isPlayable }?.playableUrl
+                            ?: pickPreferredStreamUrl(merged, isSeries)
                         val sorted = StreamUrlResolver.sortStreamsForResourceBox(merged, autoPick)
                         AppLogger.streams("retryFailedSource batch=${resolvedBatch.size} total=${sorted.size}")
                         _uiState.value = _uiState.value.copy(
@@ -807,6 +811,54 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         }
     }
 
+    private fun pickPreferredStreamUrl(
+        streams: List<ResolvedStream>,
+        isSeries: Boolean,
+    ): String? {
+        val prefQ = PrefsStore.preferredQuality.value
+            .takeIf { !it.equals("auto", ignoreCase = true) && it.isNotBlank() }
+            ?: PrefsStore.downloadQuality.value
+        val prefLang = PrefsStore.preferredAudio.value
+            .takeIf { !it.equals("auto", ignoreCase = true) && it.isNotBlank() }
+            ?: "Both"
+        val spec = PrefsStore.getSizeRangeSpec(prefQ, isSeries)
+        val picked = DownloadEngine.pickBestStreamingSource(
+            streams = streams,
+            targetQuality = SizeRangeReducer.canonicalQualityKey(prefQ),
+            targetLanguage = prefLang,
+            isSeries = isSeries,
+            sizeRangeSpec = spec,
+        )?.stream
+        return picked?.playableUrl
+            ?: StreamUrlResolver.sortStreamsForResourceBox(streams, null).firstOrNull { it.isPlayable }?.playableUrl
+    }
+
+    suspend fun fetchSourcesForBatchPreview(
+        episodes: List<Episode>,
+        onEpisodeLoaded: (episodeId: String, info: EpisodeFetchInfo, completed: Int, total: Int) -> Unit,
+    ): Map<String, EpisodeFetchInfo> {
+        return BatchPlanner.fetchSourcesWithStatus(
+            episodes = episodes,
+            meta = _uiState.value.meta,
+            repository = repository,
+            concurrency = 3,
+            timeoutMs = 25_000L,
+            slowThresholdMs = 8_000L,
+            onEpisodeLoaded = onEpisodeLoaded,
+        )
+    }
+
+    suspend fun fetchStreamsForSingleEpisode(episode: Episode): List<ResolvedStream> {
+        val res = BatchPlanner.fetchSourcesWithStatus(
+            episodes = listOf(episode),
+            meta = _uiState.value.meta,
+            repository = repository,
+            concurrency = 1,
+            timeoutMs = 8000L,
+        )
+        return res[episode.id]?.streams.orEmpty()
+    }
+
     fun enqueueSeasonBatchDownloads(
         context: Context,
         episodes: List<Episode>,
@@ -815,72 +867,51 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         minGb: Double = 0.7,
         maxGb: Double = 3.0,
         strictSize: Boolean = false,
+        limitEnabled: Boolean = true,
+        initialStreamsByEp: Map<String, List<ResolvedStream>> = emptyMap(),
+        initialFetchStates: Map<String, EpisodeFetchInfo> = emptyMap(),
+        saveLocationType: SaveLocationType? = null,
+        saveTreeUri: String? = null,
     ) {
-        if (episodes.isEmpty()) return
+        if (episodes.isEmpty()) {
+            DownloadManager.emitSnackbar("No episodes selected for download")
+            return
+        }
         val appCtx = context.applicationContext
         val meta = _uiState.value.meta
         val seriesTitle = meta?.displayTitle ?: "Series"
+        val spec = SizeRangeReducer.SizeRangeSpec(
+            quality = SizeRangeReducer.canonicalQualityKey(targetQuality),
+            minMb = (minGb * 1024.0).toInt().coerceAtLeast(100),
+            maxMb = (maxGb * 1024.0).toInt().coerceAtLeast(200),
+            strictSize = strictSize,
+            limitEnabled = limitEnabled,
+        )
+        PrefsStore.setSizeRangeSpec(spec, isSeries = true)
+        AppLogger.dl("series-dl: hop=1 enqueueSeasonBatchDownloads -> appScope title='$seriesTitle' eps=${episodes.size} q=$targetQuality lang=$targetLanguage")
 
-        viewModelScope.launch(Dispatchers.IO) {
-            AppLogger.dl("series-dl: hop=1 enqueueSeasonBatchDownloads started title='$seriesTitle' eps=${episodes.size} q=$targetQuality lang=$targetLanguage range=${minGb}-${maxGb}GB strict=$strictSize")
-            
-            withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(appCtx, "Fetching sources for ${episodes.size} episodes...", android.widget.Toast.LENGTH_SHORT).show()
-            }
-
-            val streamsByEp = BatchPlanner.fetchSourcesForEpisodes(
-                episodes = episodes,
-                meta = meta,
-                repository = repository,
-                concurrency = 3,
-                timeoutMs = 8000L,
-                onProgress = { done, total, epName ->
-                    AppLogger.dl("series-dl: hop=2 batch fetch progress $done/$total ($epName)")
-                },
-            )
-
-            val plan = BatchPlanner.planBatch(
-                episodes = episodes,
-                streamsByEpisodeId = streamsByEp,
-                targetQuality = targetQuality,
-                targetLanguage = targetLanguage,
-                sizeRange = BatchPlanner.SizeRange(minGb, maxGb),
-                strictSize = strictSize,
-            )
-
-            AppLogger.dl("series-dl: hop=3 batch planned inRange=${plan.inRangeCount} outRange=${plan.outRangeCount} skipped=${plan.skippedCount}")
-
-            var enqueuedCount = 0
-            plan.items.forEach { item ->
-                val chosen = item.chosenStream
-                if (chosen != null) {
-                    val dlItem = DownloadManager.buildDownloadItem(
-                        context = appCtx,
-                        stream = chosen,
-                        title = seriesTitle,
-                        type = "series",
-                        posterUrl = item.episode.stillPath ?: meta?.poster,
-                        seasonNumber = item.episode.seasonNumber,
-                        episodeNumber = item.episode.episodeNumber,
-                        episodeLabel = "S${item.episode.seasonNumber}E${item.episode.episodeNumber} ${item.episode.name}",
-                    )
-                    DownloadManager.enqueueDownload(appCtx, dlItem)
-                    enqueuedCount++
-                    AppLogger.dl("series-dl: hop=4 enqueued S${item.episode.seasonNumber}E${item.episode.episodeNumber} id=${dlItem.id}")
-                } else {
-                    AppLogger.dlWarn("series-dl: hop=4 skipped S${item.episode.seasonNumber}E${item.episode.episodeNumber}: ${item.reason}")
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                val msg = if (enqueuedCount > 0) {
-                    "Enqueued $enqueuedCount of ${episodes.size} episodes"
-                } else {
-                    "No downloadable episodes enqueued (check size range or sources)"
-                }
-                android.widget.Toast.makeText(appCtx, msg, android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        DownloadManager.enqueueBatch(
+            context = appCtx,
+            episodes = episodes,
+            meta = meta,
+            seriesTitle = seriesTitle,
+            repository = repository,
+            targetQuality = targetQuality,
+            targetLanguage = targetLanguage,
+            sizeRangeSpec = spec,
+            initialStreamsByEp = initialStreamsByEp,
+            initialFetchStates = initialFetchStates,
+            saveLocationType = saveLocationType,
+            saveTreeUri = saveTreeUri,
+            verifyFn = { stream, ep ->
+                val streamBase = meta?.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                    ?: meta?.id?.ifBlank { currentId }
+                    ?: currentId
+                val epTargetId = ep.id.takeIf { it.isNotBlank() }
+                    ?: "$streamBase:${ep.seasonNumber}:${ep.episodeNumber}"
+                verifyStreamBeforeStart(stream, forDownload = true, targetIdOverride = epTargetId)
+            },
+        )
     }
 
     fun openActorCredits(actor: CastMember) {
@@ -943,12 +974,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 }.getOrDefault(emptyList())
             }
             try {
+                val isSeriesTarget = type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)
                 val onBatchCallback: suspend (List<com.sakib.mymoviehouse.data.model.Stream>) -> Unit = { batch ->
                     val resolvedBatch = batch.mapNotNull { StreamUrlResolver.resolve(it) }
                     if (resolvedBatch.isNotEmpty()) {
                         val merged = (_uiState.value.streams + resolvedBatch)
                         val autoPick = _uiState.value.selectedStreamUrl
-                            ?: StreamUrlResolver.sortStreamsForResourceBox(merged, null).firstOrNull { it.isPlayable }?.playableUrl
+                            ?: pickPreferredStreamUrl(merged, isSeriesTarget)
                         val sorted = StreamUrlResolver.sortStreamsForResourceBox(merged, autoPick)
                         AppLogger.streams("onStreamsBatch raw=${batch.size} resolved=${resolvedBatch.size} displayed=${sorted.size}")
                         _uiState.value = _uiState.value.copy(
@@ -983,7 +1015,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
 
                 val allResolved = _uiState.value.streams + rawStreams.mapNotNull { StreamUrlResolver.resolve(it) }
                 val finalSelected = _uiState.value.selectedStreamUrl
-                    ?: StreamUrlResolver.sortStreamsForResourceBox(allResolved, null).firstOrNull { it.isPlayable }?.playableUrl
+                    ?: pickPreferredStreamUrl(allResolved, isSeriesTarget)
                 val sortedFinal = StreamUrlResolver.sortStreamsForResourceBox(allResolved, finalSelected)
                 AppLogger.streams("loadStreams complete id=$streamId raw=${rawStreams.size} totalDisplayed=${sortedFinal.size} playable=${sortedFinal.count { it.isPlayable }}")
                 val subs = subsDeferred.await()

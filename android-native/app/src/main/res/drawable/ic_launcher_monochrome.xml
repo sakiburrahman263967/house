@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Single-color silhouette inside 108dp safe zone for Android 13+ themed icons -->
+    <!-- Water droplet -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 C54,24 59.5,30.2 59.5,33.2 C59.5,36.2 57.0,38.7 54,38.7 C51.0,38.7 48.5,36.2 48.5,33.2 C48.5,30.2 54,24 54,24 Z" />
+
+    <!-- Film-strip roof with sprocket cutouts via evenOdd -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M27,55.5 L52,39.5 Q54,38 56,39.5 L81,55.5 L76.5,61 L54,46.5 L31.5,61 Z M32.5,54.2 L35.2,52.5 L36.7,54.7 L34,56.5 Z M39,50 L41.7,48.2 L43.2,50.5 L40.5,52.2 Z M45.5,45.8 L48.2,44 L49.7,46.3 L47,48 Z M59.8,44 L62.5,45.8 L61,48 L58.3,46.3 Z M66.3,48.2 L69,50 L67.5,52.2 L64.8,50.5 Z M72.8,52.5 L75.5,54.2 L74,56.5 L71.3,54.7 Z" />
+
+    <!-- House silhouette with doorway & play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M36,57 L54,45.5 L72,57 L72,77 Q72,81 68,81 L40,81 Q36,81 36,77 Z M45,64 Q45,60 49,60 L59,60 Q63,60 63,64 L63,81 L45,81 Z" />
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M51.2,65.8 Q51.2,64.3 52.5,65.0 L58.8,68.6 Q60.1,69.4 58.8,70.2 L52.5,73.8 Q51.2,74.5 51.2,73.0 Z" />
+</vector>

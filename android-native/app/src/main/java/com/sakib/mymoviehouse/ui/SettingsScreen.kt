@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,16 +42,23 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SdCard
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -83,8 +91,15 @@ import com.sakib.mymoviehouse.data.model.CloudStreamRepo
 import com.sakib.mymoviehouse.data.model.PRESET_ADDONS
 import com.sakib.mymoviehouse.data.model.PRESET_CLOUDSTREAM_REPOS
 import com.sakib.mymoviehouse.data.model.ProviderResourceItem
+import com.sakib.mymoviehouse.download.AppStorageVolume
 import com.sakib.mymoviehouse.download.DeviceStorageInfo
+import com.sakib.mymoviehouse.download.DownloadEngine
 import com.sakib.mymoviehouse.download.DownloadManager
+import com.sakib.mymoviehouse.download.ResolvedSaveLocation
+import com.sakib.mymoviehouse.download.SaveLocationType
+import com.sakib.mymoviehouse.download.SizeRangeReducer
+import com.sakib.mymoviehouse.download.StorageVolumeHelper
+import com.sakib.mymoviehouse.ui.components.QualitySizeLangPicker
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
 import com.sakib.mymoviehouse.ui.components.SpatialBrandingFooter
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
@@ -124,6 +139,8 @@ fun SettingsScreen(
     val dlRetryCount by viewModel.downloadRetryCount.collectAsStateWithLifecycle()
     val dlStallTimeout by viewModel.downloadStallTimeout.collectAsStateWithLifecycle()
     val dlStorageLocation by viewModel.downloadStorageLocation.collectAsStateWithLifecycle()
+    val dlSaveLocTypeRaw by viewModel.saveLocationType.collectAsStateWithLifecycle()
+    val dlSaveTreeUriRaw by viewModel.saveTreeUri.collectAsStateWithLifecycle()
     val dlWifiOnlyHosts by viewModel.downloadWifiOnlyHosts.collectAsStateWithLifecycle()
     val dlEngine by viewModel.downloadEngine.collectAsStateWithLifecycle()
     val dlTestUrl by viewModel.downloadTestUrl.collectAsStateWithLifecycle()
@@ -962,45 +979,49 @@ fun SettingsScreen(
                             )
                         }
 
-                        Text("Preferred Download Quality", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("4K", "1080p", "720p", "480p").forEach { q ->
-                                val selected = dlQuality.equals(q, ignoreCase = true)
-                                GlassPillButton(
-                                    onClick = { viewModel.setDownloadQuality(q) },
-                                    containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
-                                    borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
-                                ) {
-                                    Text(
-                                        q,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
+                        var rangeIsSeries by remember { mutableStateOf(true) }
+                        val sizeRangeVer by PrefsStore.sizeRangeVersion.collectAsStateWithLifecycle()
+                        val dlRangeSpec = remember(dlQuality, rangeIsSeries, sizeRangeVer) {
+                            PrefsStore.getSizeRangeSpec(dlQuality, rangeIsSeries)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Default Quality, Size Range & Audio", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(true to "Series", false to "Movies").forEach { (isSer, lbl) ->
+                                    val sel = rangeIsSeries == isSer
+                                    GlassPillButton(
+                                        onClick = { rangeIsSeries = isSer },
+                                        containerColor = if (sel) GlassColors.AccentCyan.copy(alpha = 0.25f) else GlassColors.GlassFill,
+                                        borderColor = if (sel) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                    ) {
+                                        Text(
+                                            text = lbl,
+                                            color = if (sel) Color.White else GlassColors.TextSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
-
-                        Text("Preferred Download Audio", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Both", "Hindi", "English").forEach { lang ->
-                                val selected = dlAudio.equals(lang, ignoreCase = true)
-                                GlassPillButton(
-                                    onClick = { viewModel.setDownloadAudio(lang) },
-                                    containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.3f) else GlassColors.GlassFill,
-                                    borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
-                                ) {
-                                    Text(
-                                        lang,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
+                        QualitySizeLangPicker(
+                            selectedQuality = SizeRangeReducer.canonicalQualityKey(dlQuality),
+                            selectedLang = dlAudio,
+                            sizeRangeSpec = dlRangeSpec,
+                            isSeries = rangeIsSeries,
+                            onQualitySelected = { nextQ, _ ->
+                                viewModel.setDownloadQuality(nextQ)
+                            },
+                            onSizeRangeChanged = { /* already persisted in PrefsStore via QualitySizeLangPicker */ },
+                            onLangSelected = { nextLang ->
+                                viewModel.setDownloadAudio(nextLang)
+                            },
+                        )
 
                         Text("Connections per Download (Work-Stealing)", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1261,21 +1282,170 @@ fun SettingsScreen(
                             )
                         }
 
+                        // Q2: Save Location Radio Picker (Internal App / SD Card App / Custom SAF Folder)
+                        val activeSaveType = SaveLocationType.fromPref(dlSaveLocTypeRaw)
+                        var appVolumes by remember { mutableStateOf<List<AppStorageVolume>>(emptyList()) }
+                        var resolvedSaveLoc by remember { mutableStateOf<ResolvedSaveLocation?>(null) }
+                        var safFolderStatus by remember { mutableStateOf<String?>(null) }
+
+                        LaunchedEffect(dlSaveLocTypeRaw, dlSaveTreeUriRaw, state.activeGroup) {
+                            appVolumes = runCatching { StorageVolumeHelper.getAppStorageVolumes(context) }.getOrDefault(emptyList())
+                            resolvedSaveLoc = runCatching {
+                                StorageVolumeHelper.resolveCurrentLocation(
+                                    context = context,
+                                    typeOverride = activeSaveType,
+                                    treeUriOverride = dlSaveTreeUriRaw.takeIf { it.isNotBlank() },
+                                )
+                            }.getOrNull()
+                            storageInfo = runCatching { DownloadManager.getStorageInfo(context) }.getOrNull()
+                            safFolderStatus = if (dlSaveTreeUriRaw.isNotBlank()) {
+                                val check = runCatching {
+                                    StorageVolumeHelper.inspectSafTreeUri(context, Uri.parse(dlSaveTreeUriRaw))
+                                }.getOrNull()
+                                if (check != null && check.accessible) {
+                                    "${check.folderDisplayName} (free ${DownloadEngine.formatReadableBytes(check.freeBytes)})"
+                                } else {
+                                    check?.errorReason ?: "Selected folder unavailable"
+                                }
+                            } else null
+                        }
+
+                        val safTreePicker = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.OpenDocumentTree(),
+                        ) { uri: Uri? ->
+                            if (uri != null) {
+                                val persisted = StorageVolumeHelper.persistSafPermission(context, uri)
+                                if (persisted) {
+                                    viewModel.setSaveLocation(SaveLocationType.SAF.prefValue, uri.toString())
+                                    DownloadManager.markStorageUnavailableCleared()
+                                }
+                            }
+                        }
+
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = 12.dp,
-                            borderColor = GlassColors.GlassBorder,
+                            borderColor = if (resolvedSaveLoc is ResolvedSaveLocation.Unavailable) {
+                                GlassColors.Rose
+                            } else {
+                                GlassColors.GlassBorder
+                            },
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Download Folder & Storage", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text(downloadDirPath, color = GlassColors.AccentCyan, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Save location", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+
+                                (resolvedSaveLoc as? ResolvedSaveLocation.Unavailable)?.let { unavail ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(GlassColors.Rose.copy(alpha = 0.15f))
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Warning, null, tint = GlassColors.Rose, modifier = Modifier.size(16.dp))
+                                        Text(unavail.reason, color = GlassColors.Rose, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+
+                                // App volumes (Phone storage + SD card if present)
+                                appVolumes.forEach { vol ->
+                                    val isSel = activeSaveType == vol.type
+                                    val freeStr = DownloadEngine.formatReadableBytes(vol.freeBytes)
+                                    Surface(
+                                        onClick = {
+                                            viewModel.setSaveLocation(vol.type.prefValue, null)
+                                            DownloadManager.markStorageUnavailableCleared()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSel) GlassColors.Accent.copy(alpha = 0.2f) else GlassColors.GlassFill,
+                                        border = BorderStroke(1.dp, if (isSel) GlassColors.Accent else GlassColors.GlassBorder),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            RadioButton(
+                                                selected = isSel,
+                                                onClick = null,
+                                                colors = RadioButtonDefaults.colors(selectedColor = GlassColors.AccentCyan),
+                                            )
+                                            Icon(
+                                                imageVector = if (vol.type == SaveLocationType.APP_SD) Icons.Filled.SdCard else Icons.Filled.Storage,
+                                                contentDescription = null,
+                                                tint = GlassColors.AccentCyan,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${vol.label} (free $freeStr)",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = "Files in app storage are deleted if the app is uninstalled.",
+                                                    color = GlassColors.TextTertiary,
+                                                    fontSize = 10.sp,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Custom SAF Folder
+                                val isSafSel = activeSaveType == SaveLocationType.SAF
+                                Surface(
+                                    onClick = { safTreePicker.launch(null) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSafSel) GlassColors.AccentCyan.copy(alpha = 0.18f) else GlassColors.GlassFill,
+                                    border = BorderStroke(1.dp, if (isSafSel) GlassColors.AccentCyan else GlassColors.GlassBorder),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        RadioButton(
+                                            selected = isSafSel,
+                                            onClick = null,
+                                            colors = RadioButtonDefaults.colors(selectedColor = GlassColors.AccentCyan),
+                                        )
+                                        Icon(Icons.Filled.Folder, null, tint = GlassColors.Gold, modifier = Modifier.size(18.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Choose folder...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = safFolderStatus ?: "Pick Movies/, Download/, or an SD folder via system picker",
+                                                color = if (isSafSel && resolvedSaveLoc is ResolvedSaveLocation.Unavailable) {
+                                                    GlassColors.Rose
+                                                } else {
+                                                    GlassColors.AccentCyan
+                                                },
+                                                fontSize = 10.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = "Choose a folder (Movies or Download) if you want to see the files in your file manager.",
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 10.sp,
+                                )
+
                                 val freeLabel = storageInfo?.let { formatStorageSize(it.freeBytes) } ?: "Checking..."
                                 val usedLabel = storageInfo?.let { formatStorageSize(it.usedByDownloadsBytes) } ?: "--"
                                 Text(
-                                    "Free space: $freeLabel • Used by downloads: $usedLabel",
+                                    text = "Staging dir: $downloadDirPath\nFree: $freeLabel • App cache/downloads used: $usedLabel",
                                     color = GlassColors.TextTertiary,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                 )
                             }
                         }

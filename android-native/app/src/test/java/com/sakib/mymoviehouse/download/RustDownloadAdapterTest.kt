@@ -43,8 +43,27 @@ class RustDownloadAdapterTest {
         override suspend fun getNextQueuedDownload(): DownloadItemEntity? =
             items.values.firstOrNull { it.status == DownloadStatus.QUEUED }
 
+        override suspend fun countPendingQueueItems(): Int =
+            items.values.count {
+                it.status == DownloadStatus.QUEUED ||
+                    it.status == DownloadStatus.PROBING ||
+                    it.status == DownloadStatus.DOWNLOADING ||
+                    it.status == DownloadStatus.MOVING
+            }
+
+        override suspend fun getKnownTargetPaths(): List<String> =
+            items.values.filter { it.status != DownloadStatus.FAILED }.map { it.targetFilePath }
+
+        override suspend fun getAllReferencedFilePaths(): List<String> =
+            items.values.flatMap { listOf(it.partFilePath, it.targetFilePath) }.distinct()
+
         override suspend fun insertOrUpdateDownload(item: DownloadItemEntity) {
             items[item.id] = item
+            syncFlow()
+        }
+
+        override suspend fun insertDownloads(items: List<DownloadItemEntity>) {
+            items.forEach { this.items[it.id] = it }
             syncFlow()
         }
 
@@ -94,6 +113,26 @@ class RustDownloadAdapterTest {
 
         override suspend fun updateProgress(id: String, downloaded: Long, updatedAt: Long) {
             items[id]?.let { items[id] = it.copy(downloadedBytes = downloaded, updatedAt = updatedAt) }
+            syncFlow()
+        }
+
+        override suspend fun updateFinalMoveResult(
+            id: String,
+            status: DownloadStatus,
+            finalUri: String?,
+            finalPath: String?,
+            downloadedBytes: Long,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    status = status,
+                    finalUri = finalUri,
+                    finalPath = finalPath,
+                    downloadedBytes = downloadedBytes,
+                    updatedAt = updatedAt,
+                )
+            }
             syncFlow()
         }
 

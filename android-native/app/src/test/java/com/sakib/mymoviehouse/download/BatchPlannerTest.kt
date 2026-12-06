@@ -196,4 +196,101 @@ class BatchPlannerTest {
         assertEquals(EpisodePlanStatus.NO_DOWNLOADABLE_SOURCE, plan.items[0].status)
         assertTrue(plan.items[0].reason.contains("No downloadable", ignoreCase = true))
     }
+
+    @Test
+    fun `ten episode batch keeps every episode planned including non-matching families and late fetched`() {
+        val episodes = (1..10).map { Episode(id = "ep$it", episodeNumber = it, seasonNumber = 1, name = "E$it") }
+        val streamsByEp = linkedMapOf<String, List<ResolvedStream>>()
+        // First 3 share [PSA], remaining 7 have [FLUX] / [YTS] - NONE may be dropped!
+        episodes.forEach { ep ->
+            val group = if (ep.episodeNumber <= 3) "[PSA]" else "[OTHER${ep.episodeNumber}]"
+            streamsByEp[ep.id] = listOf(
+                fakeStream(
+                    url = "https://cdn.example.com/e${ep.episodeNumber}.mp4",
+                    sizeBadge = "1.5 GB",
+                    detailsLine = "Dark.S01E${ep.episodeNumber}.1080p $group",
+                )
+            )
+        }
+
+        val plan = BatchPlanner.planBatch(
+            episodes = episodes,
+            streamsByEpisodeId = streamsByEp,
+            targetQuality = "1080p",
+            targetLanguage = "English",
+            sizeRange = BatchPlanner.SizeRange(0.7, 3.0),
+            strictSize = false,
+        )
+
+        assertEquals(10, plan.items.size)
+        assertTrue(plan.items.all { it.chosenStream != null })
+        assertTrue(plan.items.drop(3).all { it.sourceFamilyNote == "different source" })
+    }
+
+    @Test
+    fun `1_9 GB fake 4K stream is rejected when real 4K exists and warned if sole fallback`() {
+        val ep = Episode(id = "ep1", episodeNumber = 1, seasonNumber = 1, name = "Secrets")
+        val fake4k = fakeStream(
+            url = "https://cdn.example.com/dark_s1e1_fake4k.mp4",
+            quality = "4K",
+            sizeBadge = "1.94 GB",
+            detailsLine = "Dark 4K UHD",
+        )
+        val real4k = fakeStream(
+            url = "https://cdn.example.com/dark_s1e1_2160p.mp4",
+            quality = "4K",
+            sizeBadge = "4.80 GB",
+            detailsLine = "Dark.S01E01.2160p.WEB-DL",
+        )
+
+        val range4k = BatchPlanner.SizeRange(2.0, 8.0)
+        val withReal = BatchPlanner.planBatch(
+            episodes = listOf(ep),
+            streamsByEpisodeId = mapOf("ep1" to listOf(fake4k, real4k)),
+            targetQuality = "4K",
+            targetLanguage = "English",
+            sizeRange = range4k,
+            strictSize = false,
+        )
+        assertEquals(real4k.playableUrl, withReal.items[0].chosenStream?.playableUrl)
+        assertEquals(EpisodePlanStatus.READY, withReal.items[0].status)
+
+        val onlyFake = BatchPlanner.planBatch(
+            episodes = listOf(ep),
+            streamsByEpisodeId = mapOf("ep1" to listOf(fake4k)),
+            targetQuality = "4K",
+            targetLanguage = "English",
+            sizeRange = range4k,
+            strictSize = false,
+        )
+        assertNotNull(onlyFake.items[0].chosenStream)
+        assertTrue(onlyFake.items[0].qualityWarning?.contains("maybe not real 4K", ignoreCase = true) == true)
+    }
+
+    @Test
+    fun `planSingleItem shares identical size-range and truth rules for movie and single episode`() {
+        val fake4k = fakeStream(
+            url = "https://cdn.example.com/movie_fake4k.mp4",
+            quality = "4K",
+            sizeBadge = "1.9 GB",
+            detailsLine = "Movie 4K",
+        )
+        val real1080 = fakeStream(
+            url = "https://cdn.example.com/movie_1080.mp4",
+            quality = "1080p",
+            sizeBadge = "2.5 GB",
+            detailsLine = "Movie.1080p.WEB-DL",
+        )
+        val spec = SizeRangeReducer.autoRangeForQuality("4K", isSeries = false)
+        val moviePlan = BatchPlanner.planSingleItem(
+            title = "Movie",
+            streams = listOf(fake4k, real1080),
+            targetQuality = "4K",
+            targetLanguage = "English",
+            sizeRangeSpec = spec,
+            isSeries = false,
+        )
+        assertNotNull(moviePlan.chosenStream)
+        assertEquals(real1080.playableUrl, moviePlan.chosenStream?.playableUrl)
+    }
 }

@@ -954,6 +954,10 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun setDownloadEngine(engine: String) = PrefsStore.setDownloadEngine(engine)
     fun setDownloadTestUrl(url: String) = PrefsStore.setDownloadTestUrl(url)
 
+    val saveLocationType: StateFlow<String> = PrefsStore.saveLocationType
+    val saveTreeUri: StateFlow<String> = PrefsStore.saveTreeUri
+    fun setSaveLocation(type: String, treeUri: String?) = PrefsStore.setSaveLocation(type, treeUri)
+
     fun runDownloadSelfTest(
         context: Context,
         testUrl: String,

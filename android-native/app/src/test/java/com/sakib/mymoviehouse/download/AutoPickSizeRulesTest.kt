@@ -225,4 +225,33 @@ class AutoPickSizeRulesTest {
         assertNotNull(picked720)
         assertEquals(healthy720.playableUrl, picked720?.stream?.playableUrl)
     }
+
+    @Test
+    fun `quality truth flags 1_9 GB 4K stream and prefers real 4K in streaming auto-pick`() {
+        val fake4k = fakeStream(
+            url = "https://cdn.example.com/ep1_1.9gb.mp4",
+            quality = "4K",
+            sizeBadge = "1.94 GB",
+            detailsLine = "Dark 4K",
+        )
+        val real4k = fakeStream(
+            url = "https://cdn.example.com/ep1_real4k.mp4",
+            quality = "4K",
+            sizeBadge = "5.2 GB",
+            detailsLine = "Dark.S01E01.2160p.WEB-DL",
+        )
+
+        val truthFake = SizeRangeReducer.inspectQualityTruth(fake4k, 2_083_059_138L, isSeries = true)
+        assertTrue(truthFake.isSuspicious4KLabel)
+
+        val picked = DownloadEngine.pickBestStreamingSource(
+            streams = listOf(fake4k, real4k),
+            targetQuality = "4K",
+            targetLanguage = "English",
+            isSeries = true,
+            sizeRangeSpec = SizeRangeReducer.autoRangeForQuality("4K", isSeries = true),
+        )
+        assertNotNull(picked)
+        assertEquals(real4k.playableUrl, picked?.stream?.playableUrl)
+    }
 }

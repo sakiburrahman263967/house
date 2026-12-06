@@ -36,6 +36,8 @@ data class ResolvedStream(
     val ytId: String? = null,
     val copyableLink: String? = null,
     val fromStaleCache: Boolean = false,
+    val bingeGroup: String? = null,
+    val videoSizeBytes: Long = 0L,
 ) {
     val headersJson: String
         get() = if (headers.isEmpty()) "" else Gson().toJson(headers)
@@ -335,6 +337,8 @@ object StreamUrlResolver {
             ytId = ytKey,
             copyableLink = copyableLink,
             fromStaleCache = stream.fromStaleCache,
+            bingeGroup = stream.behaviorHints?.bingeGroup,
+            videoSizeBytes = stream.videoSizeBytes(),
         )
     }
 

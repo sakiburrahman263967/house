@@ -50,6 +50,7 @@ class SegmentDownloader(
         .followRedirects(true)
         .followSslRedirects(true)
         .build(),
+    private val onFinalizeStage: (suspend (com.sakib.mymoviehouse.download.db.DownloadItemEntity, File, Long) -> Boolean)? = null,
 ) : DownloaderEngine {
 
     private val isPaused = AtomicBoolean(false)
@@ -167,6 +168,14 @@ class SegmentDownloader(
             val targetFile = File(item.targetFilePath)
             val partFile = File(item.partFilePath)
             targetFile.parentFile?.mkdirs()
+
+            // If a SAF move failed previously, the staged targetFile already has the full bytes -> jump straight to move!
+            if (onFinalizeStage != null && targetFile.exists() && targetFile.length() > 0L &&
+                (item.totalBytes <= 0L || targetFile.length() == item.totalBytes)
+            ) {
+                AppLogger.dl("resuming SAF finalize from existing staging file id=${item.id} size=${targetFile.length()}")
+                return@withContext onFinalizeStage.invoke(item, targetFile, targetFile.length())
+            }
 
             // Verify entity consistency on resume (ETag / Last-Modified / Content-Length mismatch resets stale segments)
             var dbSegments = downloadDao.getSegmentsForDownload(item.id)
@@ -401,6 +410,9 @@ class SegmentDownloader(
                 if (targetFile.exists()) targetFile.delete()
                 val renamed = partFile.renameTo(targetFile)
                 if (renamed) {
+                    if (onFinalizeStage != null) {
+                        return@withContext onFinalizeStage.invoke(item, targetFile, finalSize)
+                    }
                     downloadDao.updateProgress(item.id, finalSize)
                     downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
                     runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
@@ -886,6 +898,9 @@ class SegmentDownloader(
                 if (targetFile.exists()) targetFile.delete()
                 val renamed = partFile.renameTo(targetFile)
                 if (renamed) {
+                    if (onFinalizeStage != null) {
+                        return@withContext onFinalizeStage.invoke(item, targetFile, downloaded)
+                    }
                     downloadDao.updateProgress(item.id, downloaded)
                     downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
                     AppLogger.dl("single-connection COMPLETED id=${item.id} bytes=$downloaded")
