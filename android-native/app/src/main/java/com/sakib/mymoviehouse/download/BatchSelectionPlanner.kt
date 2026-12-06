@@ -25,7 +25,8 @@ object DownloadServiceStopPolicy {
  * Enforces Stage 1 rules:
  * - Direct HTTP/HTTPS downloadable sources only (never embed/HLS/torrent)
  * - Clean filter (rejects CAM/HDCAM/TS/SCR/sample/hardcoded subs unless nothing else exists)
- * - Exact quality matching (never silently substitutes another quality; suggests [nextBestQuality])
+ * - Exact quality matching (never silently substitutes another quality, except a
+ *   fake 4K label, which falls back to the best genuine quality; suggests [nextBestQuality])
  * - Quality Truth verification (flags misleading 4K tags far below genuine 4K window)
  * - Per-quality MB size range with closest-fallback vs strict skip
  * - Source type scoring (BluRay > WEB-DL > WEBRip) + direct link + addon order + middle-of-range proximity
@@ -411,13 +412,43 @@ object BatchSelectionPlanner {
             )
         }
 
-        // Strict Quality matching: NEVER silently pick another quality
+        // Strict Quality matching: NEVER silently pick another quality.
+        // One exception — Quality Truth: a "4K" label far below the genuine
+        // 4K size window is not real 4K. If every 4K match is fake, fall back
+        // to the best genuine quality available (1080p, then 720p, then 480p)
+        // instead of downloading a mislabelled file. A fake 4K is only kept
+        // when nothing else exists (sole fallback, with its warning).
         val qualityMatches = downloadable.filter { c ->
             val sz = extractSizeBytes(c)
             val (parsedQ, _, _) = inspectQuality(c, sz, isSeries)
             parsedQ.equals(targetQ, ignoreCase = true)
         }
-        if (qualityMatches.isEmpty()) {
+        val effectiveMatches = run {
+            if (!targetQ.equals("4K", ignoreCase = true) || qualityMatches.isEmpty()) {
+                return@run qualityMatches
+            }
+            val genuine = qualityMatches.filter { c ->
+                val sz = extractSizeBytes(c)
+                val (_, tooSmall, _) = inspectQuality(c, sz, isSeries)
+                !tooSmall
+            }
+            if (genuine.isNotEmpty()) return@run genuine
+            val fallbackQ = listOf("1080p", "720p", "480p").firstOrNull { q ->
+                downloadable.any { c ->
+                    val sz = extractSizeBytes(c)
+                    val (parsedQ, _, _) = inspectQuality(c, sz, isSeries)
+                    parsedQ.equals(q, ignoreCase = true)
+                }
+            }
+            if (fallbackQ != null) {
+                downloadable.filter { c ->
+                    val sz = extractSizeBytes(c)
+                    val (parsedQ, _, _) = inspectQuality(c, sz, isSeries)
+                    parsedQ.equals(fallbackQ, ignoreCase = true)
+                }
+            } else qualityMatches
+        }
+        if (effectiveMatches.isEmpty()) {
             val reason = "No $targetQ source (different quality available)"
             return EpisodeChoice(
                 episodeId = ep.episodeId,
@@ -432,8 +463,8 @@ object BatchSelectionPlanner {
         }
 
         // Clean filter: reject CAM/TS/SCR/sample/hardcoded subs unless nothing else exists
-        val clean = qualityMatches.filterNot(::isDirty)
-        val poolAfterDirty = clean.ifEmpty { qualityMatches }
+        val clean = effectiveMatches.filterNot(::isDirty)
+        val poolAfterDirty = clean.ifEmpty { effectiveMatches }
 
         // Language preference filter
         val langMatched = poolAfterDirty.filter { matchesLanguage(it, targetLang) }
@@ -471,6 +502,9 @@ object BatchSelectionPlanner {
             score += (20 - c.addonOrderIndex.coerceIn(0, 20))
 
             if (matchesLanguage(c, targetLang)) score += 90
+            // "Both" means Hindi AND English: a dual/multi-audio source delivers
+            // both, so it must beat a single-language source on an equal footing.
+            if (targetLang.equals("Both", ignoreCase = true) && (c.isDualAudio || c.isMultiAudio)) score += 90
             if (!isDirty(c)) score += 120
             if (tooSmall4K) score -= 240
 
