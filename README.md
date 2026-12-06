@@ -1,37 +1,92 @@
-# My Movie House
+<div align="center">
 
-[![Android CI/CD](https://github.com/sakiburrahman263967/MY-MOVIE-HOUSE/actions/workflows/android.yml/badge.svg)](https://github.com/sakiburrahman263967/MY-MOVIE-HOUSE/actions/workflows/android.yml)
-![Kotlin](https://img.shields.io/badge/Kotlin-1.9.22-7F52FF?logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.02-4285F4?logo=jetpackcompose&logoColor=white)
-![minSdk](https://img.shields.io/badge/minSdk-26%20(Android%208.0%2B)-3DDC84?logo=android&logoColor=white)
-![License](https://img.shields.io/badge/License-See%20Notice-lightgrey)
+<img src="docs/assets/banner.svg" alt="MyMovieHouse" width="100%">
 
-Standalone native Kotlin & Jetpack Compose Stremio-compatible media hub and downloader for Android—built for fast streaming, multi-connection downloads, and offline playback with a Liquid Glass spatial UI.
+<br>
+
+**A fast, native Android media hub and download manager for Stremio-compatible addons.**
+Stream with a PotPlayer-style player, download with multi-connection resumable downloads, and watch offline.
+
+<br>
+
+![Kotlin](https://img.shields.io/badge/Kotlin-1.9.22-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.02-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
+![Media3](https://img.shields.io/badge/Media3-1.3.1-0E7490?style=for-the-badge&logo=android&logoColor=white)
+![minSdk](https://img.shields.io/badge/minSdk-26-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+
+[**Features**](#-features) ·
+[**Screenshots**](#-screenshots) ·
+[**Install**](#-install) ·
+[**How it works**](#-how-it-works) ·
+[**Tech stack**](#-tech-stack) ·
+[**Diagnostics**](#-diagnostics) ·
+[**Security**](#-security) ·
+[**Legal**](#-legal-disclaimer)
+
+</div>
 
 ---
 
-## Features
+## ✨ Highlights
 
-- 🧩 **Stremio-Compatible Addon Manager** — Install addons by manifest URL, toggle individual catalogs, reorder rows, and bulk-import addon lists.
-- 🏠 **Unified Home Rows** — Dynamic catalog shelves populated directly from your enabled addons and configured sources.
-- 🗂️ **Consolidated Resources Box** — Unified per-title stream list grouped by addon with quality, language, and size filters plus per-addon retry.
-- 🎬 **PotPlayer-Style Dual-Engine Player** — Powered by **AndroidX Media3 (ExoPlayer)** and **LibVLC**, featuring video filters, audio modes, quick-switch side panel, and subtitle support.
-- 🎞️ **Auto Trailer Backdrop** — Automatic inline trailer playback on title detail pages with mute toggle and fallback handling.
-- 📺 **Clean Seasons & Episodes Flow** — On-demand season/episode loading (Specials sorted last) so streams are only fetched when you select an episode, plus season batch downloads.
-- ⚡ **Segmented Resumable Downloads** — Multi-connection HTTP Range downloader with smart auto-pick size targets and `Hindi` / `English` / `Both` audio preferences.
-- 📶 **Wi-Fi + Mobile Data Boost** — Opt-in dual-network aggregation (OFF by default with data-usage warning), per-host **BDIX / Wi-Fi-Only** pinning, and automatic cellular-failure fallback.
-- 📂 **Offline Playback** — Dedicated Downloads library to pause, resume, inspect per-network speeds, and play completed files offline.
-- 🔞 **Gated 18+ Section** — Adult catalogs remain separated behind a one-time age confirmation prompt.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>🎬 Watch</h3>
+      One player for everything: Media3 (ExoPlayer) and LibVLC, video filters, audio modes, subtitles, a quick side panel and a fixed, never-scrolling control bar.
+    </td>
+    <td width="33%" valign="top">
+      <h3>⚡ Download</h3>
+      Segmented, resumable HTTP Range downloads with smart quality, language and size picking, built to survive app kills and bad networks.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🧩 Extend</h3>
+      Install any Stremio-compatible addon by manifest URL, bulk-import lists, toggle catalogs and put your Home rows in the order you like.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Screenshots
+## 🚀 Features
 
-> Add your device captures under `docs/screenshots/` using the filenames below to render them automatically.
+### 🔎 Discover
+- 🧩 **Addon manager**: add addons by manifest URL, enable or disable individual catalogs, reorder rows, bulk-import lists, see per-addon health.
+- 🏠 **Home rows**: catalog shelves built from your enabled addons and sources, with cached-first loading.
+- 🔞 **Gated 18+ section**: adult catalogs live in their own tab behind a one-time age confirmation.
 
-| Home | Detail & Resources | Player | Downloads |
+### 📺 Watch
+- 🗂️ **Resources box**: one stream list per title, grouped by addon, with quality, language and size filters and a retry per addon.
+- 🎬 **Dual-engine player**: AndroidX Media3 (ExoPlayer) and LibVLC, with presets, audio modes, equalizer, subtitles, speed and aspect controls.
+- 🎞️ **Auto trailer backdrop**: inline trailer on the details page with mute toggle and graceful fallbacks.
+- 📺 **Clean series flow**: all seasons first, then the episode list, and streams are fetched only after you pick an episode.
+
+### ⬇️ Download
+- ⚡ **Segmented, resumable downloads**: multi-connection Range downloads with ETag/If-Range resume, retry with backoff and stall detection.
+- 🎯 **Smart auto-pick**: choose quality, `Hindi` / `English` / `Both`, and a size range per episode; the app picks the best matching source for each episode.
+- 📶 **Wi-Fi + mobile data boost** *(opt-in, OFF by default)*: uses both networks for one download, with per-host **BDIX / Wi-Fi-only** pinning and automatic fallback.
+- 📂 **Offline library**: pause, resume, inspect speed per network, and play finished files offline.
+
+### 🛡️ Privacy & safety
+- 🔐 Tokenized addon URLs stay on the device and are never printed in logs (host only).
+- 🚫 App data is excluded from cloud backup and device-to-device transfer.
+
+> 🧪 **In progress / experimental:** persistent API cache (stale-while-revalidate) for instant start, an experimental Rust download engine behind a setting, animated launch screen.
+
+---
+
+## 📸 Screenshots
+
+> Put your device captures in `docs/screenshots/` with the file names below and they will show up here.
+
+<div align="center">
+
+| 🏠 Home | 🎞️ Details & Resources | ▶️ Player | ⬇️ Downloads |
 | :---: | :---: | :---: | :---: |
-| ![Home](docs/screenshots/home.png) | ![Detail](docs/screenshots/detail.png) | ![Player](docs/screenshots/player.png) | ![Downloads](docs/screenshots/downloads.png) |
+| <img src="docs/screenshots/home.png" width="200"> | <img src="docs/screenshots/detail.png" width="200"> | <img src="docs/screenshots/player.png" width="200"> | <img src="docs/screenshots/downloads.png" width="200"> |
+
+</div>
 
 ```text
 docs/screenshots/
@@ -43,106 +98,146 @@ docs/screenshots/
 
 ---
 
-## How It Works
+## 📲 Install
 
-```mermaid
-flowchart LR
-    App["My Movie House (Android App)"] -->|"Catalog / Meta / Stream / Subtitles (HTTPS)"| Addons["Stremio Addons & Direct Sources"]
-    Addons -->|"Resolved Streams & Metadata"| Box["Consolidated Resources Box"]
-    Box -->|"Stream URL + Headers"| Player["Dual Player (Media3 / LibVLC)"]
-    Box -->|"HTTP Range Workers"| DL["Segmented Download Engine (Room + OkHttp)"]
-    DL -->|"MP4 / MKV Storage"| Offline["Offline Library & Playback"]
-```
+Download the latest APK from the [**Releases**](../../releases/latest) page of this repository.
 
----
-
-## Tech Stack
-
-| Layer | Technology |
+| Your phone | File to install |
 | :--- | :--- |
-| Language & UI | Kotlin `1.9.22`, Jetpack Compose (BOM `2024.02.00`), Material 3 |
-| Architecture | MVVM (`ViewModel` + Kotlin `StateFlow`), Coroutines `1.7.3` |
-| Media Playback | AndroidX Media3 ExoPlayer `1.3.1`, LibVLC `3.6.0` |
-| Networking & Parsing | OkHttp `4.12.0`, Gson `2.10.1`, Jsoup `1.18.3`, NanoHTTPD `2.3.1` |
-| Persistence | AndroidX Room `2.6.1` (KSP), `SharedPreferences` (`MODE_PRIVATE`) |
-| Images | Coil Compose `2.6.0` |
-| Build & CI | Android Gradle Plugin `8.2.0`, Gradle Kotlin DSL, GitHub Actions |
+| Most modern phones (64-bit) | `app-arm64-v8a-debug.apk` |
+| Older 32-bit phones | `app-armeabi-v7a-debug.apk` |
 
----
+1. Open the APK on your phone and allow *Install unknown apps* for your browser or file manager when asked.
+2. Open the app, allow notifications (needed for download progress), and add your addons from **Settings → Addons**.
 
-## Build & Installation
+<details>
+<summary><b>🛠️ Build from source</b></summary>
 
-### Prebuilt APK (Recommended)
-Download the latest APK directly from the **[GitHub Releases](https://github.com/sakiburrahman263967/MY-MOVIE-HOUSE/releases)** page:
-- **`app-arm64-v8a-debug.apk`** — Modern 64-bit Android phones (most devices)
-- **`app-armeabi-v7a-debug.apk`** — Older 32-bit Android devices
+<br>
 
-### Local Build
-**Requirements:** JDK 17, Android SDK 34 (`minSdk 26`, `targetSdk 34`).
+**Requirements:** JDK 17 and Android SDK 34 (`minSdk 26`, `targetSdk 34`).
 
-1. Configure `android-native/local.properties` with **your own local paths / placeholder values** (never commit this file):
+1. Create `android-native/local.properties` with your own local values. **Never commit this file.**
    ```properties
    sdk.dir=/path/to/Android/Sdk
-   # Example optional placeholders only:
-   MY_MANIFEST_URL=https://example.com/manifest.json
+   # Optional placeholders only:
    TMDB_API_KEY=your_tmdb_v3_api_key_here
    ```
-2. Build and test from `android-native/`:
+2. Build and test:
    ```bash
    cd android-native
    chmod +x gradlew
    ./gradlew testDebugUnitTest
    ./gradlew assembleDebug
    ```
-3. Install the generated `arm64-v8a` APK onto your connected device:
+3. Install on a connected device:
    ```bash
    adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
    ```
 
+</details>
+
 ---
 
-## Logging & Diagnostics
+## 🧭 How it works
 
-The centralized `AppLogger` masks tokenized URLs (host-only), auth headers, and API keys while emitting structured tags:
-
-| Tag | Scope |
-| :--- | :--- |
-| `ADDON` | Addon sync, manifest resolution, `META` merges, and `PROVIDERS` scraping |
-| `DL` | Segmented download queue, worker range requests, network binding, and fallbacks |
-| `TRAILER` | YouTubio / TMDB trailer discovery and playback state |
-| `STREAMS` | Stream resolution, host extraction, and playback selection |
-
-Stream filtered logs over ADB:
-```bash
-adb logcat -v time ADDON:D DL:D TRAILER:D STREAMS:D *:S
+```mermaid
+flowchart LR
+    A["📱 MyMovieHouse"] -->|"catalog · meta · stream · subtitles"| B["🧩 Stremio addons<br/>and direct sources"]
+    B --> C["🗂️ Resources box"]
+    C -->|"stream URL + headers"| D["🎬 Player<br/>Media3 / LibVLC"]
+    C -->|"HTTP Range workers"| E["⚡ Segmented<br/>download engine"]
+    E --> F["📂 Offline library"]
+    F --> D
 ```
-*(In-log `META` and `PROVIDERS` diagnostics are emitted under the `ADDON` tag.)*
+
+**Series flow**
+
+```mermaid
+flowchart LR
+    S["Season chips<br/>S1 · S2 · Specials last"] --> E["Episode list"]
+    E -->|"tap an episode"| R["Sources for that episode"]
+    R --> P["▶️ Play"]
+    R --> D["⬇️ Download one source"]
+    S --> B["⬇️ Download season"]
+    B -->|"quality → size range → language"| Q["Best source per episode"]
+```
 
 ---
 
-## Security Notes
+## 🧱 Tech stack
 
-- **Private Storage & Log Masking**: Addon manifest URLs, settings, and download metadata remain strictly on-device in private app storage (`Context.MODE_PRIVATE` SharedPreferences and Room DB). `AppLogger` automatically strips URL paths, query strings, bearer tokens, API keys, and auth headers before writing to `logcat`. *(Note: at-rest `SharedPreferences` are currently standard app-sandbox storage; migrating sensitive preferences to `EncryptedSharedPreferences` is recommended if stronger hardware-backed encryption is desired.)*
-- **Backup & Transfer Exclusion**: `backup_rules.xml` and `data_extraction_rules.xml` exclude `mmh_standalone_prefs.xml`, `mmh_prefs.xml`, `mmh_downloads.db*`, and `keystore` from Android cloud backups and device-to-device transfers.
-- **Repository Hygiene**: Never commit `local.properties`, `.env*`, signing keystores (`*.jks`, `*.keystore`), or tokenized manifest URLs.
-
----
-
-## Legal Disclaimer
-
-My Movie House is an independent client application. It **does not host, upload, index, or distribute** any movies, series, streams, or media files. All catalogs, metadata, and stream links are fetched dynamically at runtime exclusively from third-party Stremio addons and external sources configured or enabled by the user.
-
-Users are solely responsible for the addons/sources they add and for ensuring compliance with all applicable local copyright and media laws. The **18+ section** is strictly intended for consenting adults in jurisdictions where such content is legal and is gated behind a one-time age confirmation.
+| Layer | Technology |
+| :--- | :--- |
+| 🎨 UI | Kotlin `1.9.22`, Jetpack Compose (BOM `2024.02.00`), Material 3 |
+| 🏗️ Architecture | MVVM, `ViewModel` + `StateFlow`, Coroutines `1.7.3` |
+| 🎬 Playback | AndroidX Media3 ExoPlayer `1.3.1`, LibVLC `3.6.0` |
+| 🌐 Network & parsing | OkHttp `4.12.0`, Gson `2.10.1`, Jsoup `1.18.3`, NanoHTTPD `2.3.1` |
+| 💾 Storage | Room `2.6.1` (KSP), `SharedPreferences` |
+| 🖼️ Images | Coil Compose `2.6.0` |
+| 🔧 Build & CI | Android Gradle Plugin `8.2.0`, Gradle Kotlin DSL, GitHub Actions |
 
 ---
 
-## Credits & Open-Source Libraries
+## 🩺 Diagnostics
 
-This app is built using the following open-source libraries:
+The central `AppLogger` masks tokenized URLs (host only), auth headers and API keys, and writes structured tags:
 
-- **[AndroidX Media3 (ExoPlayer)](https://github.com/androidx/media)** — Apache License 2.0
-- **[LibVLC for Android](https://code.videolan.org/videolan/libvlc-android)** — LGPLv2.1+
-- **[OkHttp](https://square.github.io/okhttp/)** — Apache License 2.0
-- **[AndroidX Room](https://developer.android.com/jetpack/androidx/releases/room)** — Apache License 2.0
-- **[Jetpack Compose & AndroidX Material 3](https://developer.android.com/jetpack/compose)** — Apache License 2.0
-- **[Coil](https://coil-kt.github.io/coil/)**, **[Gson](https://github.com/google/gson)**, **[Jsoup](https://jsoup.org/)**, **[NanoHTTPD](https://github.com/NanoHttpd/nanohttpd)**, and **[Kotlinx Coroutines](https://github.com/Kotlin/kotlinx.coroutines)** — Apache 2.0 / MIT / BSD-3-Clause
+| Tag | What it shows |
+| :--- | :--- |
+| `ADDON` | addon sync, manifest resolution, meta merges, provider scraping |
+| `DL` | download queue, range workers, network binding, fallbacks |
+| `TRAILER` | trailer discovery and playback state |
+| `STREAMS` | stream resolution, host extraction, source selection |
+| `CACHE` | cache hits, misses and refreshes (no URLs) |
+
+```bash
+adb logcat -c
+adb logcat -d -s ADDON:D DL:D TRAILER:D STREAMS:D CACHE:D > log.txt
+```
+
+---
+
+## 🔒 Security
+
+- **Private storage & log masking:** addon URLs, settings and download metadata stay on the device in private app storage. Logs never contain URL paths, query strings, bearer tokens or API keys.
+- **Backup exclusion:** backup rules and data-extraction rules exclude preferences, download databases and cache files from cloud backup and device transfers.
+- **Repository hygiene:** never commit `local.properties`, `.env*`, signing keystores (`*.jks`, `*.keystore`) or tokenized manifest URLs. Personal addon links are added through the app (Import list), not stored in source code.
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Addon manager with bulk import and Home row ordering
+- [x] Segmented resumable download engine
+- [x] Season batch downloads with quality, language and size range
+- [ ] Persistent stale-while-revalidate API cache for instant start
+- [ ] Choose where downloads are saved (phone, SD card, custom folder)
+- [ ] Fast-first source ordering with latency probing
+- [ ] Animated launch screen
+- [ ] Experimental Rust download engine
+
+---
+
+## ⚖️ Legal disclaimer
+
+MyMovieHouse is an independent client application. It **does not host, upload, index or distribute** any movies, series, streams or media files. All catalogs, metadata and stream links are fetched at runtime from third-party Stremio addons and external sources that the user configures.
+
+Users are solely responsible for the addons and sources they add and for following the copyright and media laws that apply to them. The **18+ section** is intended only for consenting adults in places where such content is legal and sits behind a one-time age confirmation.
+
+---
+
+## 🙏 Credits & open-source libraries
+
+| Library | License |
+| :--- | :--- |
+| [AndroidX Media3 (ExoPlayer)](https://github.com/androidx/media) | Apache 2.0 |
+| [LibVLC for Android](https://code.videolan.org/videolan/libvlc-android) | LGPL 2.1+ |
+| [OkHttp](https://square.github.io/okhttp/) | Apache 2.0 |
+| [AndroidX Room](https://developer.android.com/jetpack/androidx/releases/room) | Apache 2.0 |
+| [Jetpack Compose & Material 3](https://developer.android.com/jetpack/compose) | Apache 2.0 |
+| [Coil](https://coil-kt.github.io/coil/) · [Gson](https://github.com/google/gson) · [Jsoup](https://jsoup.org/) · [NanoHTTPD](https://github.com/NanoHttpd/nanohttpd) · [Kotlinx Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | Apache 2.0 / MIT / BSD-3-Clause |
+
+<br>
+
+<img src="docs/assets/footer.svg" alt="" width="100%">
