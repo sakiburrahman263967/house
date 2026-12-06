@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="150" viewBox="0 0 1000 150" role="img" aria-label="Sakibur Rahman">
+  <defs>
+    <linearGradient id="nameGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0B4E7A"/>
+      <stop offset="0.5" stop-color="#1FB5C9"/>
+      <stop offset="1" stop-color="#0B4E7A"/>
+    </linearGradient>
+    <linearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="textClip">
+      <text x="500" y="98" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="800" letter-spacing="2">Sakibur Rahman</text>
+    </clipPath>
+  </defs>
+  <text x="500" y="98" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="800" letter-spacing="2" fill="url(#nameGrad)">Sakibur Rahman</text>
+  <g clip-path="url(#textClip)">
+    <rect x="-300" y="0" width="260" height="150" fill="url(#shineGrad)">
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="1300 0" dur="2.8s" begin="0.4s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+</svg>

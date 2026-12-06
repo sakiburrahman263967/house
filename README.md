@@ -248,7 +248,7 @@ Users are solely responsible for the addons and sources they add and for followi
 
 ## 🌐 Connect with me
 
-**Sakibur Rahman**
+<img src="docs/assets/name.svg" alt="Sakibur Rahman" width="520">
 
 [![Facebook](https://img.shields.io/badge/Facebook-1877F2?style=for-the-badge&logo=facebook&logoColor=white)](https://www.facebook.com/profile.php?id=61575507776452)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/sakibur.rahman.0007/)
