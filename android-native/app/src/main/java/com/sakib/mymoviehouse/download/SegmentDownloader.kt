@@ -899,7 +899,7 @@ class SegmentDownloader(
                 val renamed = partFile.renameTo(targetFile)
                 if (renamed) {
                     if (onFinalizeStage != null) {
-                        return@withContext onFinalizeStage.invoke(item, targetFile, downloaded)
+                        return onFinalizeStage.invoke(item, targetFile, downloaded)
                     }
                     downloadDao.updateProgress(item.id, downloaded)
                     downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)

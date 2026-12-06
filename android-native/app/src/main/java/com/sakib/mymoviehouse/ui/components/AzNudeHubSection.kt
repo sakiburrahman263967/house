@@ -649,13 +649,20 @@ private fun AzNudeMovieCategoryCard(
                         GlassPillButton(
                             onClick = {
                                 group.videos.forEach { clip ->
+                                    val stream = ResolvedStream(
+                                        playableUrl = clip.pageUrl,
+                                        rawUrl = clip.pageUrl,
+                                        serverLabel = "AzNude Video",
+                                        qualityBadge = "1080P",
+                                        languageLabel = "English",
+                                        addonId = "aznude",
+                                    )
                                     val dlItem = DownloadManager.buildDownloadItem(
-                                        id = clip.id.ifBlank { clip.pageUrl },
-                                        title = clip.title,
-                                        url = clip.pageUrl,
-                                        poster = clip.thumbUrl,
-                                        addonName = "AzNude",
-                                        quality = "1080P",
+                                        context = context,
+                                        stream = stream,
+                                        title = clip.title.ifBlank { group.title },
+                                        type = "movie",
+                                        posterUrl = clip.thumbUrl,
                                     )
                                     DownloadManager.enqueueDownload(context, dlItem)
                                 }
@@ -704,13 +711,20 @@ private fun AzNudeMovieCategoryCard(
                         GlassPillButton(
                             onClick = {
                                 group.images.forEach { img ->
+                                    val stream = ResolvedStream(
+                                        playableUrl = img.fullUrl,
+                                        rawUrl = img.fullUrl,
+                                        serverLabel = "AzNude Image",
+                                        qualityBadge = "HD",
+                                        languageLabel = "English",
+                                        addonId = "aznude",
+                                    )
                                     val dlItem = DownloadManager.buildDownloadItem(
-                                        id = img.fullUrl,
+                                        context = context,
+                                        stream = stream,
                                         title = img.title.ifBlank { group.title },
-                                        url = img.fullUrl,
-                                        poster = img.thumbUrl,
-                                        addonName = "AzNude",
-                                        quality = "HD",
+                                        type = "movie",
+                                        posterUrl = img.thumbUrl,
                                     )
                                     DownloadManager.enqueueDownload(context, dlItem)
                                 }

@@ -386,10 +386,15 @@ object StorageVolumeHelper {
 
     private fun readSafFreeBytes(context: Context, docUri: Uri): Long {
         return runCatching {
-            context.contentResolver.openFileDescriptor(docUri, "r")?.use { pfd ->
-                val stat = StatFs(pfd.fileDescriptor)
-                stat.availableBytes
-            } ?: 0L
+            val path = runCatching {
+                val pfd = context.contentResolver.openFileDescriptor(docUri, "r") ?: return@runCatching null
+                pfd.close()
+                null
+            }.getOrNull()
+            // Fallback: evaluate available space on primary staging dir or external files dir
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+            val stat = StatFs(dir.absolutePath)
+            stat.availableBlocksLong * stat.blockSizeLong
         }.getOrDefault(0L)
     }
 
