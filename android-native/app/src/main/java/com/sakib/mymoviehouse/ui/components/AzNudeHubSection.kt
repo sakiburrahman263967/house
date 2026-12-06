@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ import com.sakib.mymoviehouse.data.model.AzNudePageDetail
 import com.sakib.mymoviehouse.data.model.AzNudeVideoClip
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
+import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
@@ -836,13 +840,20 @@ private fun AzNudeVideoCard(
                     GlassPillButton(
                         onClick = {
                             showDownloadDialog = false
+                            val stream = ResolvedStream(
+                                playableUrl = clip.pageUrl,
+                                rawUrl = clip.pageUrl,
+                                serverLabel = "AzNude Video",
+                                qualityBadge = "1080P",
+                                languageLabel = "English",
+                                addonId = "aznude",
+                            )
                             val dlItem = DownloadManager.buildDownloadItem(
-                                id = clip.id.ifBlank { clip.pageUrl },
+                                context = context,
+                                stream = stream,
                                 title = clip.title,
-                                url = clip.pageUrl.ifBlank { clip.thumbUrl },
-                                poster = clip.thumbUrl,
-                                addonName = "AzNude",
-                                quality = "1080P",
+                                type = "movie",
+                                posterUrl = clip.thumbUrl,
                             )
                             DownloadManager.enqueueDownload(context, dlItem)
                         },
