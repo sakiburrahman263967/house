@@ -171,6 +171,10 @@ fun DetailScreen(
     var singleDownloadEpisodeTarget by remember { mutableStateOf<Episode?>(null) }
     var showSeasonBatchDownloadSheet by remember { mutableStateOf(false) }
     var initialAllSeasonsBatch by remember { mutableStateOf(false) }
+    var showAzBatchDialog by remember { mutableStateOf(false) }
+    var azBatchGroupTitle by remember { mutableStateOf("") }
+    var azBatchLoading by remember { mutableStateOf(false) }
+    var azBatchPlans by remember { mutableStateOf<List<com.sakib.mymoviehouse.download.AzNudeClipPlan>>(emptyList()) }
 
     val isDataSaver = remember(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -785,118 +789,6 @@ fun DetailScreen(
                 }
             }
 
-            var showAzBatchDialog by remember { mutableStateOf(false) }
-            var azBatchGroupTitle by remember { mutableStateOf("") }
-            var azBatchLoading by remember { mutableStateOf(false) }
-            var azBatchPlans by remember { mutableStateOf<List<com.sakib.mymoviehouse.download.AzNudeClipPlan>>(emptyList()) }
-
-            if (showAzBatchDialog) {
-                androidx.compose.ui.window.Dialog(onDismissRequest = { showAzBatchDialog = false }) {
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        contentPadding = 16.dp,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Download Videos: $azBatchGroupTitle",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                            if (azBatchLoading) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    CircularProgressIndicator(color = GlassColors.Rose, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    Text("Resolving direct MP4 links...", color = GlassColors.TextSecondary, fontSize = 12.sp)
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .heightIn(max = 260.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    azBatchPlans.forEach { plan ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(GlassColors.GlassFill)
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text(
-                                                text = plan.clip.title,
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = plan.statusNote,
-                                                color = if (plan.isDownloadable) GlassColors.AccentCyan else GlassColors.Rose,
-                                                fontSize = 10.sp,
-                                            )
-                                            if (plan.downloadableStreams.size > 1) {
-                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    itemsIndexed(plan.downloadableStreams) { _, cand ->
-                                                        val selected = plan.chosenStream?.playableUrl == cand.playableUrl
-                                                        GlassPillButton(
-                                                            onClick = {
-                                                                azBatchPlans = com.sakib.mymoviehouse.download.AzNudeBatchPlanner.applySourceFollowing(
-                                                                    plans = azBatchPlans,
-                                                                    changedClipPageUrl = plan.clip.pageUrl,
-                                                                    selectedStream = cand,
-                                                                )
-                                                            },
-                                                            containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.25f) else GlassColors.GlassFillStrong,
-                                                            borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
-                                                        ) {
-                                                            Text(
-                                                                text = cand.qualityBadge,
-                                                                color = Color.White,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                GlassPillButton(
-                                    onClick = { showAzBatchDialog = false },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Cancel", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
-                                }
-                                val downloadableCount = azBatchPlans.count { it.isDownloadable && it.chosenStream != null }
-                                AccentPillButton(
-                                    enabled = !azBatchLoading && downloadableCount > 0,
-                                    onClick = {
-                                        showAzBatchDialog = false
-                                        viewModel.enqueueAzNudeBatchPlans(context, azBatchPlans)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("Download ($downloadableCount)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             // AZNude Full Movie & Actress Filmography Hub (Movie-Wise Categories + Separated Videos & Images)
             if (isAzNudeItem) {
@@ -1252,6 +1144,114 @@ fun DetailScreen(
 
             item(key = "detail_footer") {
                 SpatialBrandingFooter(modifier = Modifier.padding(horizontal = 20.dp))
+            }
+        }
+    }
+
+    if (showAzBatchDialog) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showAzBatchDialog = false }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Download Videos: $azBatchGroupTitle",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    if (azBatchLoading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(color = GlassColors.Rose, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Resolving direct MP4 links...", color = GlassColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            azBatchPlans.forEach { plan ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(GlassColors.GlassFill)
+                                        .padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = plan.clip.title,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = plan.statusNote,
+                                        color = if (plan.isDownloadable) GlassColors.AccentCyan else GlassColors.Rose,
+                                        fontSize = 10.sp,
+                                    )
+                                    if (plan.downloadableStreams.size > 1) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            itemsIndexed(plan.downloadableStreams) { _, cand ->
+                                                val selected = plan.chosenStream?.playableUrl == cand.playableUrl
+                                                GlassPillButton(
+                                                    onClick = {
+                                                        azBatchPlans = com.sakib.mymoviehouse.download.AzNudeBatchPlanner.applySourceFollowing(
+                                                            plans = azBatchPlans,
+                                                            changedClipPageUrl = plan.clip.pageUrl,
+                                                            selectedStream = cand,
+                                                        )
+                                                    },
+                                                    containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.25f) else GlassColors.GlassFillStrong,
+                                                    borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                                ) {
+                                                    Text(
+                                                        text = cand.qualityBadge,
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassPillButton(
+                            onClick = { showAzBatchDialog = false },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Cancel", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                        val downloadableCount = azBatchPlans.count { it.isDownloadable && it.chosenStream != null }
+                        AccentPillButton(
+                            enabled = !azBatchLoading && downloadableCount > 0,
+                            onClick = {
+                                showAzBatchDialog = false
+                                viewModel.enqueueAzNudeBatchPlans(context, azBatchPlans)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Download ($downloadableCount)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    }
+                }
             }
         }
     }

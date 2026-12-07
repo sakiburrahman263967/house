@@ -96,29 +96,31 @@ class LiveTvViewModel(private val repository: HomeRepository = HomeRepository())
                 val res = withContext(Dispatchers.IO) {
                     repository.fetchIptvChannels(
                         onBatch = { batch ->
-                            batchMutex.withLock {
-                                val existingIds = staged.map { it.id }.toHashSet()
-                                val fresh = batch.filter { existingIds.add(it.id) }
-                                if (fresh.isNotEmpty()) {
-                                    staged.addAll(fresh)
-                                    val curPlaylists = repository.fetchIptvPlaylists()
-                                    val snapshot = buildUiProjection(
-                                        channels = staged.toList(),
-                                        playlists = curPlaylists,
-                                        adultConfirmed = PrefsStore.isAdultConfirmed(),
-                                        selectedCategory = _uiState.value.selectedCategory,
-                                    )
-                                    _uiState.value = _uiState.value.copy(
-                                        isLoading = false,
-                                        allChannels = staged.toList(),
-                                        playlists = curPlaylists,
-                                        adultConfirmed = PrefsStore.isAdultConfirmed(),
-                                        categories = snapshot.categories,
-                                        categoryCounts = snapshot.categoryCounts,
-                                        playlistNames = snapshot.playlistNames,
-                                        playlistCounts = snapshot.playlistCounts,
-                                        playlistCount = curPlaylists.count { it.enabled },
-                                    )
+                            viewModelScope.launch {
+                                batchMutex.withLock {
+                                    val existingIds = staged.map { it.id }.toHashSet()
+                                    val fresh = batch.filter { existingIds.add(it.id) }
+                                    if (fresh.isNotEmpty()) {
+                                        staged.addAll(fresh)
+                                        val curPlaylists = repository.fetchIptvPlaylists()
+                                        val snapshot = buildUiProjection(
+                                            channels = staged.toList(),
+                                            playlists = curPlaylists,
+                                            adultConfirmed = PrefsStore.isAdultConfirmed(),
+                                            selectedCategory = _uiState.value.selectedCategory,
+                                        )
+                                        _uiState.value = _uiState.value.copy(
+                                            isLoading = false,
+                                            allChannels = staged.toList(),
+                                            playlists = curPlaylists,
+                                            adultConfirmed = PrefsStore.isAdultConfirmed(),
+                                            categories = snapshot.categories,
+                                            categoryCounts = snapshot.categoryCounts,
+                                            playlistNames = snapshot.playlistNames,
+                                            playlistCounts = snapshot.playlistCounts,
+                                            playlistCount = curPlaylists.count { it.enabled },
+                                        )
+                                    }
                                 }
                             }
                         },

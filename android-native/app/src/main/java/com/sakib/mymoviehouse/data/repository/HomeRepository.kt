@@ -20,6 +20,7 @@ import com.sakib.mymoviehouse.data.model.CloudStreamReposResponse
 import com.sakib.mymoviehouse.data.model.EmbyServerConfig
 import com.sakib.mymoviehouse.data.model.Episode
 import com.sakib.mymoviehouse.data.model.HomeResponse
+import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.data.model.IptvChannelsResponse
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.model.IptvRefreshResponse

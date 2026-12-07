@@ -1298,7 +1298,6 @@ fun VideoPlayerScreen(
             val host = FastStartPicker.extractHost(activeStreamUrl)
             if (!isOfflineLocal && host.isNotBlank()) {
                 HostLatencyTracker.recordTtff(host, elapsed)
-                PrefsStore.persistHostTtffMedians(HostLatencyTracker.exportSnapshot())
                 AppLogger.streams("ttff host=$host ttffMs=$elapsed engine=$engineName")
             } else if (isOfflineLocal) {
                 AppLogger.player("offline_start engine=$engineName ttffMs=$elapsed")
