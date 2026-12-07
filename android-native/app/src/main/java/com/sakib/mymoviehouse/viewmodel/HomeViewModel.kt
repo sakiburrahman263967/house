@@ -13,6 +13,7 @@ import com.sakib.mymoviehouse.data.model.PRESET_STREAMING_PLATFORMS
 import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
+import com.sakib.mymoviehouse.data.remote.TmdbClient
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.AppLogger
@@ -63,6 +64,12 @@ sealed interface HomeUiState {
 data class PlatformShelfState(
     val category: String = "all",
     val selectedPlatform: PlatformPreset = PRESET_STREAMING_PLATFORMS.first(),
+    val hasUserSelectedPlatform: Boolean = false,
+    val categoryDefs: List<TmdbClient.PlatformCategoryDef> = emptyList(),
+    val categoryRows: Map<String, Catalog> = emptyMap(),
+    val loadingCategoryIds: Set<String> = emptySet(),
+    val categoryErrors: Map<String, String> = emptyMap(),
+    val infoMessage: String? = null,
     val items: List<Meta> = emptyList(),
     val isLoading: Boolean = false,
     val showModal: Boolean = false,
@@ -150,13 +157,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     init {
         load()
         viewModelScope.launch {
-            AppStartupCoordinator.awaitCoreStorageReady()
-            AppStartupCoordinator.awaitFirstHomeFrame()
-            if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                loadPlatformContent(PRESET_STREAMING_PLATFORMS.first())
-            }
-        }
-        viewModelScope.launch {
             combine(
                 LocalSourcesStore.addonsFlow,
                 LocalSourcesStore.sourcesVersionFlow,
@@ -238,8 +238,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     PersistentApiCache.invalidateNamespace("tmdb_catalog")
                     PersistentApiCache.invalidateNamespace("tmdb_platform")
                 }
-                if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                    loadPlatformContent(_platformState.value.selectedPlatform)
+                if (_platformState.value.hasUserSelectedPlatform && PrefsStore.getTmdbApiKey().isNotBlank()) {
+                    loadPlatformContent(_platformState.value.selectedPlatform, forceRefresh = true)
                 }
             }
 
@@ -478,11 +478,17 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         val filtered = if (category == "all") combined else combined.filter { it.category == category }
         val first = filtered.firstOrNull() ?: combined.first()
         _platformState.value = _platformState.value.copy(category = category, selectedPlatform = first)
-        loadPlatformContent(first)
+        if (_platformState.value.hasUserSelectedPlatform) {
+            loadPlatformContent(first)
+        }
     }
 
     fun selectPlatform(platform: PlatformPreset) {
-        _platformState.value = _platformState.value.copy(selectedPlatform = platform)
+        _platformState.value = _platformState.value.copy(
+            selectedPlatform = platform,
+            hasUserSelectedPlatform = true,
+            infoMessage = null,
+        )
         loadPlatformContent(platform)
     }
 
@@ -520,6 +526,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             showAddModal = false,
             category = category,
             selectedPlatform = created,
+            hasUserSelectedPlatform = true,
         )
         loadPlatformContent(created)
     }
@@ -529,24 +536,120 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         if (_platformState.value.selectedPlatform.id == id) {
             val fallback = PRESET_STREAMING_PLATFORMS.first()
             _platformState.value = _platformState.value.copy(selectedPlatform = fallback)
-            loadPlatformContent(fallback)
+            if (_platformState.value.hasUserSelectedPlatform) {
+                loadPlatformContent(fallback)
+            }
         }
     }
 
-    private fun loadPlatformContent(platform: PlatformPreset) {
-        platformJob?.cancel()
-        platformJob = viewModelScope.launch {
-            delay(160)
-            _platformState.value = _platformState.value.copy(isLoading = true)
-            val items = runCatching {
-                repository.fetchPlatformContent(
-                    platformName = platform.name,
-                    category = platform.category,
-                    platformId = platform.id,
-                )
-            }.getOrDefault(emptyList())
-            _platformState.value = _platformState.value.copy(items = items, isLoading = false)
+    fun retryPlatformCategory(categoryId: String) {
+        val st = _platformState.value
+        val platform = st.selectedPlatform
+        val def = st.categoryDefs.firstOrNull { it.id == categoryId } ?: return
+        if (PrefsStore.getTmdbApiKey().isBlank()) {
+            _platformState.value = _platformState.value.copy(
+                infoMessage = "Add a TMDB API key in Settings to browse ${platform.name} categories.",
+            )
+            return
         }
+        viewModelScope.launch {
+            _platformState.value = _platformState.value.copy(
+                loadingCategoryIds = _platformState.value.loadingCategoryIds + categoryId,
+                categoryErrors = _platformState.value.categoryErrors - categoryId,
+            )
+            val res = try {
+                Result.success(
+                    repository.fetchPlatformCategoryRow(
+                        platformName = platform.name,
+                        category = platform.category,
+                        platformId = platform.id,
+                        def = def,
+                        forceRefresh = true,
+                    )
+                )
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Result.failure(e)
+            }
+            applyPlatformCategoryUpdate(categoryId, res, defsOrder = _platformState.value.categoryDefs)
+        }
+    }
+
+    private fun loadPlatformContent(platform: PlatformPreset, forceRefresh: Boolean = false) {
+        platformJob?.cancel()
+        if (PrefsStore.getTmdbApiKey().isBlank()) {
+            _platformState.value = _platformState.value.copy(
+                isLoading = false,
+                categoryDefs = emptyList(),
+                categoryRows = emptyMap(),
+                loadingCategoryIds = emptySet(),
+                categoryErrors = emptyMap(),
+                items = emptyList(),
+                infoMessage = "Add a TMDB API key in Settings to load ${platform.name} categories.",
+            )
+            return
+        }
+        val defs = repository.getPlatformCategoryDefs(
+            platformName = platform.name,
+            category = platform.category,
+            platformId = platform.id,
+        )
+        platformJob = viewModelScope.launch {
+            _platformState.value = _platformState.value.copy(
+                isLoading = true,
+                categoryDefs = defs,
+                categoryRows = emptyMap(),
+                loadingCategoryIds = defs.map { it.id }.toSet(),
+                categoryErrors = emptyMap(),
+                items = emptyList(),
+                infoMessage = null,
+            )
+            repository.fetchPlatformCategoriesProgressive(
+                platformName = platform.name,
+                category = platform.category,
+                platformId = platform.id,
+                forceRefresh = forceRefresh,
+                maxConcurrency = 3,
+            ) { categoryId, res ->
+                viewModelScope.launch {
+                    applyPlatformCategoryUpdate(categoryId, res, defs)
+                }
+            }
+            _platformState.value = _platformState.value.copy(
+                isLoading = false,
+                loadingCategoryIds = emptySet(),
+            )
+        }
+    }
+
+    private fun applyPlatformCategoryUpdate(
+        categoryId: String,
+        res: Result<Catalog>,
+        defsOrder: List<TmdbClient.PlatformCategoryDef>,
+    ) {
+        val current = _platformState.value
+        val nextRows = current.categoryRows.toMutableMap()
+        val nextErrors = current.categoryErrors.toMutableMap()
+        res.fold(
+            onSuccess = { cat ->
+                nextRows[categoryId] = cat
+                nextErrors.remove(categoryId)
+            },
+            onFailure = { err ->
+                nextErrors[categoryId] = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Load failed"
+            },
+        )
+        val combinedItems = defsOrder
+            .mapNotNull { nextRows[it.id] }
+            .flatMap { it.safeItems }
+            .distinctBy { it.tmdbId ?: it.id.ifBlank { it.displayTitle } }
+        _platformState.value = current.copy(
+            categoryRows = nextRows,
+            categoryErrors = nextErrors,
+            loadingCategoryIds = current.loadingCategoryIds - categoryId,
+            items = combinedItems,
+            isLoading = (current.loadingCategoryIds - categoryId).isNotEmpty(),
+        )
     }
 
     // ─── Catalog "See More →" Explorer (Pagination + Film1K / AzNude / Search Filters) ───

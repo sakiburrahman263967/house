@@ -36,6 +36,7 @@ object LocalSourcesStore {
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
     private const val KEY_BUILTIN_ADDONS_V4 = "builtin_addons_user_v4"
     private const val KEY_CS_REPOS_MIGRATED_V3 = "cs_repos_cxxx_migrated_v3"
+    private const val KEY_DEFAULTS_OFF_MIGRATED_STAGE10 = "defaults_off_stage10_v1"
     const val YOUTUBIO_MANIFEST_URL = "https://youtubio.elfhosted.com/%7B%7D/manifest.json"
 
     val DEFAULT_ADDONS = listOf(
@@ -43,14 +44,14 @@ object LocalSourcesStore {
             id = "cinemeta",
             name = "Cinemeta",
             manifestUrl = "https://v3-cinemeta.strem.io/manifest.json",
-            enabled = true,
+            enabled = false,
             builtin = true,
         ),
         AddonConfig(
             id = "youtubio",
             name = "YouTubio",
             manifestUrl = YOUTUBIO_MANIFEST_URL,
-            enabled = true,
+            enabled = false,
             builtin = true,
         ),
         AddonConfig(
@@ -331,7 +332,7 @@ object LocalSourcesStore {
                     !item.manifestUrl.contains("%7B%7D", ignoreCase = true) &&
                     !item.manifestUrl.contains("{}")
                 ) {
-                    current[i] = item.copy(manifestUrl = YOUTUBIO_MANIFEST_URL, builtin = true, enabled = true)
+                    current[i] = item.copy(manifestUrl = YOUTUBIO_MANIFEST_URL, builtin = true)
                     changed = true
                 }
             }
@@ -341,7 +342,7 @@ object LocalSourcesStore {
                         id = "youtubio",
                         name = "YouTubio",
                         manifestUrl = YOUTUBIO_MANIFEST_URL,
-                        enabled = true,
+                        enabled = false,
                         builtin = true,
                     )
                 )
@@ -391,6 +392,24 @@ object LocalSourcesStore {
             } else {
                 sp.edit().putBoolean(KEY_CS_REPOS_MIGRATED_V3, true).apply()
             }
+        }
+
+        // 4. One-time migration: ensure all built-in default providers/addons/IPTV/CloudStream start OFF
+        if (!sp.getBoolean(KEY_DEFAULTS_OFF_MIGRATED_STAGE10, false)) {
+            val disabledAddons = getAddons().map { if (it.builtin) it.copy(enabled = false) else it }
+            val disabledRepos = getCloudStreamRepos().map { if (it.builtin) it.copy(enabled = false) else it }
+            val disabledEmby = getEmbyServers().map { if (it.builtin) it.copy(enabled = false) else it }
+            val disabledDirect = DEFAULT_DIRECT_PROVIDERS.associateWith { false }
+            val disabledIptv = getIptvPlaylists().map { if (it.builtin) it.copy(enabled = false) else it }
+            sp.edit()
+                .putString(KEY_ADDONS, gson.toJson(disabledAddons))
+                .putString(KEY_CS_REPOS, gson.toJson(disabledRepos))
+                .putString(KEY_EMBY_SERVERS, gson.toJson(disabledEmby))
+                .putString(KEY_DIRECT_SOURCES, gson.toJson(disabledDirect))
+                .putString(KEY_IPTV_PLAYLISTS, gson.toJson(disabledIptv))
+                .putBoolean(KEY_DEFAULTS_OFF_MIGRATED_STAGE10, true)
+                .apply()
+            saveCachedIptvChannels(rebuildMergedChannels(disabledIptv))
         }
 
         _addonsFlow.value = getAddons()
@@ -485,7 +504,7 @@ object LocalSourcesStore {
 
     // ─── Built-in Direct Providers (MovieBox, Dramachi, BDIX FTP, Adult Scrapers) ───
     fun getDirectProviderStates(): Map<String, Boolean> {
-        val defaults = DEFAULT_DIRECT_PROVIDERS.associate { it to true }.toMutableMap()
+        val defaults = DEFAULT_DIRECT_PROVIDERS.associate { it to false }.toMutableMap()
         val raw = prefs?.getString(KEY_DIRECT_SOURCES, null) ?: return defaults
         return try {
             val type = object : TypeToken<Map<String, Boolean>>() {}.type
@@ -498,7 +517,7 @@ object LocalSourcesStore {
     }
 
     fun isDirectProviderEnabled(id: String): Boolean =
-        getDirectProviderStates()[id] ?: true
+        getDirectProviderStates()[id] ?: false
 
     fun setDirectProviderEnabled(id: String, enabled: Boolean): Map<String, Boolean> {
         val updated = getDirectProviderStates().toMutableMap()

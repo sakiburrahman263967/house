@@ -563,7 +563,7 @@ class CloudStreamClient {
         var changed = false
         val updated = repos.map { repo ->
             async {
-                if (repo.plugins.isEmpty()) {
+                if (repo.enabled && repo.plugins.isEmpty()) {
                     runCatching {
                         val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
                         changed = true

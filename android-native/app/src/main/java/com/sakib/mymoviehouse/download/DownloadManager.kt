@@ -218,8 +218,6 @@ object DownloadManager {
                     !cleanUrl.startsWith("http://", ignoreCase = true) &&
                         !cleanUrl.startsWith("https://", ignoreCase = true) ->
                         "Not a direct HTTP/HTTPS media link"
-                    cleanUrl.contains(".m3u8", ignoreCase = true) ->
-                        "HLS (.m3u8) streams cannot be directly downloaded as MP4 yet"
                     else -> null
                 }
                 if (invalidReason != null) {
@@ -466,8 +464,8 @@ object DownloadManager {
                 val badUrlReason = when {
                     !url.startsWith("http://", true) && !url.startsWith("https://", true) ->
                         "Not a direct HTTP/HTTPS link"
-                    url.contains(".m3u8", true) || verifiedStream.isHls || verifiedStream.isEmbed ->
-                        "No downloadable source (only embed/HLS)"
+                    verifiedStream.isEmbed ->
+                        "No downloadable source (web embed)"
                     else -> null
                 }
                 if (badUrlReason != null) {

@@ -306,14 +306,27 @@ class DownloadService : Service() {
                     expectedBytes = dlItem.totalBytes,
                     isImage = isImgItem,
                 )
+                AppLogger.dl(
+                    "format-check: kind=${inspection.container.formatLabel} bytes=${inspection.fileSizeBytes} host=${DownloadEngine.maskHostName(dlItem.streamUrl)}"
+                )
                 if (!inspection.valid) {
                     val failMsg = inspection.failureReason ?: "Downloaded file failed media validation"
                     AppLogger.dlError(
                         "dl-validate FAILED id=${dlItem.id} file=${rawStageFile.name} container=${inspection.container.formatLabel} " +
                             "size=${inspection.fileSizeBytes}/${dlItem.totalBytes} dur=${inspection.durationMs}: $failMsg",
                     )
-                    runCatching { rawStageFile.delete() }
-                    runCatching { File(dlItem.partFilePath).takeIf { it.exists() }?.delete() }
+                    runCatching {
+                        dao.updateMediaMetadata(
+                            id = dlItem.id,
+                            targetFilePath = rawStageFile.absolutePath,
+                            containerFormat = inspection.container.formatLabel,
+                            videoCodec = inspection.videoCodec,
+                            audioCodec = inspection.audioCodec,
+                            resolutionLabel = inspection.resolutionLabel,
+                            mediaDurationMs = inspection.durationMs,
+                            mediaValidated = false,
+                        )
+                    }
                     dao.updateFailed(dlItem.id, failMsg)
                     false
                 } else {

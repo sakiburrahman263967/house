@@ -18,7 +18,7 @@ object DefaultIptvPlaylists {
         name = "Adult 18+ IPTV",
         type = "m3u",
         url = "https://iptvmate.net/files/xxx.m3u",
-        enabled = true,
+        enabled = false,
         builtin = true,
         adult = true,
     )
@@ -28,7 +28,7 @@ object DefaultIptvPlaylists {
         name = "Public IPTV (Play1)",
         type = "m3u",
         url = "https://raw.githubusercontent.com/sacuar/MyIPTV/main/Play1.m3u",
-        enabled = true,
+        enabled = false,
         builtin = true,
         adult = false,
     )
@@ -64,7 +64,7 @@ object DefaultIptvPlaylists {
                 out[idx] = out[idx].copy(
                     id = def.id,
                     builtin = true,
-                    enabled = true,
+                    enabled = def.enabled,
                     userRemoved = false,
                 )
             } else {

@@ -98,11 +98,21 @@ class SegmentDownloader(
             return@withContext false
         }
 
+        var htmlExtractAttempted = false
+
         if (currentUrl.contains(".m3u8", ignoreCase = true)) {
-            val reason = "Streaming only - not downloadable"
-            AppLogger.dlWarn("download rejected id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
-            downloadDao.updateFailed(item.id, reason)
-            return@withContext false
+            AppLogger.dl("format-check: kind=HLS bytes=0 host=${DownloadEngine.maskHostName(currentUrl)}")
+            return@withContext HlsMediaDownloader.downloadHls(
+                item = item,
+                playlistUrl = currentUrl,
+                headers = headersMap,
+                okHttpClient = activeOkHttp,
+                downloadDao = downloadDao,
+                isPaused = isPaused,
+                isCancelled = isCancelled,
+                onProgress = onProgress,
+                onFinalizeStage = onFinalizeStage,
+            )
         }
 
         try {
@@ -116,6 +126,33 @@ class SegmentDownloader(
             val resolvedProbeUrl = probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
             if (resolvedProbeUrl != null) {
                 currentUrl = resolvedProbeUrl
+            }
+
+            if (probe.contentType?.contains("text/html", ignoreCase = true) == true && !htmlExtractAttempted) {
+                htmlExtractAttempted = true
+                val extractedUrl = tryExtractDirectUrlFromHtmlPage(activeOkHttp, currentUrl, headersMap)
+                if (!extractedUrl.isNullOrBlank() && extractedUrl != currentUrl) {
+                    AppLogger.dl("html-extract hop id=${item.id} fromHost=${DownloadEngine.maskHostName(currentUrl)} toHost=${DownloadEngine.maskHostName(extractedUrl)}")
+                    currentUrl = extractedUrl
+                    if (currentUrl.contains(".m3u8", ignoreCase = true)) {
+                        AppLogger.dl("format-check: kind=HLS bytes=0 host=${DownloadEngine.maskHostName(currentUrl)}")
+                        return@withContext HlsMediaDownloader.downloadHls(
+                            item = item.copy(streamUrl = currentUrl),
+                            playlistUrl = currentUrl,
+                            headers = headersMap,
+                            okHttpClient = activeOkHttp,
+                            downloadDao = downloadDao,
+                            isPaused = isPaused,
+                            isCancelled = isCancelled,
+                            onProgress = onProgress,
+                            onFinalizeStage = onFinalizeStage,
+                        )
+                    }
+                    probe = DownloadEngine.probeUrl(currentUrl, headersMap)
+                    probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let {
+                        currentUrl = it
+                    }
+                }
             }
 
             val isBadProbe = probe.responseCode >= 400 ||
@@ -135,18 +172,39 @@ class SegmentDownloader(
                 }
             }
 
-            if (probe.contentType?.contains("text/html", ignoreCase = true) == true) {
-                val reason = "Could not find the video file on this page"
-                AppLogger.dlError("probe rejected HTML id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
-                downloadDao.updateFailed(item.id, reason)
-                return@withContext false
-            }
-
             if (probe.contentType?.contains("mpegurl", ignoreCase = true) == true ||
                 currentUrl.contains(".m3u8", ignoreCase = true)
             ) {
-                val reason = "Streaming only - not downloadable"
-                AppLogger.dlError("probe rejected HLS id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
+                AppLogger.dl("format-check: kind=HLS bytes=0 host=${DownloadEngine.maskHostName(currentUrl)}")
+                return@withContext HlsMediaDownloader.downloadHls(
+                    item = item.copy(streamUrl = currentUrl),
+                    playlistUrl = currentUrl,
+                    headers = headersMap,
+                    okHttpClient = activeOkHttp,
+                    downloadDao = downloadDao,
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                    onProgress = onProgress,
+                    onFinalizeStage = onFinalizeStage,
+                )
+            }
+
+            if (probe.contentType?.contains("text/html", ignoreCase = true) == true) {
+                val reason = "Could not find the video file on this page"
+                AppLogger.dl("format-check: kind=HTML bytes=0 host=${DownloadEngine.maskHostName(currentUrl)}")
+                AppLogger.dlError("probe rejected HTML id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
+                runCatching {
+                    downloadDao.updateMediaMetadata(
+                        id = item.id,
+                        targetFilePath = item.targetFilePath,
+                        containerFormat = MediaContainer.HTML.formatLabel,
+                        videoCodec = null,
+                        audioCodec = null,
+                        resolutionLabel = null,
+                        mediaDurationMs = 0L,
+                        mediaValidated = false,
+                    )
+                }
                 downloadDao.updateFailed(item.id, reason)
                 return@withContext false
             }
@@ -427,6 +485,7 @@ class SegmentDownloader(
                         }
                     }
                     val detected = MediaContainerDetector.detectFromBytes(sniffHead)
+                    AppLogger.dl("format-check: kind=${detected.formatLabel} bytes=$finalSize host=${DownloadEngine.maskHostName(currentUrl)}")
                     val isImg = item.sourceName.contains("image", ignoreCase = true) ||
                         detected.isImage
                     val validation = MediaContainerDetector.validateCompletion(
@@ -436,10 +495,21 @@ class SegmentDownloader(
                         durationMs = null,
                         isImage = isImg,
                     )
+                    runCatching {
+                        downloadDao.updateMediaMetadata(
+                            id = item.id,
+                            targetFilePath = targetFile.absolutePath,
+                            containerFormat = detected.formatLabel,
+                            videoCodec = null,
+                            audioCodec = null,
+                            resolutionLabel = null,
+                            mediaDurationMs = 0L,
+                            mediaValidated = validation.valid,
+                        )
+                    }
                     if (!validation.valid) {
-                        runCatching { targetFile.delete() }
                         val errMsg = validation.failureReason ?: "Downloaded file is corrupted or unsupported"
-                        AppLogger.dlError("multi-connection validation failed id=${item.id}: $errMsg")
+                        AppLogger.dlError("multi-connection validation failed id=${item.id} kind=${detected.formatLabel}: $errMsg")
                         downloadDao.updateFailed(item.id, errMsg)
                         return@withContext false
                     }
@@ -656,13 +726,17 @@ class SegmentDownloader(
                             if (isPaused.get() || isCancelled.get() || rangeIgnoredByServer.get()) break
                             if (!checkedHeadBytes && bytesRead > 0) {
                                 checkedHeadBytes = true
-                                if (MediaContainerDetector.isHtmlPrefix(buffer, bytesRead)) {
-                                    lastFailureReason.set("Could not find the video file on this page")
-                                    fatalHtmlError.set(true)
-                                    break
-                                }
-                                if (MediaContainerDetector.isHlsPrefix(buffer, bytesRead)) {
-                                    lastFailureReason.set("Streaming only - not downloadable")
+                                val headContainer = MediaContainerDetector.detectFromBytes(buffer, bytesRead)
+                                AppLogger.dl("format-check: kind=${headContainer.formatLabel} bytes=$bytesRead host=${DownloadEngine.maskHostName(currentUrl)}")
+                                if (headContainer.isErrorPage) {
+                                    val errReason = MediaContainerDetector.validateCompletion(
+                                        actualBytes = bytesRead.toLong(),
+                                        expectedTotalBytes = -1L,
+                                        detected = headContainer,
+                                        durationMs = null,
+                                        isImage = false,
+                                    ).failureReason ?: "Invalid media container (${headContainer.formatLabel})"
+                                    lastFailureReason.set(errReason)
                                     fatalHtmlError.set(true)
                                     break
                                 }
@@ -825,14 +899,85 @@ class SegmentDownloader(
                 }
 
                 val cType = response.header("Content-Type").orEmpty()
-                if (cType.contains("text/html", ignoreCase = true) || cType.contains("mpegurl", ignoreCase = true)) {
-                    val reason = if (cType.contains("mpegurl", ignoreCase = true)) {
-                        "Streaming only - not downloadable"
-                    } else {
-                        "Could not find the video file on this page"
-                    }
-                    AppLogger.dlError("single-connection rejected id=${item.id}: $reason")
+                if (cType.contains("mpegurl", ignoreCase = true) || item.streamUrl.contains(".m3u8", ignoreCase = true)) {
                     response.close()
+                    AppLogger.dl("format-check: kind=HLS bytes=0 host=${DownloadEngine.maskHostName(item.streamUrl)}")
+                    return HlsMediaDownloader.downloadHls(
+                        item = item,
+                        playlistUrl = item.streamUrl,
+                        headers = headersMap,
+                        okHttpClient = activeClient,
+                        downloadDao = downloadDao,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                        onProgress = onProgress,
+                        onFinalizeStage = onFinalizeStage,
+                    )
+                }
+                if (cType.contains("text/html", ignoreCase = true)) {
+                    val htmlPreview = runCatching {
+                        val b = response.body?.byteStream()
+                        if (b != null) {
+                            val buf = ByteArray(512 * 1024)
+                            var r = 0
+                            while (r < buf.size) {
+                                val n = b.read(buf, r, buf.size - r)
+                                if (n <= 0) break
+                                r += n
+                            }
+                            String(buf, 0, r, Charsets.UTF_8)
+                        } else ""
+                    }.getOrDefault("")
+                    response.close()
+                    val extracted = HtmlMediaExtractor.extractDirectMediaUrl(htmlPreview, item.streamUrl)
+                    if (!extracted.isNullOrBlank() && extracted != item.streamUrl) {
+                        AppLogger.dl("html-extract single-hop id=${item.id} toHost=${DownloadEngine.maskHostName(extracted)}")
+                        val updatedItem = item.copy(streamUrl = extracted)
+                        if (extracted.contains(".m3u8", ignoreCase = true)) {
+                            return HlsMediaDownloader.downloadHls(
+                                item = updatedItem,
+                                playlistUrl = extracted,
+                                headers = headersMap,
+                                okHttpClient = activeClient,
+                                downloadDao = downloadDao,
+                                isPaused = isPaused,
+                                isCancelled = isCancelled,
+                                onProgress = onProgress,
+                                onFinalizeStage = onFinalizeStage,
+                            )
+                        }
+                        return downloadSingleConnection(
+                            item = updatedItem,
+                            headersMap = headersMap,
+                            partFile = partFile,
+                            targetFile = targetFile,
+                            totalSize = -1L,
+                            client = activeClient,
+                            transportType = activeTransport,
+                            boundClients = boundClients,
+                            userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                            rateLimiter = rateLimiter,
+                            maxRetries = maxRetries,
+                            useLegacySingleEngine = useLegacySingleEngine,
+                            onProgress = onProgress,
+                            onNetworkSpeed = onNetworkSpeed,
+                        )
+                    }
+                    val reason = "Could not find the video file on this page"
+                    AppLogger.dl("format-check: kind=HTML bytes=0 host=${DownloadEngine.maskHostName(item.streamUrl)}")
+                    AppLogger.dlError("single-connection rejected id=${item.id}: $reason")
+                    runCatching {
+                        downloadDao.updateMediaMetadata(
+                            id = item.id,
+                            targetFilePath = item.targetFilePath,
+                            containerFormat = MediaContainer.HTML.formatLabel,
+                            videoCodec = null,
+                            audioCodec = null,
+                            resolutionLabel = null,
+                            mediaDurationMs = 0L,
+                            mediaValidated = false,
+                        )
+                    }
                     downloadDao.updateFailed(item.id, reason)
                     return false
                 }
@@ -866,6 +1011,7 @@ class SegmentDownloader(
 
                 var downloaded = if (isResuming206) existingBytes else 0L
                 var badBodyReason: String? = null
+                var badContainer: MediaContainer? = null
                 body.byteStream().use { inputStream ->
                     RandomAccessFile(partFile, "rw").use { raf ->
                         if (isResuming206) {
@@ -884,12 +1030,17 @@ class SegmentDownloader(
                             if (isPaused.get() || isCancelled.get()) break
                             if (!checkedHeadBytes && bytesRead > 0) {
                                 checkedHeadBytes = true
-                                if (MediaContainerDetector.isHtmlPrefix(buffer, bytesRead)) {
-                                    badBodyReason = "Could not find the video file on this page"
-                                    break
-                                }
-                                if (MediaContainerDetector.isHlsPrefix(buffer, bytesRead)) {
-                                    badBodyReason = "Streaming only - not downloadable"
+                                val headContainer = MediaContainerDetector.detectFromBytes(buffer, bytesRead)
+                                AppLogger.dl("format-check: kind=${headContainer.formatLabel} bytes=$bytesRead host=${DownloadEngine.maskHostName(item.streamUrl)}")
+                                if (headContainer.isErrorPage) {
+                                    badContainer = headContainer
+                                    badBodyReason = MediaContainerDetector.validateCompletion(
+                                        actualBytes = bytesRead.toLong(),
+                                        expectedTotalBytes = -1L,
+                                        detected = headContainer,
+                                        durationMs = null,
+                                        isImage = false,
+                                    ).failureReason ?: "Invalid container (${headContainer.formatLabel})"
                                     break
                                 }
                             }
@@ -922,8 +1073,21 @@ class SegmentDownloader(
                 response.close()
 
                 if (badBodyReason != null) {
-                    runCatching { partFile.delete() }
-                    AppLogger.dlError("single-connection body rejected id=${item.id}: $badBodyReason")
+                    AppLogger.dlError("single-connection body rejected id=${item.id} kind=${badContainer?.formatLabel}: $badBodyReason")
+                    if (badContainer != null) {
+                        runCatching {
+                            downloadDao.updateMediaMetadata(
+                                id = item.id,
+                                targetFilePath = item.targetFilePath,
+                                containerFormat = badContainer!!.formatLabel,
+                                videoCodec = null,
+                                audioCodec = null,
+                                resolutionLabel = null,
+                                mediaDurationMs = 0L,
+                                mediaValidated = false,
+                            )
+                        }
+                    }
                     downloadDao.updateFailed(item.id, badBodyReason!!)
                     return false
                 }
@@ -979,6 +1143,7 @@ class SegmentDownloader(
                         }
                     }
                     val detected = MediaContainerDetector.detectFromBytes(sniffHead)
+                    AppLogger.dl("format-check: kind=${detected.formatLabel} bytes=$downloaded host=${DownloadEngine.maskHostName(item.streamUrl)}")
                     val isImg = item.sourceName.contains("image", ignoreCase = true) ||
                         detected.isImage
                     val validation = MediaContainerDetector.validateCompletion(
@@ -988,10 +1153,21 @@ class SegmentDownloader(
                         durationMs = null,
                         isImage = isImg,
                     )
+                    runCatching {
+                        downloadDao.updateMediaMetadata(
+                            id = item.id,
+                            targetFilePath = targetFile.absolutePath,
+                            containerFormat = detected.formatLabel,
+                            videoCodec = null,
+                            audioCodec = null,
+                            resolutionLabel = null,
+                            mediaDurationMs = 0L,
+                            mediaValidated = validation.valid,
+                        )
+                    }
                     if (!validation.valid) {
-                        runCatching { targetFile.delete() }
                         val errMsg = validation.failureReason ?: "Downloaded file is corrupted or unsupported"
-                        AppLogger.dlError("single-connection validation failed id=${item.id}: $errMsg")
+                        AppLogger.dlError("single-connection validation failed id=${item.id} kind=${detected.formatLabel}: $errMsg")
                         downloadDao.updateFailed(item.id, errMsg)
                         return false
                     }
@@ -1024,6 +1200,32 @@ class SegmentDownloader(
         }
         downloadDao.updateFailed(item.id, lastError)
         return false
+    }
+
+    private fun tryExtractDirectUrlFromHtmlPage(
+        client: OkHttpClient,
+        url: String,
+        headersMap: Map<String, String>,
+    ): String? {
+        return runCatching {
+            val req = Request.Builder().url(url).apply {
+                applyHeaders(this, headersMap)
+            }.build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val stream = resp.body?.byteStream() ?: return@use null
+                val buf = ByteArray(512 * 1024)
+                var total = 0
+                while (total < buf.size) {
+                    val r = stream.read(buf, total, buf.size - total)
+                    if (r <= 0) break
+                    total += r
+                }
+                if (total <= 0) return@use null
+                val html = String(buf, 0, total, Charsets.UTF_8)
+                HtmlMediaExtractor.extractDirectMediaUrl(html, url)
+            }
+        }.getOrNull()
     }
 
     private fun parseHeaders(headersJson: String): Map<String, String> {

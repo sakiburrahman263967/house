@@ -30,10 +30,10 @@ class IptvM3uStage9Test {
         assertEquals(1, afterReboot.size)
         assertEquals(DefaultIptvPlaylists.BUILTIN_PUBLIC_ID, afterReboot.first().id)
 
-        // Restore defaults brings removed built-ins back enabled
+        // Restore defaults brings removed built-ins back disabled by default
         val restored = DefaultIptvPlaylists.restoreDefaults(afterReboot)
         assertEquals(2, restored.size)
-        assertTrue(restored.all { it.enabled })
+        assertTrue(restored.none { it.enabled })
     }
 
     @Test

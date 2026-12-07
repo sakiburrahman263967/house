@@ -654,9 +654,9 @@ data class PlatformPreset(
 
 val PRESET_STREAMING_PLATFORMS = listOf(
     // Global (9)
+    PlatformPreset("hbo", "HBO Max", "global", 0xFF9933FF, "Blockbusters"),
     PlatformPreset("netflix", "Netflix", "global", 0xFFE50914, "Global #1"),
     PlatformPreset("prime", "Amazon Prime Video", "global", 0xFF00A8E1, "Originals"),
-    PlatformPreset("hbo", "HBO Max", "global", 0xFF9933FF, "Blockbusters"),
     PlatformPreset("disney", "Disney+", "global", 0xFF113CCF, "Marvel & Pixar"),
     PlatformPreset("apple", "Apple TV+", "global", 0xFFFFFFFF, "4K HDR"),
     PlatformPreset("paramount", "Paramount+", "global", 0xFF0064FF, "Premieres"),

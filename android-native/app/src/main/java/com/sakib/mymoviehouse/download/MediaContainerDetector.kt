@@ -26,6 +26,8 @@ enum class MediaContainer(
     HTML("HTML", ".html", "text/html", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     JSON("JSON", ".json", "application/json", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     HLS("HLS", ".m3u8", "application/vnd.apple.mpegurl", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
+    DASH("DASH", ".mpd", "application/dash+xml", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
+    TEXT("TEXT", ".txt", "text/plain", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     UNKNOWN("UNKNOWN", ".mp4", "application/octet-stream", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = false);
 }
 
@@ -45,6 +47,7 @@ object MediaContainerDetector {
         val len = minOf(length, bytes.size)
         if (len <= 0) return MediaContainer.UNKNOWN
 
+        if (isDashPrefix(bytes, len)) return MediaContainer.DASH
         if (isHtmlPrefix(bytes, len)) return MediaContainer.HTML
         if (isHlsPrefix(bytes, len)) return MediaContainer.HLS
         if (isJsonPrefix(bytes, len)) return MediaContainer.JSON
@@ -136,7 +139,16 @@ object MediaContainerDetector {
             return MediaContainer.TS
         }
 
+        if (isPlainTextPrefix(bytes, len)) {
+            return MediaContainer.TEXT
+        }
+
         return MediaContainer.UNKNOWN
+    }
+
+    fun isDashPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
+        val sample = trimmedLowerPrefix(bytes, length, 512) ?: return false
+        return sample.contains("<mpd") || sample.contains("urn:mpeg:dash:schema:mpd")
     }
 
     fun isHtmlPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
@@ -158,6 +170,30 @@ object MediaContainerDetector {
         val sample = trimmedLowerPrefix(bytes, length, 256) ?: return false
         if (!(sample.startsWith("{") || sample.startsWith("["))) return false
         return sample.contains("\"") && (sample.contains(":") || sample.startsWith("[]"))
+    }
+
+    fun isPlainTextPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
+        val checkLen = minOf(length, bytes.size, 512)
+        if (checkLen < 8) return false
+        var start = 0
+        if (checkLen >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        ) {
+            start = 3
+        }
+        if (checkLen - start < 8) return false
+        var hasLetter = false
+        for (i in start until checkLen) {
+            val b = bytes[i].toInt() and 0xFF
+            val printableAscii = (b in 0x20..0x7E) || b == '\t'.code || b == '\n'.code || b == '\r'.code
+            if (!printableAscii) return false
+            if ((b in 'A'.code..'Z'.code) || (b in 'a'.code..'z'.code)) {
+                hasLetter = true
+            }
+        }
+        return hasLetter
     }
 
     private fun detectMpegTsSync(bytes: ByteArray, len: Int): Boolean {
@@ -251,6 +287,12 @@ object MediaContainerDetector {
         }
         if (detected == MediaContainer.JSON) {
             return CompletionValidationResult(false, "Server returned JSON instead of media")
+        }
+        if (detected == MediaContainer.DASH) {
+            return CompletionValidationResult(false, "DASH streaming not supported")
+        }
+        if (detected == MediaContainer.TEXT) {
+            return CompletionValidationResult(false, "Server returned text instead of media")
         }
         if (!detected.isPlayableMedia) {
             return CompletionValidationResult(false, "File is not a valid video or image container")

@@ -14,9 +14,12 @@ import com.sakib.mymoviehouse.data.model.PersonCreditsResponse
 import com.sakib.mymoviehouse.data.model.PersonInfo
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
@@ -45,9 +48,18 @@ class TmdbClient {
         val includeAdult: Boolean = false,
     )
 
+    data class PlatformCategoryDef(
+        val id: String,
+        val title: String,
+        val type: String,
+        val endpoint: String,
+        val queryParams: String,
+    )
+
     private val metaCache = ConcurrentHashMap<String, Meta>()
     private val similarCache = ConcurrentHashMap<String, List<Meta>>()
     private val platformCache = ConcurrentHashMap<String, List<Meta>>()
+    private val platformCategoryCache = ConcurrentHashMap<String, Catalog>()
     private val personCache = ConcurrentHashMap<String, PersonCreditsResponse>()
 
     private val apiKey: String
@@ -310,6 +322,158 @@ class TmdbClient {
             platformCache[cacheKey] = items
         }
         items
+    }
+
+    fun getPlatformCategoryDefs(
+        platformName: String,
+        category: String? = null,
+        platformId: String? = null,
+    ): List<PlatformCategoryDef> {
+        val normKey = platformName.lowercase().trim()
+        val optId = platformId.orEmpty().lowercase().trim()
+        val cat = category.orEmpty().lowercase().trim()
+        val config = platformConfigs[normKey] ?: platformConfigs[optId] ?: PlatformDiscoverConfig()
+        val isAdult = config.includeAdult || cat == "adult" || normKey.contains("18+") || normKey.contains("adult")
+        val adultParam = if (isAdult) "&include_adult=true" else ""
+        val langParam = when {
+            !config.originalLanguage.isNullOrBlank() -> "&with_original_language=${enc(config.originalLanguage)}"
+            cat == "bd" -> "&with_original_language=bn"
+            cat == "pk" -> "&with_original_language=ur"
+            else -> ""
+        }
+
+        val commonFilter = when {
+            !config.providerId.isNullOrBlank() -> {
+                val regionParam = config.region?.let { "&watch_region=$it" }.orEmpty()
+                "with_watch_providers=${enc(config.providerId)}$regionParam$adultParam$langParam"
+            }
+            !config.companies.isNullOrBlank() || !config.networks.isNullOrBlank() || !config.keywords.isNullOrBlank() -> {
+                val compParam = config.companies?.let { "&with_companies=${enc(it)}" }.orEmpty()
+                val kwParam = config.keywords?.let { "&with_keywords=${enc(it)}" }.orEmpty()
+                "page=1$adultParam$compParam$kwParam$langParam"
+            }
+            else -> "page=1$adultParam$langParam"
+        }
+
+        val tvFilter = when {
+            !config.providerId.isNullOrBlank() -> commonFilter
+            !config.companies.isNullOrBlank() || !config.networks.isNullOrBlank() || !config.keywords.isNullOrBlank() -> {
+                val compParam = config.companies?.let { "&with_companies=${enc(it)}" }.orEmpty()
+                val netParam = config.networks?.let { "&with_networks=${enc(it)}" }.orEmpty()
+                val kwParam = config.keywords?.let { "&with_keywords=${enc(it)}" }.orEmpty()
+                "page=1$adultParam$compParam$netParam$kwParam$langParam"
+            }
+            else -> commonFilter
+        }
+
+        if (config.providerId.isNullOrBlank() && config.companies.isNullOrBlank() && config.networks.isNullOrBlank() && config.keywords.isNullOrBlank() && langParam.isBlank()) {
+            val q = enc(config.query ?: platformName)
+            return listOf(
+                PlatformCategoryDef("featured", "Featured Titles", "movie", "/search/multi", "query=$q$adultParam&page=1"),
+                PlatformCategoryDef("movies", "Movies", "movie", "/search/movie", "query=$q$adultParam&page=1"),
+                PlatformCategoryDef("series", "Series", "series", "/search/tv", "query=$q$adultParam&page=1"),
+            )
+        }
+
+        return listOf(
+            PlatformCategoryDef("movies", "Movies", "movie", "/discover/movie", "$commonFilter&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("series", "Series", "series", "/discover/tv", "$tvFilter&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("top_movies", "Top Movies", "movie", "/discover/movie", "$commonFilter&sort_by=vote_average.desc&vote_count.gte=150&page=1"),
+            PlatformCategoryDef("top_series", "Top Series", "series", "/discover/tv", "$tvFilter&sort_by=vote_average.desc&vote_count.gte=100&page=1"),
+            PlatformCategoryDef("action_scifi", "Action & Sci-Fi", "movie", "/discover/movie", "$commonFilter&with_genres=28,12,878,14&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("drama_crime", "Drama & Crime", "series", "/discover/tv", "$tvFilter&with_genres=18,80,9648&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("comedy_family", "Comedy & Family", "movie", "/discover/movie", "$commonFilter&with_genres=35,10751,16&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("documentaries", "Documentaries", "movie", "/discover/movie", "$commonFilter&with_genres=99&sort_by=popularity.desc&page=1"),
+        )
+    }
+
+    suspend fun fetchPlatformCategoryRow(
+        platformName: String,
+        category: String?,
+        platformId: String?,
+        def: PlatformCategoryDef,
+        forceRefresh: Boolean = false,
+    ): Catalog {
+        if (apiKey.isBlank()) {
+            throw IllegalStateException("TMDB API key is missing")
+        }
+        val normKey = platformName.lowercase().trim()
+        val optId = platformId.orEmpty().lowercase().trim()
+        val cat = category.orEmpty().lowercase().trim()
+        val cacheKey = "tmdb|plat_cat|$normKey|$optId|$cat|${def.id}"
+        if (!forceRefresh) {
+            platformCategoryCache[cacheKey]?.let { return it }
+        }
+        val ttl = HttpCacheEngine.FetchTtl(
+            freshMs = PrefsStore.getCatalogFreshTtlMs(),
+            staleMs = PrefsStore.getCatalogStaleTtlMs(),
+        )
+        val res = HttpCacheRepository.cachedFetchTyped<Catalog>(
+            key = cacheKey,
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "tmdb-native",
+            forceRefresh = forceRefresh,
+            onRefreshed = { refreshed ->
+                platformCategoryCache[cacheKey] = refreshed
+            },
+            fetcher = { existingEtag ->
+                val url = "$TMDB_BASE${def.endpoint}?api_key=$apiKey&${def.queryParams}"
+                val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
+                when {
+                    http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
+                    http.isSuccess && !http.body.isNullOrBlank() -> {
+                        val json = runCatching { HttpClients.gson.fromJson(http.body, JsonObject::class.java) }.getOrNull()
+                            ?: return@cachedFetchTyped null
+                        val results = json.getAsJsonArray("results") ?: JsonArray()
+                        val defaultType = if (def.type == "series" || def.endpoint.contains("/tv")) "series" else null
+                        val items = parseTmdbList(results, defaultType = defaultType).take(30)
+                        val catalog = Catalog(
+                            addonId = "tmdb-platform-${optId.ifBlank { normKey }}",
+                            addonName = platformName,
+                            id = def.id,
+                            type = def.type,
+                            name = def.title,
+                            items = items,
+                        )
+                        HttpCacheEngine.RawFetchPayload(
+                            body = HttpClients.gson.toJson(catalog),
+                            etag = http.etag,
+                            isEmptyPayload = items.isEmpty(),
+                        )
+                    }
+                    else -> null
+                }
+            },
+        ) ?: throw IllegalStateException("Failed to load ${def.title}")
+
+        platformCategoryCache[cacheKey] = res.value
+        return res.value
+    }
+
+    suspend fun fetchPlatformCategoriesProgressive(
+        platformName: String,
+        category: String? = null,
+        platformId: String? = null,
+        forceRefresh: Boolean = false,
+        maxConcurrency: Int = 3,
+        onCategoryUpdate: (categoryId: String, result: Result<Catalog>) -> Unit,
+    ) = coroutineScope {
+        val defs = getPlatformCategoryDefs(platformName, category, platformId)
+        val semaphore = Semaphore(maxConcurrency.coerceIn(1, 4))
+        defs.map { def ->
+            async {
+                semaphore.withPermit {
+                    val res = try {
+                        Result.success(fetchPlatformCategoryRow(platformName, category, platformId, def, forceRefresh))
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Result.failure(e)
+                    }
+                    onCategoryUpdate(def.id, res)
+                }
+            }
+        }.awaitAll()
     }
 
     private suspend fun fetchPlatformContentFromNetwork(

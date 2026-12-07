@@ -908,6 +908,8 @@ private fun DownloadItemCard(
                     val formatLabel = item.containerFormat.ifBlank {
                         item.targetFilePath.substringAfterLast('.', "mp4").uppercase(Locale.US)
                     }
+                    val isBadFailedFormat = item.status == DownloadStatus.FAILED &&
+                        formatLabel.uppercase(Locale.US) in setOf("HTML", "JSON", "TEXT", "DASH", "HLS", "UNKNOWN")
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -915,10 +917,18 @@ private fun DownloadItemCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(GlassColors.Accent.copy(alpha = 0.28f))
+                                .background(
+                                    if (isBadFailedFormat) PlayerDesignTokens.Danger.copy(alpha = 0.28f)
+                                    else GlassColors.Accent.copy(alpha = 0.28f)
+                                )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(formatLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = formatLabel,
+                                color = if (isBadFailedFormat) PlayerDesignTokens.Danger else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
                         }
 
                         Box(

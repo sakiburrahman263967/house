@@ -187,7 +187,11 @@ open class HomeRepository {
         val repoDefs = repos.filter { it.enabled }
             .flatMap { buildCatalogDefsForRepo(it) }
 
-        val builtInAdultDefs = listOf(
+        val adultReposEnabled = repos.any {
+            it.enabled && (it.id.contains("cxxx", true) || it.id.contains("gizlikeyif", true))
+        } || LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_ADULT_SCRAPERS)
+
+        val builtInAdultDefs = if (adultReposEnabled) listOf(
             Catalog(
                 addonId = "cloudstream-film1k",
                 addonName = "[CloudStream] Film1K",
@@ -212,7 +216,7 @@ open class HomeRepository {
                 name = "AzNude (18+)",
                 genres = listOf("Adult"),
             ),
-        )
+        ) else emptyList()
 
         (builtInAdultDefs + repoDefs).distinctBy { it.catalogKey }
     }
@@ -351,6 +355,40 @@ open class HomeRepository {
             platformName = platformName,
             category = category,
             platformId = platformId,
+        )
+    }
+
+    fun getPlatformCategoryDefs(
+        platformName: String,
+        category: String? = null,
+        platformId: String? = null,
+    ): List<TmdbClient.PlatformCategoryDef> =
+        tmdbClient.getPlatformCategoryDefs(platformName, category, platformId)
+
+    suspend fun fetchPlatformCategoryRow(
+        platformName: String,
+        category: String?,
+        platformId: String?,
+        def: TmdbClient.PlatformCategoryDef,
+        forceRefresh: Boolean = false,
+    ): Catalog = tmdbClient.fetchPlatformCategoryRow(platformName, category, platformId, def, forceRefresh)
+
+    suspend fun fetchPlatformCategoriesProgressive(
+        platformName: String,
+        category: String? = null,
+        platformId: String? = null,
+        forceRefresh: Boolean = false,
+        maxConcurrency: Int = 3,
+        onCategoryUpdate: (categoryId: String, result: Result<Catalog>) -> Unit,
+    ) {
+        if (PrefsStore.getTmdbApiKey().isBlank()) return
+        tmdbClient.fetchPlatformCategoriesProgressive(
+            platformName = platformName,
+            category = category,
+            platformId = platformId,
+            forceRefresh = forceRefresh,
+            maxConcurrency = maxConcurrency,
+            onCategoryUpdate = onCategoryUpdate,
         )
     }
 
