@@ -87,6 +87,32 @@ class StorageAndPickerTest {
 
         override suspend fun requeueInterruptedDownloads(updatedAt: Long) {}
         override suspend fun updateProbeMetadata(id: String, totalBytes: Long, acceptRanges: Boolean, etag: String?, lastModified: String?, streamUrl: String, updatedAt: Long) {}
+        override suspend fun updateMediaMetadata(
+            id: String,
+            targetFilePath: String,
+            containerFormat: String,
+            videoCodec: String?,
+            audioCodec: String?,
+            resolutionLabel: String?,
+            mediaDurationMs: Long,
+            mediaValidated: Boolean,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    targetFilePath = targetFilePath,
+                    containerFormat = containerFormat,
+                    videoCodec = videoCodec,
+                    audioCodec = audioCodec,
+                    resolutionLabel = resolutionLabel,
+                    mediaDurationMs = mediaDurationMs,
+                    mediaValidated = mediaValidated,
+                    updatedAt = updatedAt,
+                )
+            }
+            sync()
+        }
+
         override suspend fun updateProgress(id: String, downloaded: Long, updatedAt: Long) {
             items[id]?.let { items[id] = it.copy(downloadedBytes = downloaded, updatedAt = updatedAt) }
             sync()

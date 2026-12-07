@@ -107,6 +107,31 @@ class SegmentDownloaderTest {
             }
         }
 
+        override suspend fun updateMediaMetadata(
+            id: String,
+            targetFilePath: String,
+            containerFormat: String,
+            videoCodec: String?,
+            audioCodec: String?,
+            resolutionLabel: String?,
+            mediaDurationMs: Long,
+            mediaValidated: Boolean,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    targetFilePath = targetFilePath,
+                    containerFormat = containerFormat,
+                    videoCodec = videoCodec,
+                    audioCodec = audioCodec,
+                    resolutionLabel = resolutionLabel,
+                    mediaDurationMs = mediaDurationMs,
+                    mediaValidated = mediaValidated,
+                    updatedAt = updatedAt,
+                )
+            }
+        }
+
         override suspend fun updateProgress(id: String, downloaded: Long, updatedAt: Long) {
             items[id]?.let { items[id] = it.copy(downloadedBytes = downloaded, updatedAt = updatedAt) }
         }
