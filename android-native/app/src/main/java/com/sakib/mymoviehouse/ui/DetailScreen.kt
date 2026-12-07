@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +31,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -491,38 +494,88 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                val prefPlayQuality = PrefsStore.preferredQuality.collectAsStateWithLifecycle().value
-                                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
-                                    ?: PrefsStore.downloadQuality.collectAsStateWithLifecycle().value
-                                val prefPlayAudio = PrefsStore.preferredAudio.collectAsStateWithLifecycle().value
-                                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
-                                    ?: "Both"
-                                val sizeRangeVer by PrefsStore.sizeRangeVersion.collectAsStateWithLifecycle()
-                                val playRangeSpec = remember(prefPlayQuality, isSeriesContent, sizeRangeVer) {
-                                    PrefsStore.getSizeRangeSpec(prefPlayQuality, isSeriesContent)
+                                val playbackModePref by PrefsStore.playbackMode.collectAsStateWithLifecycle()
+                                val prefPlayQuality by PrefsStore.preferredQuality.collectAsStateWithLifecycle()
+                                val prefPlayAudio by PrefsStore.preferredAudio.collectAsStateWithLifecycle()
+                                val activePlaybackMode = remember(playbackModePref) {
+                                    com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(playbackModePref)
                                 }
-                                val quickPlayStream = remember(state.streams, state.selectedStreamUrl, prefPlayQuality, prefPlayAudio, playRangeSpec) {
-                                    DownloadEngine.pickBestStreamingSource(
+                                val quickPlayStream = remember(
+                                    state.streams,
+                                    state.selectedStreamUrl,
+                                    activePlaybackMode,
+                                    prefPlayQuality,
+                                    prefPlayAudio,
+                                ) {
+                                    DownloadEngine.pickFastestStreamingSource(
                                         streams = state.streams,
-                                        targetQuality = SizeRangeReducer.canonicalQualityKey(prefPlayQuality),
-                                        targetLanguage = prefPlayAudio,
+                                        mode = activePlaybackMode,
+                                        preferredQuality = prefPlayQuality,
+                                        preferredLanguage = prefPlayAudio,
                                         isSeries = isSeriesContent,
-                                        sizeRangeSpec = playRangeSpec,
                                     )?.stream
                                         ?: state.streams.firstOrNull { it.isPlayable && it.playableUrl == state.selectedStreamUrl }
                                         ?: state.streams.firstOrNull { it.isPlayable }
                                 }
+                                var isProbingPlayNow by remember { mutableStateOf(false) }
                                 if (quickPlayStream != null) {
                                     AccentPillButton(
-                                        onClick = { startPlaybackGuarded(quickPlayStream) }
+                                        enabled = !isProbingPlayNow,
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                isProbingPlayNow = true
+                                                val probes = runCatching {
+                                                    com.sakib.mymoviehouse.playback.FastStartPicker.probeTopCandidates(
+                                                        streams = state.streams,
+                                                        maxCandidates = 6,
+                                                        timeoutMs = 3_000L,
+                                                    ) { st ->
+                                                        com.sakib.mymoviehouse.data.remote.HttpClients.probeStreamLatency(
+                                                            url = st.playableUrl,
+                                                            headers = st.headers,
+                                                        )
+                                                    }
+                                                }.getOrDefault(emptyMap())
+                                                val bestRanked = DownloadEngine.pickFastestStreamingSource(
+                                                    streams = state.streams,
+                                                    mode = activePlaybackMode,
+                                                    preferredQuality = prefPlayQuality,
+                                                    preferredLanguage = prefPlayAudio,
+                                                    isSeries = isSeriesContent,
+                                                    probeResults = probes,
+                                                )
+                                                if (bestRanked != null) {
+                                                    com.sakib.mymoviehouse.util.AppLogger.streams(
+                                                        "play-now picked mode=${activePlaybackMode.prefValue} host=${bestRanked.host} " +
+                                                            "tier=${bestRanked.tier.label} latMs=${bestRanked.effectiveLatencyMs} " +
+                                                            "probed=${probes.size} reason=${bestRanked.reason}",
+                                                    )
+                                                }
+                                                isProbingPlayNow = false
+                                                startPlaybackGuarded(bestRanked?.stream ?: quickPlayStream)
+                                            }
+                                        }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                            Text("Play Now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            if (isProbingPlayNow) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            }
+                                            Text(
+                                                text = if (isProbingPlayNow) "Picking Fast..." else "Play Now",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
                                         }
                                     }
                                 } else if (isSeriesContent) {
@@ -732,6 +785,119 @@ fun DetailScreen(
                 }
             }
 
+            var showAzBatchDialog by remember { mutableStateOf(false) }
+            var azBatchGroupTitle by remember { mutableStateOf("") }
+            var azBatchLoading by remember { mutableStateOf(false) }
+            var azBatchPlans by remember { mutableStateOf<List<com.sakib.mymoviehouse.download.AzNudeClipPlan>>(emptyList()) }
+
+            if (showAzBatchDialog) {
+                androidx.compose.ui.window.Dialog(onDismissRequest = { showAzBatchDialog = false }) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = 16.dp,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Download Videos: $azBatchGroupTitle",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            if (azBatchLoading) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(color = GlassColors.Rose, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Text("Resolving direct MP4 links...", color = GlassColors.TextSecondary, fontSize = 12.sp)
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .heightIn(max = 260.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    azBatchPlans.forEach { plan ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(GlassColors.GlassFill)
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = plan.clip.title,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = plan.statusNote,
+                                                color = if (plan.isDownloadable) GlassColors.AccentCyan else GlassColors.Rose,
+                                                fontSize = 10.sp,
+                                            )
+                                            if (plan.downloadableStreams.size > 1) {
+                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    itemsIndexed(plan.downloadableStreams) { _, cand ->
+                                                        val selected = plan.chosenStream?.playableUrl == cand.playableUrl
+                                                        GlassPillButton(
+                                                            onClick = {
+                                                                azBatchPlans = com.sakib.mymoviehouse.download.AzNudeBatchPlanner.applySourceFollowing(
+                                                                    plans = azBatchPlans,
+                                                                    changedClipPageUrl = plan.clip.pageUrl,
+                                                                    selectedStream = cand,
+                                                                )
+                                                            },
+                                                            containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.25f) else GlassColors.GlassFillStrong,
+                                                            borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                                        ) {
+                                                            Text(
+                                                                text = cand.qualityBadge,
+                                                                color = Color.White,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                GlassPillButton(
+                                    onClick = { showAzBatchDialog = false },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Cancel", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                                }
+                                val downloadableCount = azBatchPlans.count { it.isDownloadable && it.chosenStream != null }
+                                AccentPillButton(
+                                    enabled = !azBatchLoading && downloadableCount > 0,
+                                    onClick = {
+                                        showAzBatchDialog = false
+                                        viewModel.enqueueAzNudeBatchPlans(context, azBatchPlans)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Download ($downloadableCount)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // AZNude Full Movie & Actress Filmography Hub (Movie-Wise Categories + Separated Videos & Images)
             if (isAzNudeItem) {
                 azNudeHubItems(
@@ -746,6 +912,19 @@ fun DetailScreen(
                         viewModel.stopTrailer()
                         viewModel.resolveAndPlayAzNudeClip(clip) { primary, all, playTitle ->
                             onPlayStream(primary, playTitle, meta, clip.movieTitle, emptyList(), all)
+                        }
+                    },
+                    onDownloadClip = { clip ->
+                        viewModel.downloadAzNudeClip(context, clip)
+                    },
+                    onDownloadAllVideos = { groupTitle, clips ->
+                        azBatchGroupTitle = groupTitle
+                        azBatchPlans = emptyList()
+                        azBatchLoading = true
+                        showAzBatchDialog = true
+                        coroutineScope.launch {
+                            azBatchPlans = viewModel.resolveAzNudeBatchForDownload(clips)
+                            azBatchLoading = false
                         }
                     },
                     onOpenLightbox = { imgs, startIdx ->

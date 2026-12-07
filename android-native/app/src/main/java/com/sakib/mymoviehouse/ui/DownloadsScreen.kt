@@ -95,6 +95,9 @@ import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class DownloadTab(val label: String) {
     DOWNLOADING("Downloading"),
@@ -137,10 +140,32 @@ fun DownloadsScreen(
 
     var storageInfo by remember { mutableStateOf<DeviceStorageInfo?>(null) }
     var detailSheetItem by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var fileInfoTarget by remember { mutableStateOf<DownloadItemEntity?>(null) }
+    var fileInfoResult by remember { mutableStateOf<com.sakib.mymoviehouse.download.MediaInspectionResult?>(null) }
+    var isInspectingFile by remember { mutableStateOf(false) }
+    var isVerifyingDownloads by remember { mutableStateOf(false) }
+    var verifySummary by remember { mutableStateOf<DownloadManager.CompletedVerifySummary?>(null) }
+    var showVerifyConfirmDialog by remember { mutableStateOf(false) }
+    var verifyStatusBanner by remember { mutableStateOf<String?>(null) }
     var expandedSeriesKeys by remember { mutableStateOf(setOf<String>()) }
+    val uiScope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         storageInfo = DownloadManager.getStorageInfo(context)
+    }
+
+    LaunchedEffect(fileInfoTarget) {
+        val target = fileInfoTarget
+        if (target == null) {
+            fileInfoResult = null
+            isInspectingFile = false
+        } else {
+            isInspectingFile = true
+            fileInfoResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.sakib.mymoviehouse.download.MediaFileInspector.inspectDownloadItem(context, target)
+            }
+            isInspectingFile = false
+        }
     }
 
     val queuedPosById = remember(activeDownloads) {
@@ -237,6 +262,35 @@ fun DownloadsScreen(
                     }
                 } else if (selectedTab == DownloadTab.COMPLETED && completedDownloads.isNotEmpty()) {
                     GlassPillButton(
+                        enabled = !isVerifyingDownloads,
+                        onClick = {
+                            uiScope.launch {
+                                isVerifyingDownloads = true
+                                val res = DownloadManager.verifyAllCompletedDownloads(context)
+                                isVerifyingDownloads = false
+                                verifySummary = res
+                                verifyStatusBanner = "${res.checkedCount} checked, ${res.invalidEntries.size} invalid"
+                                if (res.invalidEntries.isNotEmpty()) {
+                                    showVerifyConfirmDialog = true
+                                }
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (isVerifyingDownloads) {
+                                CircularProgressIndicator(color = GlassColors.AccentCyan, modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.CheckCircle, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
+                            }
+                            Text("Verify downloads", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    GlassPillButton(
                         onClick = { DownloadManager.clearWatchedOrCompleted(context, deleteFiles = false) }
                     ) {
                         Row(
@@ -245,7 +299,7 @@ fun DownloadsScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Filled.DeleteSweep, null, tint = GlassColors.TextSecondary, modifier = Modifier.size(14.dp))
-                            Text("Clear List", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Clear", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -294,6 +348,35 @@ fun DownloadsScreen(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                     )
+                }
+            }
+        }
+
+        // Verify Downloads result banner
+        verifyStatusBanner?.let { vMsg ->
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = 10.dp,
+                borderColor = if ((verifySummary?.invalidEntries?.size ?: 0) > 0) PlayerDesignTokens.Amber else GlassColors.Emerald,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Verify downloads: $vMsg",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassPillButton(onClick = { verifyStatusBanner = null }) {
+                        Text("Dismiss", color = GlassColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
                 }
             }
         }
@@ -530,6 +613,7 @@ fun DownloadsScreen(
                         onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
                         connections = connectionsMap[item.id] ?: item.connectionCount,
                         onOpenDetails = { detailSheetItem = item },
+                        onOpenFileInfo = { fileInfoTarget = item },
                         onPlayOffline = { onPlayOffline(item) },
                         onPause = { DownloadManager.pauseDownload(context, item.id) },
                         onResume = { DownloadManager.resumeDownload(context, item.id) },
@@ -573,6 +657,7 @@ fun DownloadsScreen(
                                     onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(epItem.streamUrl) },
                                     connections = connectionsMap[epItem.id] ?: epItem.connectionCount,
                                     onOpenDetails = { detailSheetItem = epItem },
+                                    onOpenFileInfo = { fileInfoTarget = epItem },
                                     onPlayOffline = { onPlayOffline(epItem) },
                                     onPause = { DownloadManager.pauseDownload(context, epItem.id) },
                                     onResume = { DownloadManager.resumeDownload(context, epItem.id) },
@@ -605,6 +690,10 @@ fun DownloadsScreen(
             onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
             activeConns = connectionsMap[item.id] ?: item.connectionCount,
             onDismiss = { detailSheetItem = null },
+            onOpenFileInfo = {
+                fileInfoTarget = item
+                detailSheetItem = null
+            },
             onPause = {
                 DownloadManager.pauseDownload(context, item.id)
                 detailSheetItem = null
@@ -623,6 +712,105 @@ fun DownloadsScreen(
             },
         )
     }
+
+    // Confirm delete M invalid files dialog
+    val summarySnap = verifySummary
+    if (showVerifyConfirmDialog && summarySnap != null && summarySnap.invalidEntries.isNotEmpty()) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showVerifyConfirmDialog = false }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Delete ${summarySnap.invalidEntries.size} invalid files?",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "${summarySnap.checkedCount} checked, ${summarySnap.invalidEntries.size} invalid:\n" +
+                            summarySnap.invalidEntries.take(4).joinToString("\n") { "• ${it.item.title}: ${it.reason}" },
+                        color = GlassColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassPillButton(
+                            onClick = { showVerifyConfirmDialog = false },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Keep", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                        AccentPillButton(
+                            onClick = {
+                                showVerifyConfirmDialog = false
+                                uiScope.launch {
+                                    DownloadManager.deleteInvalidCompletedDownloads(context, summarySnap.invalidEntries)
+                                    verifyStatusBanner = "Deleted ${summarySnap.invalidEntries.size} invalid files."
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Delete Invalid", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // File Info Inspection Dialog
+    fileInfoTarget?.let { target ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { fileInfoTarget = null }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("File Info", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(target.title, color = GlassColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    HorizontalDivider(color = GlassColors.GlassBorder)
+                    if (isInspectingFile) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(color = GlassColors.AccentCyan, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("Inspecting container & tracks...", color = GlassColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    } else {
+                        val info = fileInfoResult
+                        if (info != null) {
+                            DetailRow("Container", "${info.container.formatLabel} (${info.mimeType})")
+                            DetailRow("Size", String.format(Locale.US, "%.2f MB (%d bytes)", info.fileSizeBytes / (1024.0 * 1024.0), info.fileSizeBytes))
+                            if (info.width > 0 && info.height > 0) {
+                                DetailRow("Resolution", "${info.width}x${info.height} (${info.resolutionLabel ?: ""})")
+                            }
+                            if (!info.videoCodec.isNullOrBlank()) DetailRow("Video Codec", info.videoCodec)
+                            if (!info.audioCodec.isNullOrBlank()) DetailRow("Audio Codec", info.audioCodec)
+                            if (info.durationMs > 0L) {
+                                val sec = info.durationMs / 1000L
+                                DetailRow("Duration", String.format(Locale.US, "%d:%02d", sec / 60, sec % 60))
+                            }
+                            DetailRow("Valid Media", if (info.valid) "Valid ✓" else "Invalid (${info.failureReason ?: "error"})")
+                            DetailRow("Path / URI", info.sourcePathOrUri.ifBlank { target.targetFilePath })
+                        } else {
+                            DetailRow("Saved Format", target.containerFormat.ifBlank { "Unknown" })
+                            DetailRow("Path", target.finalPath ?: target.targetFilePath)
+                        }
+                    }
+                    AccentPillButton(
+                        onClick = { fileInfoTarget = null },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Close", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 9.dp))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -638,6 +826,7 @@ private fun DownloadItemCard(
     onToggleWifiOnlyHost: () -> Unit,
     connections: Int,
     onOpenDetails: () -> Unit,
+    onOpenFileInfo: () -> Unit,
     onPlayOffline: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -715,7 +904,10 @@ private fun DownloadItemCard(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    // Badges: Quality, Language, Source
+                    // Badges: Container format, Quality, Resolution/Codec, Language, Source
+                    val formatLabel = item.containerFormat.ifBlank {
+                        item.targetFilePath.substringAfterLast('.', "mp4").uppercase(Locale.US)
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -723,10 +915,30 @@ private fun DownloadItemCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
+                                .background(GlassColors.Accent.copy(alpha = 0.28f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(formatLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(PlayerDesignTokens.AmberTint)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(item.quality, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(item.resolutionLabel ?: item.quality, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (!item.videoCodec.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GlassColors.GlassFill)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(item.videoCodec, color = GlassColors.AccentCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
 
                         if (item.language.isNotBlank() && !item.language.equals("Unknown", true)) {
@@ -900,6 +1112,16 @@ private fun DownloadItemCard(
                             ) {
                                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Text("Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        GlassPillButton(onClick = onOpenFileInfo) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(Icons.Filled.Info, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(13.dp))
+                                Text("File info", color = GlassColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     } else {
@@ -1143,6 +1365,7 @@ private fun DownloadDetailBottomSheet(
     onToggleWifiOnlyHost: () -> Unit,
     activeConns: Int,
     onDismiss: () -> Unit,
+    onOpenFileInfo: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
@@ -1290,6 +1513,16 @@ private fun DownloadDetailBottomSheet(
                             Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
                             Spacer(Modifier.width(6.dp))
                             Text("Play Offline", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    GlassPillButton(onClick = onOpenFileInfo) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.Info, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
+                            Text("File info", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {

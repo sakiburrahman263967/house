@@ -114,6 +114,8 @@ fun LazyListScope.azNudeHubItems(
     onSelectTab: (AzNudeHubTab) -> Unit,
     onNavigateMeta: (Meta) -> Unit,
     onPlayClip: (AzNudeVideoClip) -> Unit,
+    onDownloadClip: (AzNudeVideoClip) -> Unit,
+    onDownloadAllVideos: (groupTitle: String, clips: List<AzNudeVideoClip>) -> Unit,
     onOpenLightbox: (List<AzNudeImageItem>, Int) -> Unit,
 ) {
     if (isLoading && detail == null) {
@@ -323,6 +325,8 @@ fun LazyListScope.azNudeHubItems(
                             )
                         },
                         onPlayClip = onPlayClip,
+                        onDownloadClip = onDownloadClip,
+                        onDownloadAllVideos = onDownloadAllVideos,
                         onOpenLightbox = onOpenLightbox,
                     )
                 }
@@ -352,6 +356,7 @@ fun LazyListScope.azNudeHubItems(
                         clips = row,
                         resolvingClipId = resolvingClipId,
                         onPlayClip = onPlayClip,
+                        onDownloadClip = onDownloadClip,
                     )
                 }
             }
@@ -403,6 +408,8 @@ fun LazyListScope.azNudeHubItems(
                         )
                     },
                     onPlayClip = onPlayClip,
+                    onDownloadClip = onDownloadClip,
+                    onDownloadAllVideos = onDownloadAllVideos,
                     onOpenLightbox = onOpenLightbox,
                 )
             }
@@ -422,6 +429,7 @@ fun LazyListScope.azNudeHubItems(
                         clips = row,
                         resolvingClipId = resolvingClipId,
                         onPlayClip = onPlayClip,
+                        onDownloadClip = onDownloadClip,
                     )
                 }
             }
@@ -550,6 +558,8 @@ private fun AzNudeMovieCategoryCard(
     resolvingClipId: String?,
     onOpenTarget: (url: String, title: String, thumb: String?) -> Unit,
     onPlayClip: (AzNudeVideoClip) -> Unit,
+    onDownloadClip: (AzNudeVideoClip) -> Unit,
+    onDownloadAllVideos: (groupTitle: String, clips: List<AzNudeVideoClip>) -> Unit,
     onOpenLightbox: (List<AzNudeImageItem>, Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -654,24 +664,7 @@ private fun AzNudeMovieCategoryCard(
                         }
                         GlassPillButton(
                             onClick = {
-                                group.videos.forEach { clip ->
-                                    val stream = ResolvedStream(
-                                        playableUrl = clip.pageUrl,
-                                        rawUrl = clip.pageUrl,
-                                        serverLabel = "AzNude Video",
-                                        qualityBadge = "1080P",
-                                        languageLabel = "English",
-                                        addonId = "aznude",
-                                    )
-                                    val dlItem = DownloadManager.buildDownloadItem(
-                                        context = context,
-                                        stream = stream,
-                                        title = clip.title.ifBlank { group.title },
-                                        type = "movie",
-                                        posterUrl = clip.thumbUrl,
-                                    )
-                                    DownloadManager.enqueueDownload(context, dlItem)
-                                }
+                                onDownloadAllVideos(group.title, group.videos)
                             },
                             containerColor = GlassColors.Rose.copy(alpha = 0.2f),
                         ) {
@@ -687,6 +680,7 @@ private fun AzNudeMovieCategoryCard(
                                 clip = clip,
                                 isResolving = resolvingClipId == clip.id.ifBlank { clip.pageUrl },
                                 onClick = { onPlayClip(clip) },
+                                onDownloadClick = { onDownloadClip(clip) },
                                 modifier = Modifier.width(184.dp),
                             )
                         }
@@ -763,6 +757,7 @@ private fun AzNudeVideoPairRow(
     clips: List<AzNudeVideoClip>,
     resolvingClipId: String?,
     onPlayClip: (AzNudeVideoClip) -> Unit,
+    onDownloadClip: (AzNudeVideoClip) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -775,6 +770,7 @@ private fun AzNudeVideoPairRow(
                 clip = clip,
                 isResolving = resolvingClipId == clip.id.ifBlank { clip.pageUrl },
                 onClick = { onPlayClip(clip) },
+                onDownloadClick = { onDownloadClip(clip) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -818,6 +814,7 @@ private fun AzNudeVideoCard(
     clip: AzNudeVideoClip,
     isResolving: Boolean,
     onClick: () -> Unit,
+    onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -842,22 +839,7 @@ private fun AzNudeVideoCard(
                     GlassPillButton(
                         onClick = {
                             showDownloadDialog = false
-                            val stream = ResolvedStream(
-                                playableUrl = clip.pageUrl,
-                                rawUrl = clip.pageUrl,
-                                serverLabel = "AzNude Video",
-                                qualityBadge = "1080P",
-                                languageLabel = "English",
-                                addonId = "aznude",
-                            )
-                            val dlItem = DownloadManager.buildDownloadItem(
-                                context = context,
-                                stream = stream,
-                                title = clip.title,
-                                type = "movie",
-                                posterUrl = clip.thumbUrl,
-                            )
-                            DownloadManager.enqueueDownload(context, dlItem)
+                            onDownloadClick()
                         },
                         containerColor = GlassColors.Rose.copy(alpha = 0.3f),
                     ) {

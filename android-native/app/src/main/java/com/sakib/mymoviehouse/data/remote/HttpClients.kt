@@ -312,13 +312,31 @@ object HttpClients {
      * Quick stream URL health probe (HEAD or 1-byte Range GET) before auto-starting playback
      * or download from a stale cached stream URL.
      */
-    suspend fun checkStreamUrlHealthy(
+    suspend fun probeStreamLatency(
         url: String,
         headers: Map<String, String> = emptyMap(),
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): com.sakib.mymoviehouse.playback.StreamProbeResult = withContext(Dispatchers.IO) {
+        val host = com.sakib.mymoviehouse.playback.FastStartPicker.extractHost(url)
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
-            return@withContext false
+            return@withContext com.sakib.mymoviehouse.playback.StreamProbeResult(
+                url = url,
+                host = host,
+                alive = false,
+                ttfbMs = 3_000L,
+                error = "non-http",
+            )
         }
+        val cached = com.sakib.mymoviehouse.playback.HostProbeCache.getIfFresh(host)
+        if (cached != null && !cached.alive) {
+            return@withContext com.sakib.mymoviehouse.playback.StreamProbeResult(
+                url = url,
+                host = host,
+                alive = false,
+                ttfbMs = cached.ttfbMs,
+                error = "cached dead host",
+            )
+        }
+        val t0 = System.currentTimeMillis()
         try {
             val headReq = Request.Builder()
                 .url(url)
@@ -327,11 +345,36 @@ object HttpClients {
                 .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .build()
             healthCheckClient.newCall(headReq).execute().use { resp ->
-                if (resp.isSuccessful || resp.code == 206) return@withContext true
+                val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                val cType = resp.header("Content-Type")
+                val cLen = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                val isHtml = cType?.contains("text/html", ignoreCase = true) == true
+                if ((resp.isSuccessful || resp.code == 206) && !isHtml) {
+                    com.sakib.mymoviehouse.playback.HostProbeCache.put(host, alive = true, ttfbMs = elapsed)
+                    return@withContext com.sakib.mymoviehouse.playback.StreamProbeResult(
+                        url = url,
+                        host = host,
+                        alive = true,
+                        ttfbMs = elapsed,
+                        statusCode = resp.code,
+                        contentType = cType,
+                        contentLength = cLen,
+                    )
+                }
                 if (resp.code != 405 && resp.code != 403 && resp.code != 400) {
-                    return@withContext false
+                    com.sakib.mymoviehouse.playback.HostProbeCache.put(host, alive = false, ttfbMs = elapsed)
+                    return@withContext com.sakib.mymoviehouse.playback.StreamProbeResult(
+                        url = url,
+                        host = host,
+                        alive = false,
+                        ttfbMs = elapsed,
+                        statusCode = resp.code,
+                        contentType = cType,
+                        error = if (isHtml) "text/html" else "HTTP ${resp.code}",
+                    )
                 }
             }
+            val tRange = System.currentTimeMillis()
             val rangeReq = Request.Builder()
                 .url(url)
                 .get()
@@ -340,12 +383,40 @@ object HttpClients {
                 .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .build()
             healthCheckClient.newCall(rangeReq).execute().use { resp ->
-                resp.isSuccessful || resp.code == 206
+                val elapsed = (System.currentTimeMillis() - tRange).coerceAtLeast(1L)
+                val cType = resp.header("Content-Type")
+                val cLen = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                val isHtml = cType?.contains("text/html", ignoreCase = true) == true
+                val ok = (resp.isSuccessful || resp.code == 206) && !isHtml
+                com.sakib.mymoviehouse.playback.HostProbeCache.put(host, alive = ok, ttfbMs = elapsed)
+                com.sakib.mymoviehouse.playback.StreamProbeResult(
+                    url = url,
+                    host = host,
+                    alive = ok,
+                    ttfbMs = elapsed,
+                    statusCode = resp.code,
+                    contentType = cType,
+                    contentLength = cLen,
+                    error = if (ok) null else if (isHtml) "text/html" else "HTTP ${resp.code}",
+                )
             }
-        } catch (_: Exception) {
-            false
+        } catch (e: Exception) {
+            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            com.sakib.mymoviehouse.playback.HostProbeCache.put(host, alive = false, ttfbMs = elapsed)
+            com.sakib.mymoviehouse.playback.StreamProbeResult(
+                url = url,
+                host = host,
+                alive = false,
+                ttfbMs = elapsed,
+                error = e.localizedMessage ?: "probe error",
+            )
         }
     }
+
+    suspend fun checkStreamUrlHealthy(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): Boolean = probeStreamLatency(url, headers).alive
 
     suspend inline fun <reified T> getJson(
         url: String,

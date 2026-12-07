@@ -180,7 +180,11 @@ import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.download.DownloadEngine
+import com.sakib.mymoviehouse.download.MediaFileInspector
 import com.sakib.mymoviehouse.download.SizeRangeReducer
+import com.sakib.mymoviehouse.playback.FastStartPicker
+import com.sakib.mymoviehouse.playback.HostLatencyTracker
+import com.sakib.mymoviehouse.playback.PlaybackMode
 import com.sakib.mymoviehouse.ui.components.CleanEmbedWebView
 import com.sakib.mymoviehouse.ui.player.AudioEffectsHelper
 import com.sakib.mymoviehouse.ui.player.PlayerSettingsSidePanel
@@ -188,16 +192,20 @@ import com.sakib.mymoviehouse.ui.player.PlayerSettingsTab
 import com.sakib.mymoviehouse.ui.player.PotAmberSlider
 import com.sakib.mymoviehouse.ui.player.PotExoAudioProcessor
 import com.sakib.mymoviehouse.ui.player.VideoColorEffectApplier
+import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -289,20 +297,41 @@ fun VideoPlayerScreen(
     var manualPanelTouched by remember(mediaId) { mutableStateOf(false) }
     var resourceReloadNonce by remember { mutableIntStateOf(0) }
 
-    var activeServerLabel by remember(initialStreamObj, isLiveTv, activeIsEmbed) {
+    val isOfflineLocal = remember(activeStreamUrl) {
+        activeStreamUrl.startsWith("content://", ignoreCase = true) ||
+            activeStreamUrl.startsWith("file://", ignoreCase = true) ||
+            activeStreamUrl.startsWith("/")
+    }
+    var activeServerLabel by remember(initialStreamObj, isLiveTv, activeIsEmbed, streamUrl) {
         mutableStateOf(
             initialStreamObj?.serverLabel ?: when {
                 isLiveTv -> "Live TV"
                 activeIsEmbed -> "Web Embed"
+                streamUrl == DUMMY_VIDEO_URL || streamUrl.isBlank() -> {
+                    if (isScanningResources) "Scanning sources..." else "No playable source"
+                }
+                streamUrl.startsWith("content://", ignoreCase = true) ||
+                    streamUrl.startsWith("file://", ignoreCase = true) ||
+                    streamUrl.startsWith("/") -> "Offline File"
                 else -> "Direct Stream"
             }
         )
     }
-    var activeQualityBadge by remember(initialStreamObj) { mutableStateOf(initialStreamObj?.qualityBadge ?: "HD") }
+    var activeQualityBadge by remember(initialStreamObj, streamUrl) {
+        mutableStateOf(
+            initialStreamObj?.qualityBadge ?: if (streamUrl == DUMMY_VIDEO_URL || streamUrl.isBlank()) "" else "HD"
+        )
+    }
     var activeSizeBadge by remember(initialStreamObj) { mutableStateOf(initialStreamObj?.sizeBadge) }
     val failedUrls = remember(mediaId, title) { mutableStateListOf<String>() }
     var reloadNonce by remember { mutableIntStateOf(0) }
     var resumeAnchorMs by remember(streamUrl) { mutableLongStateOf(resumePositionMs) }
+    var initialStartCompleted by remember(currentStreamTargetId, isOfflineLocal) { mutableStateOf(false) }
+    var watchdogSwitchesUsed by remember(currentStreamTargetId) { mutableIntStateOf(0) }
+    var autoEngineFallbackTriedForUrl by remember(activeStreamUrl) { mutableStateOf(false) }
+    var streamAttemptStartMs by remember(activeStreamUrl, reloadNonce) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
 
     var externalSubtitles by remember(subtitlesJson) { mutableStateOf(parseSubtitlesJson(subtitlesJson)) }
     val initialPreferVlc = remember(activeStreamUrl, preferLibVlcInitially, initialStreamObj) {
@@ -494,7 +523,11 @@ fun VideoPlayerScreen(
             val libVlc = LibVLC(context, options)
             val player = MediaPlayer(libVlc)
             var openedPfd: ParcelFileDescriptor? = null
-            val parsedUri = Uri.parse(vlcPlayableUrl)
+            val parsedUri = if (vlcPlayableUrl.startsWith("/")) {
+                Uri.fromFile(File(vlcPlayableUrl))
+            } else {
+                Uri.parse(vlcPlayableUrl)
+            }
             val media = if (vlcPlayableUrl.startsWith("content://", ignoreCase = true)) {
                 openedPfd = runCatching { context.contentResolver.openFileDescriptor(parsedUri, "r") }.getOrNull()
                 if (openedPfd != null) {
@@ -555,8 +588,13 @@ fun VideoPlayerScreen(
                 }
             }
 
+            val mediaUri = if (activeStreamUrl.startsWith("/")) {
+                Uri.fromFile(File(activeStreamUrl))
+            } else {
+                Uri.parse(activeStreamUrl)
+            }
             val mediaItem = MediaItem.Builder()
-                .setUri(activeStreamUrl)
+                .setUri(mediaUri)
                 .setSubtitleConfigurations(subConfigs)
                 .build()
 
@@ -802,18 +840,23 @@ fun VideoPlayerScreen(
             resumeAnchorMs = 0L
             positionMs = 0L
         }
+        streamAttemptStartMs = System.currentTimeMillis()
+        autoEngineFallbackTriedForUrl = false
         activeStreamUrl = target.playableUrl
         activeRawUrl = target.rawUrl
         activeHeaders = target.headers
-        activeServerLabel = target.serverLabel
-        activeQualityBadge = target.qualityBadge
+        activeServerLabel = when {
+            target.playableUrl == DUMMY_VIDEO_URL || target.playableUrl.isBlank() -> "No playable source"
+            else -> target.serverLabel
+        }
+        activeQualityBadge = if (target.playableUrl == DUMMY_VIDEO_URL) "" else target.qualityBadge
         activeSizeBadge = target.sizeBadge
         activeIsEmbed = target.isEmbed
         if (!target.isEmbed) {
             useLibVlc = target.preferLibVlc
         }
         playbackError = null
-        isBuffering = !target.isEmbed
+        isBuffering = !target.isEmbed && target.playableUrl != DUMMY_VIDEO_URL
         reloadNonce++
         if (!manualPanelTouched && showSettingsPanel && settingsTab == PlayerSettingsTab.SERVERS) {
             showSettingsPanel = false
@@ -826,6 +869,49 @@ fun VideoPlayerScreen(
 
     val switchToStream: (ResolvedStream) -> Unit = { target ->
         applySelectedStream(target, true)
+    }
+
+    // 8s first-frame startup watchdog (never cancels user manual picks, live TV, embeds, or offline files; max 3 switches)
+    LaunchedEffect(activeStreamUrl, reloadNonce, activeIsEmbed, isLiveTv, isOfflineLocal) {
+        if (!isLiveTv &&
+            !activeIsEmbed &&
+            !isOfflineLocal &&
+            !initialStartCompleted &&
+            activeStreamUrl != DUMMY_VIDEO_URL &&
+            activeStreamUrl.isNotBlank()
+        ) {
+            delay(8_000L)
+            if (!initialStartCompleted && !isPlaying && playbackError == null && watchdogSwitchesUsed < 3) {
+                if (!failedUrls.contains(activeStreamUrl)) failedUrls.add(activeStreamUrl)
+                val candidates = liveRawStreams.filter {
+                    it.isPlayable && !it.isEmbed && it.playableUrl != activeStreamUrl && !failedUrls.contains(it.playableUrl)
+                }
+                val prefQ = PrefsStore.preferredQuality.value
+                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                    ?: PrefsStore.downloadQuality.value
+                val canonQ = SizeRangeReducer.canonicalQualityKey(prefQ)
+                val prefLang = PrefsStore.preferredAudio.value
+                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                    ?: "Both"
+                val nextPick = DownloadEngine.pickFastestStreamingSource(
+                    streams = candidates,
+                    mode = PlaybackMode.fromPref(PrefsStore.playbackMode.value),
+                    preferredQuality = canonQ,
+                    preferredLanguage = prefLang,
+                    isSeries = isSeries,
+                    failedUrls = failedUrls.toSet(),
+                )
+                if (nextPick != null) {
+                    watchdogSwitchesUsed++
+                    val switchHost = nextPick.host.ifBlank { nextPick.stream.serverLabel }
+                    AppLogger.streams(
+                        "player watchdog switch #$watchdogSwitchesUsed timeoutMs=8000 fromHost=${AppLogger.maskUrl(activeStreamUrl)} toHost=${AppLogger.maskUrl(nextPick.stream.playableUrl)}"
+                    )
+                    applySelectedStream(nextPick.stream, false)
+                    showOsd("Switched to $switchHost")
+                }
+            }
+        }
     }
 
     // Open Servers drawer ONLY on entry when no playable stream was provided yet
@@ -1010,7 +1096,7 @@ fun VideoPlayerScreen(
                     onStreamsBatch = { batch ->
                         val resolvedBatch = batch.mapNotNull { StreamUrlResolver.resolve(it) }
                         if (resolvedBatch.isNotEmpty()) {
-                            var autoPickCandidate: ResolvedStream? = null
+                            var eligibleSnapshot: List<ResolvedStream> = emptyList()
                             batchMutex.withLock {
                                 val existingUrls = accumulated.map { it.playableUrl }.toHashSet()
                                 val fresh = resolvedBatch.filter { existingUrls.add(it.playableUrl) }
@@ -1018,38 +1104,61 @@ fun VideoPlayerScreen(
                                     accumulated.addAll(fresh)
                                     liveRawStreams = accumulated.toList()
                                     if (!hasManualChoice && activeStreamUrl == DUMMY_VIDEO_URL) {
-                                        val prefQ = PrefsStore.preferredQuality.value
-                                            .takeIf { !it.equals("auto", true) && it.isNotBlank() }
-                                            ?: PrefsStore.downloadQuality.value
-                                        val canonQ = SizeRangeReducer.canonicalQualityKey(prefQ)
-                                        val prefLang = PrefsStore.preferredAudio.value
-                                            .takeIf { !it.equals("auto", true) && it.isNotBlank() }
-                                            ?: "Both"
-                                        val rangeSpec = PrefsStore.getSizeRangeSpec(canonQ, isSeries)
-                                        val eligible = accumulated.filter { it.isPlayable && !failedUrls.contains(it.playableUrl) }
-                                        autoPickCandidate = DownloadEngine.pickBestStreamingSource(
-                                            streams = eligible,
-                                            targetQuality = canonQ,
-                                            targetLanguage = prefLang,
-                                            isSeries = isSeries,
-                                            sizeRangeSpec = rangeSpec,
-                                        )?.stream ?: StreamUrlResolver.sortStreams(eligible).firstOrNull()
+                                        eligibleSnapshot = accumulated.filter {
+                                            it.isPlayable && !failedUrls.contains(it.playableUrl)
+                                        }
                                     }
                                 }
                             }
-                            autoPickCandidate?.let { best ->
-                                val healthy = if (best.fromStaleCache && !best.isEmbed) {
-                                    HttpClients.checkStreamUrlHealthy(best.playableUrl, best.headers)
-                                } else true
-                                if (healthy) {
-                                    applySelectedStream(best, false)
-                                } else {
-                                    if (!failedUrls.contains(best.playableUrl)) failedUrls.add(best.playableUrl)
-                                    val freshFallback = accumulated.firstOrNull {
-                                        it.isPlayable && !it.fromStaleCache && !failedUrls.contains(it.playableUrl)
-                                    }
-                                    if (freshFallback != null) {
-                                        applySelectedStream(freshFallback, false)
+                            if (eligibleSnapshot.isNotEmpty() && !hasManualChoice && activeStreamUrl == DUMMY_VIDEO_URL) {
+                                val prefQ = PrefsStore.preferredQuality.value
+                                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                                    ?: PrefsStore.downloadQuality.value
+                                val canonQ = SizeRangeReducer.canonicalQualityKey(prefQ)
+                                val prefLang = PrefsStore.preferredAudio.value
+                                    .takeIf { !it.equals("auto", true) && it.isNotBlank() }
+                                    ?: "Both"
+                                val activeMode = PlaybackMode.fromPref(PrefsStore.playbackMode.value)
+                                val probeResults = FastStartPicker.probeTopCandidates(
+                                    streams = eligibleSnapshot,
+                                    maxCandidates = 6,
+                                    failedUrls = failedUrls.toSet(),
+                                ) { cand ->
+                                    HttpClients.probeStreamLatency(cand.playableUrl, cand.headers)
+                                }
+                                val bestPick = DownloadEngine.pickFastestStreamingSource(
+                                    streams = eligibleSnapshot,
+                                    mode = activeMode,
+                                    preferredQuality = canonQ,
+                                    preferredLanguage = prefLang,
+                                    isSeries = isSeries,
+                                    probeResults = probeResults,
+                                    failedUrls = failedUrls.toSet(),
+                                )
+                                val chosen = bestPick?.stream ?: StreamUrlResolver.sortStreamsForResourceBox(eligibleSnapshot).firstOrNull()
+                                if (chosen != null) {
+                                    AppLogger.streams(
+                                        "player autoPick mode=${activeMode.prefValue} host=${AppLogger.maskUrl(chosen.playableUrl)} tier=${bestPick?.tier?.label} latMs=${bestPick?.effectiveLatencyMs} reason=${bestPick?.reason}"
+                                    )
+                                    val healthy = if (chosen.fromStaleCache && !chosen.isEmbed) {
+                                        HttpClients.checkStreamUrlHealthy(chosen.playableUrl, chosen.headers)
+                                    } else true
+                                    if (healthy) {
+                                        applySelectedStream(chosen, false)
+                                    } else {
+                                        if (!failedUrls.contains(chosen.playableUrl)) failedUrls.add(chosen.playableUrl)
+                                        val fallbackPick = DownloadEngine.pickFastestStreamingSource(
+                                            streams = eligibleSnapshot.filter { it.playableUrl != chosen.playableUrl },
+                                            mode = activeMode,
+                                            preferredQuality = canonQ,
+                                            preferredLanguage = prefLang,
+                                            isSeries = isSeries,
+                                            probeResults = probeResults,
+                                            failedUrls = failedUrls.toSet(),
+                                        )?.stream
+                                        if (fallbackPick != null) {
+                                            applySelectedStream(fallbackPick, false)
+                                        }
                                     }
                                 }
                             }
@@ -1067,6 +1176,8 @@ fun VideoPlayerScreen(
             isScanningResources = false
             if (activeStreamUrl == DUMMY_VIDEO_URL && !activeIsEmbed) {
                 isBuffering = false
+                activeServerLabel = "No playable source"
+                activeQualityBadge = ""
                 settingsTab = PlayerSettingsTab.SERVERS
                 showSettingsPanel = true
             }
@@ -1180,6 +1291,62 @@ fun VideoPlayerScreen(
         showOsd("Video EQ Reset (Normal)")
     }
 
+    val recordFirstStartIfNeeded: (String) -> Unit = { engineName ->
+        if (!initialStartCompleted) {
+            initialStartCompleted = true
+            val elapsed = (System.currentTimeMillis() - streamAttemptStartMs).coerceAtLeast(1L)
+            val host = FastStartPicker.extractHost(activeStreamUrl)
+            if (!isOfflineLocal && host.isNotBlank()) {
+                HostLatencyTracker.recordTtff(host, elapsed)
+                PrefsStore.persistHostTtffMedians(HostLatencyTracker.exportSnapshot())
+                AppLogger.streams("ttff host=$host ttffMs=$elapsed engine=$engineName")
+            } else if (isOfflineLocal) {
+                AppLogger.player("offline_start engine=$engineName ttffMs=$elapsed")
+            }
+        }
+    }
+
+    val handleEngineFailure: (String, Boolean) -> Unit = { rawErr, failedWithLibVlc ->
+        val failingUrl = activeStreamUrl
+        val targetTag = if (isOfflineLocal) "offline" else AppLogger.maskUrl(failingUrl)
+        val engineName = if (failedWithLibVlc) "libvlc" else "exo"
+        if (!activeIsEmbed &&
+            !isLiveTv &&
+            !autoEngineFallbackTriedForUrl &&
+            failingUrl != DUMMY_VIDEO_URL &&
+            failingUrl.isNotBlank()
+        ) {
+            autoEngineFallbackTriedForUrl = true
+            AppLogger.player("engine_failed engine=$engineName target=$targetTag reason=$rawErr action=auto_fallback")
+            coroutineScope.launch(Dispatchers.Main.immediate) {
+                if (!isLiveTv) {
+                    resumeAnchorMs = captureCurrentPositionMs()
+                }
+                playbackError = null
+                isBuffering = true
+                useLibVlc = !failedWithLibVlc
+                showOsd(if (!failedWithLibVlc) "Retrying with LibVLC HW..." else "Retrying with ExoPlayer...")
+            }
+        } else {
+            coroutineScope.launch {
+                if (!failedUrls.contains(failingUrl)) failedUrls.add(failingUrl)
+                val diagnostic = if (isOfflineLocal) {
+                    withContext(Dispatchers.IO) {
+                        MediaFileInspector.userFacingPlaybackDiagnostic(context, failingUrl, rawErr)
+                    }
+                } else {
+                    rawErr
+                }
+                AppLogger.playerError("playback_failed engine=$engineName target=$targetTag diagnostic=$diagnostic")
+                withContext(Dispatchers.Main.immediate) {
+                    isBuffering = false
+                    isPlaying = false
+                    playbackError = diagnostic
+                }
+            }
+        }
+    }
+
     // LibVLC lifecycle & events
     DisposableEffect(vlcSession) {
         val session = vlcSession
@@ -1199,6 +1366,7 @@ fun VideoPlayerScreen(
                         isBuffering = false
                         isPlaying = true
                         playbackError = null
+                        recordFirstStartIfNeeded("libvlc")
                         val len = mp.length
                         if (len > 0) durationMs = len
                         runCatching { mp.setVolume(if (isMuted) 0 else volumePct.coerceIn(0, 200)) }
@@ -1234,8 +1402,7 @@ fun VideoPlayerScreen(
                     MediaPlayer.Event.EncounteredError -> {
                         isBuffering = false
                         isPlaying = false
-                        if (!failedUrls.contains(activeStreamUrl)) failedUrls.add(activeStreamUrl)
-                        playbackError = "LibVLC could not open this stream URL ($activeServerLabel)."
+                        handleEngineFailure("LibVLC could not open this media ($activeServerLabel).", true)
                     }
                 }
             }
@@ -1291,18 +1458,20 @@ fun VideoPlayerScreen(
                         playbackError = null
                         durationMs = exo.duration.coerceAtLeast(0L)
                         exoAudioSessionId = exo.audioSessionId
+                        recordFirstStartIfNeeded("exo")
                         applyVideoEffectsNow()
                     }
                 }
 
                 override fun onRenderedFirstFrame() {
+                    recordFirstStartIfNeeded("exo")
                     applyVideoEffectsNow()
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
                     isBuffering = false
-                    if (!failedUrls.contains(activeStreamUrl)) failedUrls.add(activeStreamUrl)
-                    playbackError = error.localizedMessage ?: "ExoPlayer codec/network error. Try LibVLC HW."
+                    val rawMsg = error.localizedMessage ?: "ExoPlayer codec/network error"
+                    handleEngineFailure(rawMsg, false)
                 }
             }
             exo.addListener(listener)

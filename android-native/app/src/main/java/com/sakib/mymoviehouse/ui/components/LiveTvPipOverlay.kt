@@ -119,20 +119,27 @@ fun LiveTvPipOverlay(
     var isPlaying by remember(channel.url, reloadNonce) { mutableStateOf(true) }
     var streamError by remember(channel.url, reloadNonce) { mutableStateOf<String?>(null) }
 
-    val exoPlayer = remember(context) {
-        val httpFactory = DefaultHttpDataSource.Factory()
+    val httpFactory = remember(context) {
+        DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(18_000)
             .setReadTimeoutMs(25_000)
             .setUserAgent("MyMovieHouse-LiveTV/2.0 (ExoPlayer)")
+    }
+    val exoPlayer = remember(context, httpFactory) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .build()
     }
 
-    LaunchedEffect(channel.url, reloadNonce) {
+    LaunchedEffect(channel.url, channel.headers, reloadNonce) {
         isBuffering = true
         streamError = null
+        val ua = channel.headers["User-Agent"]
+            ?: channel.headers["user-agent"]
+            ?: "MyMovieHouse-LiveTV/2.0 (ExoPlayer)"
+        httpFactory.setUserAgent(ua)
+        httpFactory.setDefaultRequestProperties(channel.headers)
         exoPlayer.stop()
         exoPlayer.setMediaItem(MediaItem.fromUri(channel.url))
         exoPlayer.prepare()

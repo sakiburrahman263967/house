@@ -1033,34 +1033,65 @@ object DirectSiteScrapers {
                 val html = HttpClients.getString(
                     pageUrl,
                     headers = mapOf("User-Agent" to CHROME_UA, "Referer" to "https://www.aznude.com/"),
-                ) ?: return CustomStreamsResult(emptyList(), "No playable source found on the page")
+                ) ?: return CustomStreamsResult(emptyList(), "Could not find the video file on this page")
                 val azHeaders = mapOf("Referer" to "https://www.aznude.com/", "User-Agent" to CHROME_UA)
 
+                fun normalizeAzMediaUrl(raw: String): String {
+                    val unescaped = raw.trim()
+                        .replace("\\/", "/")
+                        .replace("&amp;", "&")
+                    return when {
+                        unescaped.startsWith("//") -> "https:$unescaped"
+                        unescaped.startsWith("/") -> "https://www.aznude.com$unescaped"
+                        else -> unescaped
+                    }
+                }
+
                 fun collectAzStreams(sourceHtml: String, labelPrefix: String) {
-                    Regex("https?://[^\"'\\s<>]+\\.m3u8", RegexOption.IGNORE_CASE)
-                        .findAll(sourceHtml).map { it.value }.distinct().take(2).forEachIndexed { idx, m3u8 ->
-                            streams.add(
-                                Stream(
-                                    url = m3u8,
-                                    rawUrl = m3u8,
-                                    name = if (idx == 0) "[AzNude] Direct HLS ⚡" else "[AzNude] HLS Mirror ${idx + 1}",
-                                    title = "$labelPrefix • Direct HLS",
-                                    quality = "HD",
-                                    addonId = "cloudstream-AzNude",
-                                    addonName = "[CloudStream] AzNude",
-                                    serverName = "AzNude",
-                                    behaviorHints = BehaviorHints(proxyHeaders = ProxyHeaders(azHeaders)),
-                                )
+                    val cleanedHtml = sourceHtml.replace("\\/", "/")
+                    val hlsMatches = buildList {
+                        Regex("(?:https?:)?//[^\"'\\s<>]+\\.m3u8(?:\\?[^\"'\\s<>]*)?", RegexOption.IGNORE_CASE)
+                            .findAll(cleanedHtml).forEach { add(normalizeAzMediaUrl(it.value)) }
+                    }.distinct().take(2)
+                    hlsMatches.forEachIndexed { idx, m3u8 ->
+                        streams.add(
+                            Stream(
+                                url = m3u8,
+                                rawUrl = m3u8,
+                                name = if (idx == 0) "[AzNude] Direct HLS ⚡" else "[AzNude] HLS Mirror ${idx + 1}",
+                                title = "$labelPrefix • Direct HLS",
+                                quality = "HD",
+                                addonId = "cloudstream-AzNude",
+                                addonName = "[CloudStream] AzNude",
+                                serverName = "AzNude",
+                                behaviorHints = BehaviorHints(proxyHeaders = ProxyHeaders(azHeaders)),
                             )
-                        }
-                    val mp4s = Regex("https?://[^\"'\\s<>]+\\.mp4", RegexOption.IGNORE_CASE)
-                        .findAll(sourceHtml).map { it.value }.distinct().toList()
+                        )
+                    }
+
+                    val doc = runCatching { Jsoup.parse(cleanedHtml, pageUrl) }.getOrNull()
+                    val domVideoUrls = doc?.select("video[src], video source[src], a[href$='.mp4'], [data-src*='.mp4'], [data-video*='.mp4']")
+                        ?.mapNotNull { el ->
+                            el.attr("src").ifBlank { el.attr("data-src") }.ifBlank { el.attr("data-video") }.ifBlank { el.attr("href") }
+                                .takeIf { it.isNotBlank() }
+                                ?.let { normalizeAzMediaUrl(it) }
+                        }.orEmpty()
+                    val regexMp4s = Regex("(?:https?:)?//[^\"'\\s<>]+\\.mp4(?:\\?[^\"'\\s<>]*)?", RegexOption.IGNORE_CASE)
+                        .findAll(cleanedHtml)
+                        .map { normalizeAzMediaUrl(it.value) }
+                        .toList()
+                    val mp4s = (domVideoUrls + regexMp4s)
+                        .filter { it.startsWith("http", ignoreCase = true) && !it.contains("preview_blank", ignoreCase = true) }
+                        .distinct()
+
                     val orderedMp4 = listOfNotNull(
-                        mp4s.firstOrNull { it.contains("_hd.mp4", true) }?.let { "1080P" to it },
-                        mp4s.firstOrNull { it.contains("_hi.mp4", true) }?.let { "720P" to it },
-                        mp4s.firstOrNull { it.contains("_lo.mp4", true) }?.let { "360P" to it },
+                        mp4s.firstOrNull { it.contains("_hd.mp4", true) || it.contains("1080", true) }?.let { "1080P" to it },
+                        mp4s.firstOrNull { it.contains("_hi.mp4", true) || it.contains("720", true) }?.let { "720P" to it },
+                        mp4s.firstOrNull { it.contains("_lo.mp4", true) || it.contains("480", true) || it.contains("360", true) }?.let { "360P" to it },
                     ).ifEmpty {
-                        mp4s.take(2).map { "HD" to it }
+                        mp4s.take(3).mapIndexed { i, url ->
+                            (if (i == 0) "1080P" else "720P") to url
+                        }
                     }
                     orderedMp4.forEach { (qual, mp4Url) ->
                         streams.add(
@@ -1085,19 +1116,25 @@ object DirectSiteScrapers {
                 // If movie/celeb page didn't embed direct MP4 qualities, follow first clip page cleanly
                 if (streams.none { it.url?.contains(".mp4", true) == true } && !pageUrl.contains("/azncdn/", true)) {
                     val doc = Jsoup.parse(html, pageUrl)
-                    val firstClipUrl = doc.selectFirst("div.video-list-item a[data-type='video'], div.video-list-item a[href]")
-                        ?.absUrl("href")
-                        ?.takeIf { it.startsWith("http") }
-                    if (!firstClipUrl.isNullOrBlank()) {
+                    val clipCandidates = doc.select("div.video-list-item a[data-type='video'], div.video-list-item a[href], a[href*='/view/clip/'], a[href*='/movie/'][href*='video']")
+                        .mapNotNull { it.absUrl("href").takeIf { u -> u.startsWith("http") && u != pageUrl } }
+                        .distinct()
+                        .take(2)
+                    for (clipUrl in clipCandidates) {
                         val clipHtml = HttpClients.getString(
-                            firstClipUrl,
+                            clipUrl,
                             headers = mapOf("User-Agent" to CHROME_UA, "Referer" to pageUrl),
                         )
                         if (!clipHtml.isNullOrBlank()) {
                             collectAzStreams(clipHtml, labelPrefix)
+                            if (streams.any { it.url?.contains(".mp4", true) == true }) break
                         }
                     }
                 }
+                AppLogger.streams(
+                    "aznude extract host=${AppLogger.maskUrl(pageUrl)} totalStreams=${streams.size} " +
+                        "mp4=${streams.count { it.url?.contains(".mp4", true) == true }} hls=${streams.count { it.url?.contains(".m3u8", true) == true }}",
+                )
             }
 
             id.startsWith("cs:jav:") -> {

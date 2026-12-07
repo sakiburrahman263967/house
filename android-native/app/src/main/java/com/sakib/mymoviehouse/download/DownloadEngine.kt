@@ -490,6 +490,46 @@ object DownloadEngine {
         )
     }
 
+    fun pickFastestStreamingSource(
+        streams: List<ResolvedStream>,
+        mode: com.sakib.mymoviehouse.playback.PlaybackMode = com.sakib.mymoviehouse.playback.PlaybackMode.FAST_START,
+        preferredQuality: String = "auto",
+        preferredLanguage: String = "auto",
+        isSeries: Boolean = false,
+        probeResults: Map<String, com.sakib.mymoviehouse.playback.StreamProbeResult> = emptyMap(),
+        failedUrls: Set<String> = emptySet(),
+    ): com.sakib.mymoviehouse.playback.RankedStreamCandidate? {
+        return com.sakib.mymoviehouse.playback.FastStartPicker.pickFastestStream(
+            streams = streams,
+            mode = mode,
+            preferredQuality = preferredQuality,
+            preferredLanguage = preferredLanguage,
+            isSeries = isSeries,
+            probeResults = probeResults,
+            failedUrls = failedUrls,
+        )
+    }
+
+    fun rankFastestStreamingCandidates(
+        streams: List<ResolvedStream>,
+        mode: com.sakib.mymoviehouse.playback.PlaybackMode = com.sakib.mymoviehouse.playback.PlaybackMode.FAST_START,
+        preferredQuality: String = "auto",
+        preferredLanguage: String = "auto",
+        isSeries: Boolean = false,
+        probeResults: Map<String, com.sakib.mymoviehouse.playback.StreamProbeResult> = emptyMap(),
+        failedUrls: Set<String> = emptySet(),
+    ): List<com.sakib.mymoviehouse.playback.RankedStreamCandidate> {
+        return com.sakib.mymoviehouse.playback.FastStartPicker.rankCandidates(
+            streams = streams,
+            mode = mode,
+            preferredQuality = preferredQuality,
+            preferredLanguage = preferredLanguage,
+            isSeries = isSeries,
+            probeResults = probeResults,
+            failedUrls = failedUrls,
+        )
+    }
+
     /**
      * Streaming auto-pick (Play Now & Player Settings): respects user quality, saved per-quality size range,
      * language, and Quality Truth checks across all playable streams (including HLS/LAN/direct).

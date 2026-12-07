@@ -30,6 +30,8 @@ object PrefsStore {
     private const val KEY_RECENT_SEARCHES = "recent_searches_json"
     private const val KEY_PREF_QUALITY = "preferred_quality"
     private const val KEY_PREF_AUDIO = "preferred_audio_lang"
+    private const val KEY_PLAYBACK_MODE = "playback_auto_pick_mode"
+    private const val KEY_HOST_TTFF_MEDIANS = "playback_host_ttff_medians_json"
     private const val KEY_CUSTOM_PLATFORMS = "custom_streaming_platforms_json"
     private const val KEY_ADULT_CONFIRMED = "adult_age_confirmed"
 
@@ -102,6 +104,9 @@ object PrefsStore {
 
     private val _preferredAudio = MutableStateFlow("auto")
     val preferredAudio: StateFlow<String> = _preferredAudio.asStateFlow()
+
+    private val _playbackMode = MutableStateFlow("fast_start")
+    val playbackMode: StateFlow<String> = _playbackMode.asStateFlow()
 
     private val _customPlatforms = MutableStateFlow<List<PlatformPreset>>(emptyList())
     val customPlatforms: StateFlow<List<PlatformPreset>> = _customPlatforms.asStateFlow()
@@ -227,6 +232,14 @@ object PrefsStore {
         _recentSearches.value = loadRecentSearches(sp)
         _preferredQuality.value = sp.getString(KEY_PREF_QUALITY, "auto") ?: "auto"
         _preferredAudio.value = sp.getString(KEY_PREF_AUDIO, "auto") ?: "auto"
+        _playbackMode.value = sp.getString(KEY_PLAYBACK_MODE, "fast_start") ?: "fast_start"
+        runCatching {
+            val loadedMedians = loadHostTtffMedians(sp)
+            com.sakib.mymoviehouse.playback.HostLatencyTracker.loadPersistedMedians(loadedMedians)
+            com.sakib.mymoviehouse.playback.HostLatencyTracker.setPersistenceHook { map ->
+                saveHostTtffMedians(map)
+            }
+        }
         _customPlatforms.value = loadCustomPlatforms(sp)
         _homeSectionsFlow.value = getEnabledHomeSections()
 
@@ -811,6 +824,30 @@ object PrefsStore {
             gson.fromJson(raw, type) ?: emptyList()
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    fun setPlaybackMode(mode: String) {
+        val normalized = com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(mode).prefValue
+        _playbackMode.value = normalized
+        prefs?.edit()?.putString(KEY_PLAYBACK_MODE, normalized)?.apply()
+    }
+
+    private fun saveHostTtffMedians(medians: Map<String, Long>) {
+        val sp = prefs ?: return
+        runCatching {
+            val capped = medians.entries.take(120).associate { it.key to it.value }
+            sp.edit().putString(KEY_HOST_TTFF_MEDIANS, gson.toJson(capped)).apply()
+        }
+    }
+
+    private fun loadHostTtffMedians(sp: SharedPreferences): Map<String, Long> {
+        val raw = sp.getString(KEY_HOST_TTFF_MEDIANS, null) ?: return emptyMap()
+        return try {
+            val type = object : TypeToken<Map<String, Long>>() {}.type
+            gson.fromJson<Map<String, Long>>(raw, type) ?: emptyMap()
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 

@@ -26,15 +26,20 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,9 +76,35 @@ fun LiveTvScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filtered = state.filteredChannels
+    var showAdultConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.load()
+    }
+
+    if (showAdultConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showAdultConfirmDialog = false },
+            title = { Text("Adult 18+ Confirmation") },
+            text = {
+                Text("This playlist contains adult 18+ channels isolated from All & regular categories. Confirm you are 18+ to unlock the Adult 18+ section.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAdultConfirmDialog = false
+                        viewModel.confirmAdultAgeGate()
+                    },
+                ) {
+                    Text("I am 18+")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAdultConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     Column(
@@ -219,6 +250,69 @@ fun LiveTvScreen(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+            if (state.hasHiddenAdultPlaylist && !state.adultConfirmed) {
+                item(key = "cat_adult_locked") {
+                    GlassPillButton(
+                        onClick = { showAdultConfirmDialog = true },
+                        borderColor = GlassColors.Rose.copy(alpha = 0.5f),
+                    ) {
+                        Text(
+                            text = "Adult 18+ 🔒",
+                            color = GlassColors.Rose,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Per-playlist status / stale-while-revalidate error banner with Retry
+        state.failedPlaylists.forEach { failedPl ->
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = 10.dp,
+                borderColor = GlassColors.Rose.copy(alpha = 0.45f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val suffix = if (failedPl.usingSavedCopy) " (using saved list)" else ""
+                        Text(
+                            text = "${failedPl.name}$suffix",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = failedPl.lastError.orEmpty(),
+                            color = GlassColors.Rose,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassPillButton(
+                        enabled = state.retryingPlaylistId != failedPl.id,
+                        onClick = { viewModel.retryPlaylist(failedPl.id) },
+                    ) {
+                        Text(
+                            text = if (state.retryingPlaylistId == failedPl.id) "Retrying..." else "Retry",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }

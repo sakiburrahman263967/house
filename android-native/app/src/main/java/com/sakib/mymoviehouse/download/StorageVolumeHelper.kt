@@ -424,6 +424,26 @@ object StorageVolumeHelper {
         return free to total
     }
 
+    fun renameStagingFileForContainer(stagingFile: File, container: MediaContainer): File {
+        if (!stagingFile.exists() || !container.isPlayableMedia) return stagingFile
+        val expectedName = MediaContainerDetector.normalizeFileNameExtension(stagingFile.name, container)
+        if (expectedName == stagingFile.name) return stagingFile
+        val parent = stagingFile.parentFile ?: return stagingFile
+        var candidate = File(parent, expectedName)
+        if (candidate.exists() && candidate.absolutePath != stagingFile.absolutePath) {
+            val dot = expectedName.lastIndexOf('.')
+            val base = if (dot > 0) expectedName.substring(0, dot) else expectedName
+            val ext = if (dot > 0) expectedName.substring(dot) else container.extension
+            candidate = File(parent, "${base}_${System.currentTimeMillis() % 10_000}$ext")
+        }
+        return if (stagingFile.renameTo(candidate)) {
+            AppLogger.dl("storage-rename: ${stagingFile.name} -> ${candidate.name} (${container.formatLabel})")
+            candidate
+        } else {
+            stagingFile
+        }
+    }
+
     /**
      * Option 1 move step: copies completed [stagingFile] into SAF tree [treeUriString] via DocumentsContract,
      * verifies byte count, deletes staging file on success, or retains staging file on error so Retry works.
@@ -445,17 +465,18 @@ object StorageVolumeHelper {
         val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
             ?: return Result.failure(IllegalStateException("Save location not available"))
         val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        val resolvedMime = MediaContainerDetector.mimeTypeForFileName(displayFileName)
 
         var createdUri: Uri? = null
         return try {
-            createdUri = DocumentsContract.createDocument(cr, parentDocUri, "video/mp4", displayFileName)
+            createdUri = DocumentsContract.createDocument(cr, parentDocUri, resolvedMime, displayFileName)
                 ?: return Result.failure(IllegalStateException("Could not create file in chosen folder (permission denied)"))
 
             val total = stagingFile.length().coerceAtLeast(1L)
             var copied = 0L
             var lastReportedPct = -1
 
-            AppLogger.dl("storage-move: start staging=${stagingFile.absolutePath} bytes=$total destName=$displayFileName")
+            AppLogger.dl("storage-move: start staging=${stagingFile.absolutePath} mime=$resolvedMime bytes=$total destName=$displayFileName")
             stagingFile.inputStream().use { input ->
                 cr.openOutputStream(createdUri, "w")?.use { output ->
                     val buf = ByteArray(256 * 1024)

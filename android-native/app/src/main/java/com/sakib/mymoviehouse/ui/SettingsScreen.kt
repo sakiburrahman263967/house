@@ -99,6 +99,7 @@ import com.sakib.mymoviehouse.download.ResolvedSaveLocation
 import com.sakib.mymoviehouse.download.SaveLocationType
 import com.sakib.mymoviehouse.download.SizeRangeReducer
 import com.sakib.mymoviehouse.download.StorageVolumeHelper
+import com.sakib.mymoviehouse.ui.components.AboutDeveloperCard
 import com.sakib.mymoviehouse.ui.components.QualitySizeLangPicker
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
 import com.sakib.mymoviehouse.ui.components.SpatialBrandingFooter
@@ -123,6 +124,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val preferredQuality by viewModel.preferredQuality.collectAsStateWithLifecycle()
     val preferredAudio by viewModel.preferredAudio.collectAsStateWithLifecycle()
+    val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlistCount.collectAsStateWithLifecycle()
     val continueWatching by viewModel.progressCount.collectAsStateWithLifecycle()
     val trailerDebugEnabled by viewModel.trailerDebugEnabled.collectAsStateWithLifecycle()
@@ -390,12 +392,32 @@ fun SettingsScreen(
             SettingsGroup.PLAYBACK_TRAILERS -> {
                 item(key = "sec_playback_quality") {
                     val isExp = state.sectionExpandedMap["sec_playback_quality"] ?: true
-                    SettingsAccordionCard(
+                        SettingsAccordionCard(
                         title = "Playback Quality & Audio Defaults",
-                        subtitle = "Quality: ${preferredQuality.uppercase()} • Audio: ${preferredAudio.uppercase()}",
+                        subtitle = "Mode: ${com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(playbackMode).displayLabel} • Quality: ${preferredQuality.uppercase()}",
                         isExpanded = isExp,
                         onToggle = { viewModel.toggleSectionExpanded("sec_playback_quality", defaultExpanded = true) },
                     ) {
+                        Text("Play Now Auto-Pick Mode", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.sakib.mymoviehouse.playback.PlaybackMode.entries.forEach { mode ->
+                                val selected = com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(playbackMode) == mode
+                                GlassPillButton(
+                                    onClick = { viewModel.setPlaybackMode(mode.prefValue) },
+                                    containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                                    borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                                ) {
+                                    Text(
+                                        mode.displayLabel,
+                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+
                         Text("Preferred Stream Quality", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("auto" to "Auto", "4k" to "4K UHD", "1080p" to "1080p FHD", "720p" to "720p HD").forEach { (key, label) ->
@@ -1730,6 +1752,10 @@ fun SettingsScreen(
         item(key = "settings_footer") {
             SpatialBrandingFooter()
         }
+
+        item(key = "settings_about_credits") {
+            AboutDeveloperCard()
+        }
     }
 }
 
@@ -2363,6 +2389,7 @@ private fun LazyListScope.liveTvTabItems(
     }
 
     item(key = "livetv_add_playlist_card") {
+        var iptvAdult by remember { mutableStateOf(false) }
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Add IPTV Playlist", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -2442,79 +2469,168 @@ private fun LazyListScope.liveTvTabItems(
                     "raw" -> iptvRaw.isNotBlank()
                     else -> xtreamServer.isNotBlank() && xtreamUser.isNotBlank()
                 }
-                AccentPillButton(
-                    enabled = !state.isSubmitting && canSubmit,
-                    onClick = {
-                        val req = when (iptvMode) {
-                            "url" -> AddIptvPlaylistRequest(
-                                name = iptvName.trim().ifBlank { "Custom M3U Playlist" },
-                                type = "m3u",
-                                url = iptvUrl.trim(),
-                            )
-                            "upload" -> AddIptvPlaylistRequest(
-                                name = iptvName.trim().ifBlank { uploadedFileName.ifBlank { "Uploaded M3U" } },
-                                type = "raw",
-                                rawContent = uploadedRawContent,
-                            )
-                            "raw" -> AddIptvPlaylistRequest(
-                                name = iptvName.trim().ifBlank { "Pasted M3U" },
-                                type = "raw",
-                                rawContent = iptvRaw,
-                            )
-                            else -> AddIptvPlaylistRequest(
-                                name = iptvName.trim().ifBlank { "Xtream Codes IPTV" },
-                                type = "xtream",
-                                serverUrl = xtreamServer.trim(),
-                                username = xtreamUser.trim(),
-                                password = xtreamPass.trim(),
-                            )
-                        }
-                        viewModel.addIptvPlaylist(req)
-                        onResetForms()
-                    },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    )
+                    GlassPillButton(
+                        onClick = { iptvAdult = !iptvAdult },
+                        containerColor = if (iptvAdult) GlassColors.Rose.copy(alpha = 0.25f) else GlassColors.GlassFill,
+                        borderColor = if (iptvAdult) GlassColors.Rose else GlassColors.GlassBorder,
+                    ) {
+                        Text(
+                            text = if (iptvAdult) "18+ Adult: ON" else "18+ Adult: OFF",
+                            color = if (iptvAdult) GlassColors.Rose else GlassColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+
+                    AccentPillButton(
+                        enabled = !state.isSubmitting && canSubmit,
+                        onClick = {
+                            val req = when (iptvMode) {
+                                "url" -> AddIptvPlaylistRequest(
+                                    name = iptvName.trim().ifBlank { "Custom M3U Playlist" },
+                                    type = "m3u",
+                                    url = iptvUrl.trim(),
+                                    adult = iptvAdult,
+                                )
+                                "upload" -> AddIptvPlaylistRequest(
+                                    name = iptvName.trim().ifBlank { uploadedFileName.ifBlank { "Uploaded M3U" } },
+                                    type = "raw",
+                                    rawContent = uploadedRawContent,
+                                    adult = iptvAdult,
+                                )
+                                "raw" -> AddIptvPlaylistRequest(
+                                    name = iptvName.trim().ifBlank { "Pasted M3U" },
+                                    type = "raw",
+                                    rawContent = iptvRaw,
+                                    adult = iptvAdult,
+                                )
+                                else -> AddIptvPlaylistRequest(
+                                    name = iptvName.trim().ifBlank { "Xtream Codes IPTV" },
+                                    type = "xtream",
+                                    serverUrl = xtreamServer.trim(),
+                                    username = xtreamUser.trim(),
+                                    password = xtreamPass.trim(),
+                                    adult = iptvAdult,
+                                )
+                            }
+                            viewModel.addIptvPlaylist(req)
+                            iptvAdult = false
+                            onResetForms()
+                        },
+                    ) {
+                        Text(
+                            text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
         }
     }
 
     item(key = "iptv_playlists_header") {
-        Text(
-            "Configured IPTV Playlists (${state.iptvPlaylists.size})",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "Configured IPTV Playlists (${state.iptvPlaylists.size})",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f),
+            )
+            GlassPillButton(
+                onClick = { viewModel.restoreDefaultIptvPlaylists() },
+                enabled = !state.isRefreshingIptv,
+            ) {
+                Text(
+                    "Restore defaults",
+                    color = GlassColors.AccentCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 
     itemsIndexed(state.iptvPlaylists, key = { idx, it -> "pl_cfg_${idx}_${it.id}" }) { _, pl ->
         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(
-                        "${pl.type.uppercase()} • ${pl.url ?: pl.serverUrl ?: "Raw M3U"}",
-                        color = GlassColors.TextTertiary,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Switch(checked = pl.enabled, onCheckedChange = { viewModel.toggleIptvPlaylist(pl.id) })
-                if (!pl.builtin) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(
+                            "${pl.type.uppercase()} • ${pl.url ?: pl.serverUrl ?: "Raw M3U"}",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassPillButton(
+                        onClick = { viewModel.toggleIptvPlaylistAdult(pl.id) },
+                        containerColor = if (pl.adult) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                        borderColor = if (pl.adult) GlassColors.Rose else GlassColors.GlassBorder,
+                    ) {
+                        Text(
+                            text = if (pl.adult) "18+ ON" else "18+",
+                            color = if (pl.adult) GlassColors.Rose else GlassColors.TextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
+                    Switch(checked = pl.enabled, onCheckedChange = { viewModel.toggleIptvPlaylist(pl.id) })
                     IconButton(onClick = { viewModel.removeIptvPlaylist(pl.id) }) {
                         Icon(Icons.Filled.Delete, "Remove Playlist", tint = GlassColors.Rose)
+                    }
+                }
+
+                val err = pl.lastError?.trim().orEmpty()
+                if (err.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (pl.usingSavedCopy) "$err (using saved list)" else err,
+                            color = GlassColors.Gold,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        GlassPillButton(
+                            onClick = { viewModel.retryIptvPlaylist(pl.id) },
+                            enabled = !state.isRefreshingIptv,
+                            containerColor = GlassColors.Accent.copy(alpha = 0.22f),
+                            borderColor = GlassColors.Accent,
+                        ) {
+                            Text(
+                                "Retry",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
             }

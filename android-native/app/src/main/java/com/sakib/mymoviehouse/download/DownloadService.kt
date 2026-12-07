@@ -295,47 +295,81 @@ class DownloadService : Service() {
             }
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
-            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, stageFile, finalSize ->
-                if (dlItem.saveLocationType == SaveLocationType.SAF.prefValue && !dlItem.saveTreeUri.isNullOrBlank()) {
-                    dao.updateProgress(dlItem.id, finalSize)
-                    dao.updateStatus(dlItem.id, DownloadStatus.MOVING)
-                    AppLogger.dl("series-dl: hop=7 SAF move start id=${dlItem.id} bytes=$finalSize")
-                    val moveRes = StorageVolumeHelper.moveStagingFileToSaf(
-                        context = applicationContext,
-                        stagingFile = stageFile,
-                        treeUriString = dlItem.saveTreeUri,
-                        displayFileName = stageFile.name,
-                        onProgress = { pct, copied ->
-                            DownloadManager.updateMoveProgress(dlItem.id, pct)
-                            updateMoveNotification(dlItem.title, pct, copied, finalSize.coerceAtLeast(1L))
-                        },
+            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, _ ->
+                val isImgItem = dlItem.sourceName.contains("image", ignoreCase = true) ||
+                    dlItem.targetFilePath.lowercase(java.util.Locale.US).let {
+                        it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
+                    }
+                val inspection = MediaFileInspector.inspectFile(
+                    context = applicationContext,
+                    file = rawStageFile,
+                    expectedBytes = dlItem.totalBytes,
+                    isImage = isImgItem,
+                )
+                if (!inspection.valid) {
+                    val failMsg = inspection.failureReason ?: "Downloaded file failed media validation"
+                    AppLogger.dlError(
+                        "dl-validate FAILED id=${dlItem.id} file=${rawStageFile.name} container=${inspection.container.formatLabel} " +
+                            "size=${inspection.fileSizeBytes}/${dlItem.totalBytes} dur=${inspection.durationMs}: $failMsg",
                     )
-                    DownloadManager.clearMoveProgress(dlItem.id)
-                    moveRes.fold(
-                        onSuccess = { (finalUri, finalPath) ->
-                            dao.updateFinalMoveResult(dlItem.id, DownloadStatus.COMPLETED, finalUri, finalPath, finalSize)
-                            DownloadManager.markStorageUnavailableCleared()
-                            AppLogger.dl("series-dl: hop=7 COMPLETED SAF id=${dlItem.id} finalPath=$finalPath")
-                            true
-                        },
-                        onFailure = { err ->
-                            val msg = "Move to chosen folder failed: ${err.message ?: "permission error"}"
-                            AppLogger.dlError("series-dl: hop=7 SAF move FAILED id=${dlItem.id}: $msg", err)
-                            dao.updateFailed(dlItem.id, msg)
-                            DownloadManager.notifyLocationError(msg)
-                            false
-                        },
-                    )
+                    runCatching { rawStageFile.delete() }
+                    runCatching { File(dlItem.partFilePath).takeIf { it.exists() }?.delete() }
+                    dao.updateFailed(dlItem.id, failMsg)
+                    false
                 } else {
-                    dao.updateFinalMoveResult(
+                    val stageFile = StorageVolumeHelper.renameStagingFileForContainer(rawStageFile, inspection.container)
+                    val finalSize = stageFile.length().coerceAtLeast(1L)
+                    dao.updateMediaMetadata(
                         id = dlItem.id,
-                        status = DownloadStatus.COMPLETED,
-                        finalUri = Uri.fromFile(stageFile).toString(),
-                        finalPath = stageFile.absolutePath,
-                        downloadedBytes = finalSize,
+                        targetFilePath = stageFile.absolutePath,
+                        containerFormat = inspection.container.formatLabel,
+                        videoCodec = inspection.videoCodec,
+                        audioCodec = inspection.audioCodec,
+                        resolutionLabel = inspection.resolutionLabel,
+                        mediaDurationMs = inspection.durationMs,
+                        mediaValidated = true,
                     )
-                    AppLogger.dl("series-dl: hop=7 COMPLETED local id=${dlItem.id} file=${stageFile.name}")
-                    true
+                    if (dlItem.saveLocationType == SaveLocationType.SAF.prefValue && !dlItem.saveTreeUri.isNullOrBlank()) {
+                        dao.updateProgress(dlItem.id, finalSize)
+                        dao.updateStatus(dlItem.id, DownloadStatus.MOVING)
+                        AppLogger.dl("series-dl: hop=7 SAF move start id=${dlItem.id} fmt=${inspection.container.formatLabel} bytes=$finalSize")
+                        val moveRes = StorageVolumeHelper.moveStagingFileToSaf(
+                            context = applicationContext,
+                            stagingFile = stageFile,
+                            treeUriString = dlItem.saveTreeUri,
+                            displayFileName = stageFile.name,
+                            onProgress = { pct, copied ->
+                                DownloadManager.updateMoveProgress(dlItem.id, pct)
+                                updateMoveNotification(dlItem.title, pct, copied, finalSize.coerceAtLeast(1L))
+                            },
+                        )
+                        DownloadManager.clearMoveProgress(dlItem.id)
+                        moveRes.fold(
+                            onSuccess = { (finalUri, finalPath) ->
+                                dao.updateFinalMoveResult(dlItem.id, DownloadStatus.COMPLETED, finalUri, finalPath, finalSize)
+                                DownloadManager.markStorageUnavailableCleared()
+                                AppLogger.dl("series-dl: hop=7 COMPLETED SAF id=${dlItem.id} fmt=${inspection.container.formatLabel} finalPath=$finalPath")
+                                true
+                            },
+                            onFailure = { err ->
+                                val msg = "Move to chosen folder failed: ${err.message ?: "permission error"}"
+                                AppLogger.dlError("series-dl: hop=7 SAF move FAILED id=${dlItem.id}: $msg", err)
+                                dao.updateFailed(dlItem.id, msg)
+                                DownloadManager.notifyLocationError(msg)
+                                false
+                            },
+                        )
+                    } else {
+                        dao.updateFinalMoveResult(
+                            id = dlItem.id,
+                            status = DownloadStatus.COMPLETED,
+                            finalUri = Uri.fromFile(stageFile).toString(),
+                            finalPath = stageFile.absolutePath,
+                            downloadedBytes = finalSize,
+                        )
+                        AppLogger.dl("series-dl: hop=7 COMPLETED local id=${dlItem.id} fmt=${inspection.container.formatLabel} file=${stageFile.name}")
+                        true
+                    }
                 }
             }
 

@@ -182,6 +182,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
 
     val preferredQuality: StateFlow<String> = PrefsStore.preferredQuality
     val preferredAudio: StateFlow<String> = PrefsStore.preferredAudio
+    val playbackMode: StateFlow<String> = PrefsStore.playbackMode
     val watchlistCount: StateFlow<List<com.sakib.mymoviehouse.data.model.Meta>> = PrefsStore.watchlist
     val progressCount: StateFlow<List<com.sakib.mymoviehouse.data.model.WatchProgress>> = PrefsStore.continueWatching
     val trailerDebugEnabled: StateFlow<Boolean> = PrefsStore.trailerDebugEnabled
@@ -530,7 +531,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isRefreshingIptv = true)
             try {
-                val res = repository.refreshIptvChannels()
+                val res = withContext(Dispatchers.IO) { repository.refreshIptvChannels() }
                 _uiState.value = _uiState.value.copy(
                     isRefreshingIptv = false,
                     iptvPlaylists = res.playlists,
@@ -552,8 +553,11 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSubmitting = true, statusMessage = null, isStatusError = false)
             try {
-                val pls = repository.addIptvPlaylist(request)
-                val ch = repository.fetchIptvChannels()
+                val (pls, ch) = withContext(Dispatchers.IO) {
+                    val updated = repository.addIptvPlaylist(request)
+                    val channels = repository.fetchIptvChannels()
+                    updated to channels
+                }
                 _uiState.value = _uiState.value.copy(
                     isSubmitting = false,
                     iptvPlaylists = pls,
@@ -574,9 +578,27 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun toggleIptvPlaylist(id: String) {
         viewModelScope.launch {
             runCatching {
-                val pls = repository.toggleIptvPlaylist(id)
-                val ch = repository.fetchIptvChannels()
-                _uiState.value = _uiState.value.copy(iptvPlaylists = pls, iptvChannelCount = ch.total)
+                withContext(Dispatchers.IO) {
+                    val pls = repository.toggleIptvPlaylist(id)
+                    val ch = repository.fetchIptvChannels()
+                    pls to ch.total
+                }
+            }.onSuccess { (pls, total) ->
+                _uiState.value = _uiState.value.copy(iptvPlaylists = pls, iptvChannelCount = total)
+            }
+        }
+    }
+
+    fun toggleIptvPlaylistAdult(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val pls = repository.toggleIptvPlaylistAdult(id)
+                    val ch = repository.fetchIptvChannels()
+                    pls to ch.total
+                }
+            }.onSuccess { (pls, total) ->
+                _uiState.value = _uiState.value.copy(iptvPlaylists = pls, iptvChannelCount = total)
             }
         }
     }
@@ -584,13 +606,69 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     fun removeIptvPlaylist(id: String) {
         viewModelScope.launch {
             runCatching {
-                val pls = repository.removeIptvPlaylist(id)
-                val ch = repository.fetchIptvChannels()
+                withContext(Dispatchers.IO) {
+                    val pls = repository.removeIptvPlaylist(id)
+                    val ch = repository.fetchIptvChannels()
+                    pls to ch.total
+                }
+            }.onSuccess { (pls, total) ->
                 _uiState.value = _uiState.value.copy(
                     iptvPlaylists = pls,
-                    iptvChannelCount = ch.total,
+                    iptvChannelCount = total,
                     statusMessage = "IPTV playlist removed.",
                     isStatusError = false,
+                )
+            }
+        }
+    }
+
+    fun restoreDefaultIptvPlaylists() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRefreshingIptv = true, statusMessage = null, isStatusError = false)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val pls = repository.restoreDefaultIptvPlaylists()
+                    val ch = repository.fetchIptvChannels()
+                    pls to ch.total
+                }
+            }.onSuccess { (pls, total) ->
+                _uiState.value = _uiState.value.copy(
+                    isRefreshingIptv = false,
+                    iptvPlaylists = pls,
+                    iptvChannelCount = total,
+                    statusMessage = "Default IPTV playlists restored.",
+                    isStatusError = false,
+                )
+            }.onFailure { e ->
+                _uiState.value = _uiState.value.copy(
+                    isRefreshingIptv = false,
+                    statusMessage = ApiErrorParser.format(e, "Restore defaults failed"),
+                    isStatusError = true,
+                )
+            }
+        }
+    }
+
+    fun retryIptvPlaylist(id: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRefreshingIptv = true)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val pls = repository.retryIptvPlaylist(id)
+                    val ch = repository.fetchIptvChannels()
+                    pls to ch.total
+                }
+            }.onSuccess { (pls, total) ->
+                _uiState.value = _uiState.value.copy(
+                    isRefreshingIptv = false,
+                    iptvPlaylists = pls,
+                    iptvChannelCount = total,
+                )
+            }.onFailure { e ->
+                _uiState.value = _uiState.value.copy(
+                    isRefreshingIptv = false,
+                    statusMessage = ApiErrorParser.format(e, "Playlist retry failed"),
+                    isStatusError = true,
                 )
             }
         }
@@ -890,6 +968,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
 
     fun setPreferredQuality(q: String) = PrefsStore.setPreferredQuality(q)
     fun setPreferredAudio(a: String) = PrefsStore.setPreferredAudio(a)
+    fun setPlaybackMode(mode: String) = PrefsStore.setPlaybackMode(mode)
     fun clearWatchlist() = PrefsStore.clearWatchlist()
     fun clearContinueWatching() = PrefsStore.clearWatchProgress()
 

@@ -87,6 +87,25 @@ interface DownloadDao {
         updatedAt: Long = System.currentTimeMillis(),
     )
 
+    @Query(
+        "UPDATE download_items SET targetFilePath = :targetFilePath, " +
+            "containerFormat = :containerFormat, videoCodec = :videoCodec, " +
+            "audioCodec = :audioCodec, resolutionLabel = :resolutionLabel, " +
+            "mediaDurationMs = :mediaDurationMs, mediaValidated = :mediaValidated, " +
+            "updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateMediaMetadata(
+        id: String,
+        targetFilePath: String,
+        containerFormat: String,
+        videoCodec: String?,
+        audioCodec: String?,
+        resolutionLabel: String?,
+        mediaDurationMs: Long,
+        mediaValidated: Boolean,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
     @Query("DELETE FROM download_items WHERE id = :id")
     suspend fun deleteDownload(id: String)
 

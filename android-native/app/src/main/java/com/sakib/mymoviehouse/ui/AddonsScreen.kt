@@ -871,6 +871,7 @@ private fun IptvPlaylistsTab(
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var isAdult by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = 110.dp),
@@ -942,56 +943,101 @@ private fun IptvPlaylistsTab(
                         }
                     }
 
-                    AccentPillButton(
-                        enabled = !state.isSubmitting,
-                        onClick = {
-                            val req = when (mode) {
-                                "url" -> AddIptvPlaylistRequest(
-                                    name = name.trim().ifBlank { "Custom M3U Playlist" },
-                                    type = "m3u",
-                                    url = m3uUrl.trim(),
-                                )
-                                "raw" -> AddIptvPlaylistRequest(
-                                    name = name.trim().ifBlank { "Uploaded M3U" },
-                                    type = "raw",
-                                    rawContent = rawM3u,
-                                )
-                                else -> AddIptvPlaylistRequest(
-                                    name = name.trim().ifBlank { "Xtream Codes IPTV" },
-                                    type = "xtream",
-                                    serverUrl = serverUrl.trim(),
-                                    username = username.trim(),
-                                    password = password.trim(),
-                                )
-                            }
-                            viewModel.addIptvPlaylist(req)
-                        },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                        )
+                        GlassPillButton(
+                            onClick = { isAdult = !isAdult },
+                            containerColor = if (isAdult) GlassColors.Rose.copy(alpha = 0.25f) else GlassColors.GlassFill,
+                            borderColor = if (isAdult) GlassColors.Rose else GlassColors.GlassBorder,
+                        ) {
+                            Text(
+                                text = if (isAdult) "18+ Adult: ON" else "18+ Adult: OFF",
+                                color = if (isAdult) GlassColors.Rose else GlassColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+
+                        AccentPillButton(
+                            enabled = !state.isSubmitting,
+                            onClick = {
+                                val req = when (mode) {
+                                    "url" -> AddIptvPlaylistRequest(
+                                        name = name.trim().ifBlank { "Custom M3U Playlist" },
+                                        type = "m3u",
+                                        url = m3uUrl.trim(),
+                                        adult = isAdult,
+                                    )
+                                    "raw" -> AddIptvPlaylistRequest(
+                                        name = name.trim().ifBlank { "Uploaded M3U" },
+                                        type = "raw",
+                                        rawContent = rawM3u,
+                                        adult = isAdult,
+                                    )
+                                    else -> AddIptvPlaylistRequest(
+                                        name = name.trim().ifBlank { "Xtream Codes IPTV" },
+                                        type = "xtream",
+                                        serverUrl = serverUrl.trim(),
+                                        username = username.trim(),
+                                        password = password.trim(),
+                                        adult = isAdult,
+                                    )
+                                }
+                                viewModel.addIptvPlaylist(req)
+                                isAdult = false
+                            },
+                        ) {
+                            Text(
+                                text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
         item(key = "iptv_list_header") {
-            Text(
-                "Configured IPTV Playlists (${state.iptvPlaylists.size})",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Configured IPTV Playlists (${state.iptvPlaylists.size})",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassPillButton(
+                    onClick = { viewModel.restoreDefaultIptvPlaylists() },
+                    enabled = !state.isSubmitting,
+                ) {
+                    Text(
+                        "Restore defaults",
+                        color = GlassColors.AccentCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
 
         items(state.iptvPlaylists, key = { it.id }) { pl ->
             IptvPlaylistCard(
                 playlist = pl,
                 onToggle = { viewModel.toggleIptvPlaylist(pl.id) },
+                onToggleAdult = { viewModel.toggleIptvPlaylistAdult(pl.id) },
+                onRetry = { viewModel.retryIptvPlaylist(pl.id) },
                 onRemove = { viewModel.removeIptvPlaylist(pl.id) },
             )
         }
@@ -1002,28 +1048,74 @@ private fun IptvPlaylistsTab(
 private fun IptvPlaylistCard(
     playlist: IptvPlaylist,
     onToggle: () -> Unit,
+    onToggleAdult: () -> Unit,
+    onRetry: () -> Unit,
     onRemove: () -> Unit,
 ) {
     GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(playlist.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(
-                    "${playlist.type.uppercase()} • ${playlist.url ?: playlist.serverUrl ?: "Raw M3U"}",
-                    color = GlassColors.TextTertiary,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Switch(checked = playlist.enabled, onCheckedChange = { onToggle() })
-            if (!playlist.builtin) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(playlist.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "${playlist.type.uppercase()} • ${playlist.url ?: playlist.serverUrl ?: "Raw M3U"}",
+                        color = GlassColors.TextTertiary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                GlassPillButton(
+                    onClick = onToggleAdult,
+                    containerColor = if (playlist.adult) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                    borderColor = if (playlist.adult) GlassColors.Rose else GlassColors.GlassBorder,
+                ) {
+                    Text(
+                        text = if (playlist.adult) "18+ ON" else "18+",
+                        color = if (playlist.adult) GlassColors.Rose else GlassColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+                Switch(checked = playlist.enabled, onCheckedChange = { onToggle() })
                 IconButton(onClick = onRemove) {
                     Icon(Icons.Filled.Delete, "Remove Playlist", tint = GlassColors.Rose)
+                }
+            }
+
+            val err = playlist.lastError?.trim().orEmpty()
+            if (err.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (playlist.usingSavedCopy) "$err (using saved list)" else err,
+                        color = GlassColors.Gold,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    GlassPillButton(
+                        onClick = onRetry,
+                        containerColor = GlassColors.Accent.copy(alpha = 0.22f),
+                        borderColor = GlassColors.Accent,
+                    ) {
+                        Text(
+                            "Retry",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
         }

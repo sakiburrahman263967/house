@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AddonsTab(val label: String) {
     ADDONS("Stremio & Nuvio"),
@@ -351,7 +353,7 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSubmitting = true, statusMessage = null, isError = false)
             try {
-                val updated = repository.addIptvPlaylist(request)
+                val updated = withContext(Dispatchers.IO) { repository.addIptvPlaylist(request) }
                 _uiState.value = _uiState.value.copy(
                     isSubmitting = false,
                     iptvPlaylists = updated,
@@ -370,19 +372,68 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
 
     fun toggleIptvPlaylist(id: String) {
         viewModelScope.launch {
-            runCatching { repository.toggleIptvPlaylist(id) }
+            runCatching { withContext(Dispatchers.IO) { repository.toggleIptvPlaylist(id) } }
+                .onSuccess { updated -> _uiState.value = _uiState.value.copy(iptvPlaylists = updated) }
+        }
+    }
+
+    fun toggleIptvPlaylistAdult(id: String) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.toggleIptvPlaylistAdult(id) } }
                 .onSuccess { updated -> _uiState.value = _uiState.value.copy(iptvPlaylists = updated) }
         }
     }
 
     fun removeIptvPlaylist(id: String) {
         viewModelScope.launch {
-            runCatching { repository.removeIptvPlaylist(id) }
+            runCatching { withContext(Dispatchers.IO) { repository.removeIptvPlaylist(id) } }
                 .onSuccess { updated ->
                     _uiState.value = _uiState.value.copy(
                         iptvPlaylists = updated,
                         statusMessage = "IPTV playlist removed.",
                         isError = false,
+                    )
+                }
+        }
+    }
+
+    fun restoreDefaultIptvPlaylists() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSubmitting = true, statusMessage = null, isError = false)
+            runCatching { withContext(Dispatchers.IO) { repository.restoreDefaultIptvPlaylists() } }
+                .onSuccess { updated ->
+                    _uiState.value = _uiState.value.copy(
+                        isSubmitting = false,
+                        iptvPlaylists = updated,
+                        statusMessage = "Default IPTV playlists restored.",
+                        isError = false,
+                    )
+                }
+                .onFailure { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isSubmitting = false,
+                        statusMessage = ApiErrorParser.format(e, "Failed to restore defaults"),
+                        isError = true,
+                    )
+                }
+        }
+    }
+
+    fun retryIptvPlaylist(id: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSubmitting = true)
+            runCatching { withContext(Dispatchers.IO) { repository.retryIptvPlaylist(id) } }
+                .onSuccess { updated ->
+                    _uiState.value = _uiState.value.copy(
+                        isSubmitting = false,
+                        iptvPlaylists = updated,
+                    )
+                }
+                .onFailure { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isSubmitting = false,
+                        statusMessage = ApiErrorParser.format(e, "Retry failed"),
+                        isError = true,
                     )
                 }
         }

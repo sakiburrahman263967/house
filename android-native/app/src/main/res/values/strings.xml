@@ -1,3 +1,13 @@
 <resources>
     <string name="app_name">MyMovieHouse</string>
+    <string name="about_developer_header">About the developer</string>
+    <string name="about_developer_name">Sakibur Rahman</string>
+    <string name="about_developer_subtitle">Teledruvw · Made with \uD83D\uDCA7 and Kotlin</string>
+    <string name="about_version_format">Version %1$s</string>
+    <string name="about_link_portfolio">Portfolio</string>
+    <string name="about_link_github">GitHub</string>
+    <string name="about_link_linkedin">LinkedIn</string>
+    <string name="about_link_instagram">Instagram</string>
+    <string name="about_link_facebook">Facebook</string>
+    <string name="about_link_cd_format">Open %1$s</string>
 </resources>

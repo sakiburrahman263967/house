@@ -756,13 +756,22 @@ object DownloadManager {
             "${cleanTitle}_${cleanQuality}"
         }
 
+        val guessedExt = MediaContainerDetector.guessInitialExtension(
+            url = stream.playableUrl,
+            serverLabel = stream.serverLabel,
+        )
+        val initialFormat = MediaContainerDetector.guessInitialExtension(
+            url = stream.playableUrl,
+            serverLabel = stream.serverLabel,
+        ).removePrefix(".").uppercase(Locale.US)
+
         val targetFile = synchronized(reservedTargetPaths) {
-            val defaultTarget = File(downloadDir, "$fileBaseName.mp4")
+            val defaultTarget = File(downloadDir, "$fileBaseName$guessedExt")
             val collision = defaultTarget.exists() ||
                 defaultTarget.absolutePath in reservedTargetPaths ||
                 defaultTarget.absolutePath in extraExistingPaths
             val chosen = if (collision) {
-                File(downloadDir, "${fileBaseName}_$shortId.mp4")
+                File(downloadDir, "${fileBaseName}_$shortId$guessedExt")
             } else {
                 defaultTarget
             }
@@ -770,7 +779,7 @@ object DownloadManager {
             chosen
         }
         // Always keep .part path unique per download ID so retries or mirrors never corrupt each other
-        val partFile = File(downloadDir, "${fileBaseName}_$shortId.mp4.part")
+        val partFile = File(downloadDir, "${fileBaseName}_$shortId$guessedExt.part")
 
         val initialSize = DownloadEngine.extractStreamSizeBytes(stream)
             .takeIf { it > 0L } ?: StreamUrlResolver.parseSizeBytes(stream.sizeBadge)
@@ -808,6 +817,57 @@ object DownloadManager {
             updatedAt = System.currentTimeMillis(),
             saveLocationType = saveType.prefValue,
             saveTreeUri = treeUri,
+            containerFormat = initialFormat,
         )
+    }
+
+    data class InvalidDownloadEntry(
+        val item: DownloadItemEntity,
+        val reason: String,
+    )
+
+    data class CompletedVerifySummary(
+        val checkedCount: Int,
+        val invalidEntries: List<InvalidDownloadEntry>,
+    )
+
+    suspend fun verifyAllCompletedDownloads(context: Context): CompletedVerifySummary = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+        val completed = dao.getCompletedDownloads().firstOrNull() ?: emptyList()
+        val invalid = mutableListOf<InvalidDownloadEntry>()
+        completed.forEach { item ->
+            val inspected = MediaFileInspector.inspectDownloadItem(appCtx, item)
+            if (!inspected.valid) {
+                val reason = inspected.failureReason ?: "Invalid or unreadable media file"
+                invalid.add(InvalidDownloadEntry(item, reason))
+                AppLogger.dlWarn("verify-downloads invalid id=${item.id} file=${item.targetFilePath}: $reason")
+            } else {
+                dao.updateMediaMetadata(
+                    id = item.id,
+                    targetFilePath = item.targetFilePath,
+                    containerFormat = inspected.container.formatLabel,
+                    videoCodec = inspected.videoCodec ?: item.videoCodec,
+                    audioCodec = inspected.audioCodec ?: item.audioCodec,
+                    resolutionLabel = inspected.resolutionLabel ?: item.resolutionLabel,
+                    mediaDurationMs = inspected.durationMs.takeIf { it > 0L } ?: item.mediaDurationMs,
+                    mediaValidated = true,
+                )
+            }
+        }
+        AppLogger.dl("verify-downloads summary checked=${completed.size} invalid=${invalid.size}")
+        CompletedVerifySummary(checkedCount = completed.size, invalidEntries = invalid)
+    }
+
+    suspend fun deleteInvalidCompletedDownloads(
+        context: Context,
+        entries: List<InvalidDownloadEntry>,
+    ) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+        entries.forEach { entry ->
+            StorageVolumeHelper.deleteStoredMedia(appCtx, entry.item)
+            dao.updateFailed(entry.item.id, entry.reason)
+        }
     }
 }

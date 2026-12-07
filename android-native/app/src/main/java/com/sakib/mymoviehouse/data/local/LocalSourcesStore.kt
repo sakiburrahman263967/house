@@ -29,6 +29,8 @@ object LocalSourcesStore {
     private const val KEY_CS_MASTER = "cloudstream_master_v1"
     private const val KEY_IPTV_PLAYLISTS = "iptv_playlists_v1"
     private const val KEY_IPTV_CHANNELS = "iptv_channels_cache_v1"
+    private const val KEY_IPTV_CHANNELS_BY_PL = "iptv_channels_by_playlist_v1"
+    private const val KEY_IPTV_REMOVED_BUILTINS = "iptv_removed_builtins_v1"
     private const val KEY_DIRECT_SOURCES = "direct_providers_enabled_v1"
 
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
@@ -392,6 +394,8 @@ object LocalSourcesStore {
         }
 
         _addonsFlow.value = getAddons()
+        // Ensure default IPTV playlists are seeded once without overwriting user customization or deletions
+        getIptvPlaylists()
         AppLogger.addon("LocalSourcesStore.init -> ${_addonsFlow.value.size} addons loaded")
     }
 
@@ -651,18 +655,144 @@ object LocalSourcesStore {
     }
 
     // ─── IPTV Playlists & Cached Channels ───
+    fun getRemovedBuiltinIptvIds(): Set<String> {
+        return prefs?.getStringSet(KEY_IPTV_REMOVED_BUILTINS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    private fun saveRemovedBuiltinIptvIds(ids: Set<String>) {
+        prefs?.edit()?.putStringSet(KEY_IPTV_REMOVED_BUILTINS, ids)?.apply()
+    }
+
     fun getIptvPlaylists(): List<IptvPlaylist> {
-        val raw = prefs?.getString(KEY_IPTV_PLAYLISTS, null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<IptvPlaylist>>() {}.type
-            gson.fromJson<List<IptvPlaylist>>(raw, type) ?: emptyList()
-        } catch (_: Exception) {
+        val sp = prefs
+        val stored: List<IptvPlaylist> = if (sp == null) {
             emptyList()
+        } else {
+            val raw = sp.getString(KEY_IPTV_PLAYLISTS, null)
+            if (raw.isNullOrBlank()) emptyList()
+            else runCatching {
+                val type = object : TypeToken<List<IptvPlaylist>>() {}.type
+                gson.fromJson<List<IptvPlaylist>>(raw, type) ?: emptyList()
+            }.getOrDefault(emptyList())
         }
+        val removed = getRemovedBuiltinIptvIds()
+        val seeded = com.sakib.mymoviehouse.data.remote.DefaultIptvPlaylists.seedMissingDefaults(stored, removed)
+        if (sp != null && (seeded.size != stored.size || !sp.contains(KEY_IPTV_PLAYLISTS))) {
+            saveIptvPlaylists(seeded)
+        }
+        return seeded
     }
 
     fun saveIptvPlaylists(playlists: List<IptvPlaylist>) {
         prefs?.edit()?.putString(KEY_IPTV_PLAYLISTS, gson.toJson(playlists))?.apply()
+    }
+
+    fun removeIptvPlaylist(id: String): List<IptvPlaylist> {
+        val current = getIptvPlaylists()
+        val target = current.firstOrNull { it.id == id }
+        if (target?.builtin == true) {
+            saveRemovedBuiltinIptvIds(getRemovedBuiltinIptvIds() + id)
+        }
+        val updated = current.filterNot { it.id == id }
+        saveIptvPlaylists(updated)
+        removeCachedChannelsForPlaylist(id)
+        saveCachedIptvChannels(rebuildMergedChannels(updated))
+        return updated
+    }
+
+    fun toggleIptvPlaylist(id: String): List<IptvPlaylist> {
+        val updated = getIptvPlaylists().map { pl ->
+            if (pl.id == id) pl.copy(enabled = !pl.enabled) else pl
+        }
+        saveIptvPlaylists(updated)
+        saveCachedIptvChannels(rebuildMergedChannels(updated))
+        return updated
+    }
+
+    fun toggleIptvPlaylistAdult(id: String): List<IptvPlaylist> {
+        val updated = getIptvPlaylists().map { pl ->
+            if (pl.id == id) pl.copy(adult = !pl.adult) else pl
+        }
+        saveIptvPlaylists(updated)
+        val byPl = getCachedChannelsMap().toMutableMap()
+        val targetPl = updated.firstOrNull { it.id == id }
+        if (targetPl != null && byPl.containsKey(id)) {
+            byPl[id] = byPl[id].orEmpty().map { ch -> ch.copy(adult = targetPl.adult) }
+            saveCachedChannelsMap(byPl)
+        }
+        saveCachedIptvChannels(rebuildMergedChannels(updated, byPl))
+        return updated
+    }
+
+    fun restoreDefaultIptvPlaylists(): List<IptvPlaylist> {
+        saveRemovedBuiltinIptvIds(emptySet())
+        val restored = com.sakib.mymoviehouse.data.remote.DefaultIptvPlaylists.restoreDefaults(getIptvPlaylists())
+        saveIptvPlaylists(restored)
+        return restored
+    }
+
+    fun updateIptvPlaylistStatus(
+        id: String,
+        lastError: String?,
+        lastFetchedAt: Long? = null,
+        usingSavedCopy: Boolean = false,
+    ): List<IptvPlaylist> {
+        val updated = getIptvPlaylists().map { pl ->
+            if (pl.id == id) {
+                pl.copy(
+                    lastError = lastError,
+                    lastFetchedAt = lastFetchedAt ?: pl.lastFetchedAt,
+                    usingSavedCopy = usingSavedCopy,
+                )
+            } else pl
+        }
+        saveIptvPlaylists(updated)
+        return updated
+    }
+
+    fun getCachedChannelsMap(): Map<String, List<IptvChannel>> {
+        val raw = prefs?.getString(KEY_IPTV_CHANNELS_BY_PL, null) ?: return emptyMap()
+        return runCatching {
+            val type = object : TypeToken<Map<String, List<IptvChannel>>>() {}.type
+            gson.fromJson<Map<String, List<IptvChannel>>>(raw, type) ?: emptyMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveCachedChannelsMap(map: Map<String, List<IptvChannel>>) {
+        prefs?.edit()?.putString(KEY_IPTV_CHANNELS_BY_PL, gson.toJson(map))?.apply()
+    }
+
+    fun getCachedChannelsForPlaylist(playlistId: String): List<IptvChannel> {
+        return getCachedChannelsMap()[playlistId].orEmpty()
+    }
+
+    fun saveCachedChannelsForPlaylist(playlistId: String, channels: List<IptvChannel>) {
+        val map = getCachedChannelsMap().toMutableMap()
+        map[playlistId] = channels
+        saveCachedChannelsMap(map)
+        saveCachedIptvChannels(rebuildMergedChannels(getIptvPlaylists(), map))
+    }
+
+    fun removeCachedChannelsForPlaylist(playlistId: String) {
+        val map = getCachedChannelsMap().toMutableMap()
+        if (map.remove(playlistId) != null) {
+            saveCachedChannelsMap(map)
+        }
+    }
+
+    private fun rebuildMergedChannels(
+        playlists: List<IptvPlaylist>,
+        map: Map<String, List<IptvChannel>> = getCachedChannelsMap(),
+    ): List<IptvChannel> {
+        val enabled = playlists.filter { it.enabled }
+        val result = mutableListOf<IptvChannel>()
+        for (pl in enabled) {
+            val perPl = map[pl.id]
+            if (!perPl.isNullOrEmpty()) {
+                result.addAll(perPl.map { it.copy(adult = pl.adult, playlistId = pl.id, playlistName = pl.name) })
+            }
+        }
+        return result
     }
 
     fun getCachedIptvChannels(): List<IptvChannel> {

@@ -401,9 +401,16 @@ object StreamUrlResolver {
                 .thenByDescending { it.isPlayable }
                 .thenBy { it.isEmbed }
                 .thenBy { it.isHls }
-                .thenByDescending { resolutionRank(it.qualityBadge) }
-                .thenByDescending { parseSizeBytes(it.sizeBadge) }
                 .thenByDescending { it.isCustomFtp || it.isEmby }
+                .thenBy {
+                    val host = com.sakib.mymoviehouse.playback.FastStartPicker.extractHost(it.playableUrl)
+                    com.sakib.mymoviehouse.playback.HostLatencyTracker.medianTtffMs(host) ?: Long.MAX_VALUE
+                }
+                .thenByDescending { resolutionRank(it.qualityBadge) }
+                .thenBy {
+                    val bytes = parseSizeBytes(it.sizeBadge)
+                    if (bytes <= 0L) Long.MAX_VALUE else bytes
+                }
         )
     }
 

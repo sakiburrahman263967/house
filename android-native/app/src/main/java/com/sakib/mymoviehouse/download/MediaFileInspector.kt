@@ -1,0 +1,343 @@
+package com.sakib.mymoviehouse.download
+
+import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.sakib.mymoviehouse.download.db.DownloadItemEntity
+import com.sakib.mymoviehouse.util.AppLogger
+import java.io.File
+import java.util.Locale
+
+data class MediaInspectionResult(
+    val container: MediaContainer,
+    val mimeType: String,
+    val fileSizeBytes: Long,
+    val durationMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val resolutionLabel: String? = null,
+    val valid: Boolean = true,
+    val failureReason: String? = null,
+    val sourcePathOrUri: String = "",
+)
+
+object MediaFileInspector {
+
+    private const val SNIFF_BUFFER_BYTES = 64 * 1024
+
+    fun inspectFile(
+        context: Context,
+        file: File,
+        expectedBytes: Long = -1L,
+        isImage: Boolean = false,
+    ): MediaInspectionResult {
+        if (!file.exists()) {
+            return MediaInspectionResult(
+                container = MediaContainer.UNKNOWN,
+                mimeType = "application/octet-stream",
+                fileSizeBytes = 0L,
+                valid = false,
+                failureReason = "File is missing",
+                sourcePathOrUri = file.absolutePath,
+            )
+        }
+        val size = file.length()
+        if (size <= 0L) {
+            return MediaInspectionResult(
+                container = MediaContainer.UNKNOWN,
+                mimeType = "application/octet-stream",
+                fileSizeBytes = 0L,
+                valid = false,
+                failureReason = "File is empty (0 bytes)",
+                sourcePathOrUri = file.absolutePath,
+            )
+        }
+
+        val head = ByteArray(minOf(size, SNIFF_BUFFER_BYTES.toLong()).toInt())
+        runCatching {
+            file.inputStream().use { input ->
+                var total = 0
+                while (total < head.size) {
+                    val read = input.read(head, total, head.size - total)
+                    if (read <= 0) break
+                    total += read
+                }
+            }
+        }
+        val container = MediaContainerDetector.detectFromBytes(head)
+        if (container.isImage || isImage) {
+            val check = MediaContainerDetector.validateCompletion(size, expectedBytes, container, null, isImage = true)
+            return MediaInspectionResult(
+                container = container,
+                mimeType = container.mimeType,
+                fileSizeBytes = size,
+                valid = check.valid,
+                failureReason = check.failureReason,
+                sourcePathOrUri = file.absolutePath,
+            )
+        }
+
+        val meta = extractTracksAndDuration(context, filePath = file.absolutePath, contentUri = null)
+        val validation = MediaContainerDetector.validateCompletion(
+            actualBytes = size,
+            expectedTotalBytes = expectedBytes,
+            detected = container,
+            durationMs = if (container.isVideo) meta.durationMs else null,
+            isImage = false,
+        )
+        return MediaInspectionResult(
+            container = container,
+            mimeType = container.mimeType,
+            fileSizeBytes = size,
+            durationMs = meta.durationMs,
+            width = meta.width,
+            height = meta.height,
+            videoCodec = meta.videoCodec,
+            audioCodec = meta.audioCodec,
+            resolutionLabel = meta.resolutionLabel,
+            valid = validation.valid,
+            failureReason = validation.failureReason,
+            sourcePathOrUri = file.absolutePath,
+        )
+    }
+
+    fun inspectUri(
+        context: Context,
+        uri: Uri,
+        expectedBytes: Long = -1L,
+        isImage: Boolean = false,
+    ): MediaInspectionResult {
+        val cr = context.contentResolver
+        val size = runCatching {
+            cr.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it > 0L }
+        }.getOrNull() ?: runCatching {
+            cr.openInputStream(uri)?.use { it.available().toLong() }
+        }.getOrNull() ?: 0L
+
+        val head = ByteArray(SNIFF_BUFFER_BYTES)
+        val readCount = runCatching {
+            cr.openInputStream(uri)?.use { input ->
+                var total = 0
+                while (total < head.size) {
+                    val r = input.read(head, total, head.size - total)
+                    if (r <= 0) break
+                    total += r
+                }
+                total
+            } ?: 0
+        }.getOrDefault(0)
+
+        if (readCount <= 0) {
+            return MediaInspectionResult(
+                container = MediaContainer.UNKNOWN,
+                mimeType = "application/octet-stream",
+                fileSizeBytes = size,
+                valid = false,
+                failureReason = "Cannot read file from storage",
+                sourcePathOrUri = uri.toString(),
+            )
+        }
+
+        val container = MediaContainerDetector.detectFromBytes(head, readCount)
+        if (container.isImage || isImage) {
+            val check = MediaContainerDetector.validateCompletion(size.coerceAtLeast(readCount.toLong()), expectedBytes, container, null, isImage = true)
+            return MediaInspectionResult(
+                container = container,
+                mimeType = container.mimeType,
+                fileSizeBytes = size.coerceAtLeast(readCount.toLong()),
+                valid = check.valid,
+                failureReason = check.failureReason,
+                sourcePathOrUri = uri.toString(),
+            )
+        }
+
+        val meta = extractTracksAndDuration(context, filePath = null, contentUri = uri)
+        val actualSize = size.coerceAtLeast(readCount.toLong())
+        val check = MediaContainerDetector.validateCompletion(
+            actualBytes = actualSize,
+            expectedTotalBytes = expectedBytes,
+            detected = container,
+            durationMs = if (container.isVideo) meta.durationMs else null,
+            isImage = false,
+        )
+        return MediaInspectionResult(
+            container = container,
+            mimeType = container.mimeType,
+            fileSizeBytes = actualSize,
+            durationMs = meta.durationMs,
+            width = meta.width,
+            height = meta.height,
+            videoCodec = meta.videoCodec,
+            audioCodec = meta.audioCodec,
+            resolutionLabel = meta.resolutionLabel,
+            valid = check.valid,
+            failureReason = check.failureReason,
+            sourcePathOrUri = uri.toString(),
+        )
+    }
+
+    fun inspectDownloadItem(context: Context, item: DownloadItemEntity): MediaInspectionResult {
+        val isImg = item.sourceName.contains("image", ignoreCase = true) ||
+            item.targetFilePath.lowercase(Locale.US).let {
+                it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
+            }
+        val safUri = item.finalUri?.takeIf { it.startsWith("content://", ignoreCase = true) }?.let {
+            runCatching { Uri.parse(it) }.getOrNull()
+        }
+        if (safUri != null) {
+            return inspectUri(context, safUri, expectedBytes = item.totalBytes, isImage = isImg)
+        }
+        val directFile = listOfNotNull(
+            item.finalPath?.takeIf { it.startsWith("/") }?.let { File(it) },
+            item.targetFilePath.takeIf { it.isNotBlank() }?.let { File(it) },
+        ).firstOrNull { it.exists() } ?: File(item.targetFilePath)
+        return inspectFile(context, directFile, expectedBytes = item.totalBytes, isImage = isImg)
+    }
+
+    fun userFacingPlaybackDiagnostic(
+        context: Context,
+        streamUrl: String,
+        rawEngineError: String?,
+    ): String {
+        val inspection = when {
+            streamUrl.startsWith("content://", ignoreCase = true) -> {
+                runCatching { inspectUri(context, Uri.parse(streamUrl)) }.getOrNull()
+            }
+            streamUrl.startsWith("file://", ignoreCase = true) -> {
+                val path = runCatching { Uri.parse(streamUrl).path }.getOrNull().orEmpty()
+                if (path.isNotBlank()) inspectFile(context, File(path)) else null
+            }
+            streamUrl.startsWith("/") -> inspectFile(context, File(streamUrl))
+            else -> null
+        }
+
+        if (inspection != null) {
+            if (!inspection.valid && !inspection.failureReason.isNullOrBlank()) {
+                return inspection.failureReason
+            }
+            if (inspection.container.isErrorPage) {
+                return "File contains ${inspection.container.formatLabel}, not a valid video"
+            }
+            val codecs = listOfNotNull(inspection.videoCodec, inspection.audioCodec).joinToString("/")
+            if (codecs.isNotBlank()) {
+                return "Unsupported codec ($codecs) in ${inspection.container.formatLabel}"
+            }
+            if (inspection.container.isPlayableMedia) {
+                return "Could not decode ${inspection.container.formatLabel} video (${inspection.fileSizeBytes / (1024 * 1024)} MB)"
+            }
+        }
+
+        val cleaned = rawEngineError?.trim().orEmpty()
+        if (cleaned.isNotBlank() && !cleaned.equals("Source error", ignoreCase = true)) {
+            return cleaned
+        }
+        return "Playback failed after trying both players"
+    }
+
+    private data class TrackMeta(
+        val durationMs: Long = 0L,
+        val width: Int = 0,
+        val height: Int = 0,
+        val videoCodec: String? = null,
+        val audioCodec: String? = null,
+        val resolutionLabel: String? = null,
+    )
+
+    private fun extractTracksAndDuration(
+        context: Context,
+        filePath: String?,
+        contentUri: Uri?,
+    ): TrackMeta {
+        var durationMs = 0L
+        var width = 0
+        var height = 0
+        var videoCodec: String? = null
+        var audioCodec: String? = null
+
+        val mmr = MediaMetadataRetriever()
+        try {
+            if (!filePath.isNullOrBlank()) {
+                mmr.setDataSource(filePath)
+            } else if (contentUri != null) {
+                mmr.setDataSource(context, contentUri)
+            }
+            durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            width = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        } catch (e: Exception) {
+            AppLogger.dlWarn("MediaMetadataRetriever inspect failed: ${e.message}")
+        } finally {
+            runCatching { mmr.release() }
+        }
+
+        val extractor = MediaExtractor()
+        try {
+            if (!filePath.isNullOrBlank()) {
+                extractor.setDataSource(filePath)
+            } else if (contentUri != null) {
+                extractor.setDataSource(context, contentUri, null)
+            }
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/", ignoreCase = true)) {
+                    if (videoCodec == null) videoCodec = simplifyCodec(mime)
+                    if (width <= 0 && fmt.containsKey(MediaFormat.KEY_WIDTH)) {
+                        width = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                    }
+                    if (height <= 0 && fmt.containsKey(MediaFormat.KEY_HEIGHT)) {
+                        height = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                    }
+                    if (durationMs <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationMs = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
+                    }
+                } else if (mime.startsWith("audio/", ignoreCase = true)) {
+                    if (audioCodec == null) audioCodec = simplifyCodec(mime)
+                    if (durationMs <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationMs = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.dlWarn("MediaExtractor inspect failed: ${e.message}")
+        } finally {
+            runCatching { extractor.release() }
+        }
+
+        val resLabel = when {
+            height >= 2000 || width >= 3500 -> "4K"
+            height >= 1000 || width >= 1800 -> "1080P"
+            height >= 680 || width >= 1200 -> "720P"
+            height > 0 && width > 0 -> "${width}x${height}"
+            else -> null
+        }
+
+        return TrackMeta(
+            durationMs = durationMs.coerceAtLeast(0L),
+            width = width,
+            height = height,
+            videoCodec = videoCodec,
+            audioCodec = audioCodec,
+            resolutionLabel = resLabel,
+        )
+    }
+
+    private fun simplifyCodec(mime: String): String {
+        return when (mime.lowercase(Locale.US)) {
+            "video/avc" -> "H.264"
+            "video/hevc" -> "HEVC"
+            "video/x-vnd.on2.vp9" -> "VP9"
+            "video/av01" -> "AV1"
+            "audio/mp4a-latm" -> "AAC"
+            "audio/mpeg" -> "MP3"
+            "audio/ac3" -> "AC3"
+            "audio/eac3" -> "E-AC3"
+            "audio/opus" -> "Opus"
+            else -> mime.substringAfter("/").uppercase(Locale.US)
+        }
+    }
+}

@@ -572,7 +572,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             val resolved = StreamUrlResolver.sortStreams(raw.mapNotNull { StreamUrlResolver.resolve(it) }.filter { it.isPlayable })
             _uiState.value = _uiState.value.copy(
                 resolvingClipId = null,
-                azClipError = if (resolved.isEmpty()) "No playable video stream found on clip page." else null,
+                azClipError = if (resolved.isEmpty()) "Could not find the video file on this page" else null,
             )
             val first = resolved.firstOrNull()
             if (first != null) {
@@ -583,6 +583,81 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 onReady(first, resolved, titleStr)
             }
         }
+    }
+
+    suspend fun resolveAzNudeClipForDownload(clip: AzNudeVideoClip): com.sakib.mymoviehouse.download.AzNudeClipPlan {
+        val raw = runCatching { repository.resolveAzNudeClipStreams(clip.pageUrl) }.getOrDefault(emptyList())
+        val resolved = raw.mapNotNull { StreamUrlResolver.resolve(it) }.filter { it.isPlayable }
+        return com.sakib.mymoviehouse.download.AzNudeBatchPlanner.buildClipPlan(
+            clip = clip,
+            resolvedStreams = resolved,
+            preferredQuality = PrefsStore.downloadQuality.value,
+        )
+    }
+
+    suspend fun resolveAzNudeBatchForDownload(
+        clips: List<AzNudeVideoClip>,
+    ): List<com.sakib.mymoviehouse.download.AzNudeClipPlan> {
+        return com.sakib.mymoviehouse.download.AzNudeBatchPlanner.resolveBatchPlans(
+            clips = clips,
+            preferredQuality = PrefsStore.downloadQuality.value,
+        ) { clip ->
+            val raw = runCatching { repository.resolveAzNudeClipStreams(clip.pageUrl) }.getOrDefault(emptyList())
+            raw.mapNotNull { StreamUrlResolver.resolve(it) }.filter { it.isPlayable }
+        }
+    }
+
+    fun downloadAzNudeClip(context: Context, clip: AzNudeVideoClip) {
+        if (clip.pageUrl.isBlank()) return
+        val clipKey = clip.id.ifBlank { clip.pageUrl }
+        _uiState.value = _uiState.value.copy(resolvingClipId = clipKey, azClipError = null)
+        viewModelScope.launch {
+            val plan = resolveAzNudeClipForDownload(clip)
+            val chosen = plan.chosenStream
+            if (!plan.isDownloadable || chosen == null) {
+                _uiState.value = _uiState.value.copy(
+                    resolvingClipId = null,
+                    azClipError = plan.statusNote,
+                )
+                return@launch
+            }
+            val item = DownloadManager.buildDownloadItem(
+                context = context,
+                stream = chosen,
+                title = clip.title.ifBlank { clip.movieTitle ?: "AzNude Clip" },
+                type = "movie",
+                posterUrl = clip.thumbUrl,
+            )
+            DownloadManager.enqueueDownload(context, item)
+            _uiState.value = _uiState.value.copy(resolvingClipId = null, azClipError = null)
+        }
+    }
+
+    fun enqueueAzNudeBatchPlans(
+        context: Context,
+        plans: List<com.sakib.mymoviehouse.download.AzNudeClipPlan>,
+    ): Int {
+        var queued = 0
+        plans.forEach { plan ->
+            val stream = plan.chosenStream
+            if (plan.isDownloadable && stream != null) {
+                val dlItem = DownloadManager.buildDownloadItem(
+                    context = context,
+                    stream = stream,
+                    title = plan.clip.title.ifBlank { plan.clip.movieTitle ?: "AzNude Clip" },
+                    type = "movie",
+                    posterUrl = plan.clip.thumbUrl,
+                )
+                DownloadManager.enqueueDownload(context, dlItem)
+                queued++
+            }
+        }
+        if (queued == 0) {
+            _uiState.value = _uiState.value.copy(
+                azClipError = plans.firstOrNull()?.statusNote ?: "Could not find the video file on this page",
+            )
+        }
+        return queued
     }
 
     fun toggleWatchlist() {
@@ -815,22 +890,24 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         streams: List<ResolvedStream>,
         isSeries: Boolean,
     ): String? {
+        val mode = com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(PrefsStore.playbackMode.value)
         val prefQ = PrefsStore.preferredQuality.value
-            .takeIf { !it.equals("auto", ignoreCase = true) && it.isNotBlank() }
-            ?: PrefsStore.downloadQuality.value
         val prefLang = PrefsStore.preferredAudio.value
-            .takeIf { !it.equals("auto", ignoreCase = true) && it.isNotBlank() }
-            ?: "Both"
-        val spec = PrefsStore.getSizeRangeSpec(prefQ, isSeries)
-        val picked = DownloadEngine.pickBestStreamingSource(
+        val picked = DownloadEngine.pickFastestStreamingSource(
             streams = streams,
-            targetQuality = SizeRangeReducer.canonicalQualityKey(prefQ),
-            targetLanguage = prefLang,
+            mode = mode,
+            preferredQuality = prefQ,
+            preferredLanguage = prefLang,
             isSeries = isSeries,
-            sizeRangeSpec = spec,
-        )?.stream
-        return picked?.playableUrl
-            ?: StreamUrlResolver.sortStreamsForResourceBox(streams, null).firstOrNull { it.isPlayable }?.playableUrl
+        )
+        if (picked != null) {
+            AppLogger.streams(
+                "detail-autopick mode=${mode.prefValue} host=${picked.host} tier=${picked.tier.label} " +
+                    "latMs=${picked.effectiveLatencyMs} bytes=${picked.estimatedBytes} reason=${picked.reason}",
+            )
+            return picked.stream.playableUrl
+        }
+        return StreamUrlResolver.sortStreamsForResourceBox(streams, null).firstOrNull { it.isPlayable }?.playableUrl
     }
 
     suspend fun fetchSourcesForBatchPreview(

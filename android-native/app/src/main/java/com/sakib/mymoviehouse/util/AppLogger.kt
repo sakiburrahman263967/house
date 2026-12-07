@@ -16,6 +16,8 @@ object AppLogger {
     const val TAG_PROVIDERS = "PROVIDERS"
     const val TAG_CACHE = "CACHE"
     const val TAG_START = "START"
+    const val TAG_PLAYER = "PLAYER"
+    const val TAG_LIVETV = "LIVETV"
 
     @Volatile
     var enabled: Boolean = true
@@ -60,6 +62,14 @@ object AppLogger {
     fun cacheWarn(message: String) = w(TAG_CACHE, message)
 
     fun start(message: String) = d(TAG_START, message)
+
+    fun player(message: String) = d(TAG_PLAYER, message)
+    fun playerWarn(message: String) = w(TAG_PLAYER, message)
+    fun playerError(message: String, t: Throwable? = null) = e(TAG_PLAYER, message, t)
+
+    fun liveTv(message: String) = d(TAG_LIVETV, message)
+    fun liveTvWarn(message: String) = w(TAG_LIVETV, message)
+    fun liveTvError(message: String, t: Throwable? = null) = e(TAG_LIVETV, message, t)
 
     fun d(tag: String, message: String) {
         if (!enabled) return

@@ -1653,23 +1653,39 @@ open class HomeRepository {
         iptvClient.addAndLoadPlaylist(request)
 
     suspend fun removeIptvPlaylist(id: String): List<IptvPlaylist> {
-        val updated = LocalSourcesStore.getIptvPlaylists().filterNot { it.id == id }
-        LocalSourcesStore.saveIptvPlaylists(updated)
-        iptvClient.refreshAllChannels()
-        return updated
+        return LocalSourcesStore.removeIptvPlaylist(id)
     }
 
     suspend fun toggleIptvPlaylist(id: String): List<IptvPlaylist> {
-        val updated = LocalSourcesStore.getIptvPlaylists().map { pl ->
-            if (pl.id == id) pl.copy(enabled = !pl.enabled) else pl
+        val updated = LocalSourcesStore.toggleIptvPlaylist(id)
+        val toggled = updated.firstOrNull { it.id == id }
+        if (toggled?.enabled == true && LocalSourcesStore.getCachedChannelsForPlaylist(id).isEmpty()) {
+            iptvClient.refreshSinglePlaylist(toggled)
+            return LocalSourcesStore.getIptvPlaylists()
         }
-        LocalSourcesStore.saveIptvPlaylists(updated)
-        iptvClient.refreshAllChannels()
         return updated
     }
 
-    suspend fun refreshIptvChannels(): IptvRefreshResponse {
-        val channels = iptvClient.refreshAllChannels()
+    suspend fun toggleIptvPlaylistAdult(id: String): List<IptvPlaylist> {
+        return LocalSourcesStore.toggleIptvPlaylistAdult(id)
+    }
+
+    suspend fun restoreDefaultIptvPlaylists(): List<IptvPlaylist> {
+        LocalSourcesStore.restoreDefaultIptvPlaylists()
+        iptvClient.refreshAllChannels(forceRefresh = false)
+        return LocalSourcesStore.getIptvPlaylists()
+    }
+
+    suspend fun retryIptvPlaylist(id: String): List<IptvPlaylist> {
+        val pl = LocalSourcesStore.getIptvPlaylists().firstOrNull { it.id == id } ?: return fetchIptvPlaylists()
+        iptvClient.refreshSinglePlaylist(pl)
+        return LocalSourcesStore.getIptvPlaylists()
+    }
+
+    suspend fun refreshIptvChannels(
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
+    ): IptvRefreshResponse {
+        val channels = iptvClient.refreshAllChannels(forceRefresh = true, onBatch = onBatch)
         return IptvRefreshResponse(
             success = true,
             count = channels.size,
@@ -1680,11 +1696,23 @@ open class HomeRepository {
     suspend fun fetchIptvChannels(
         category: String = "",
         search: String = "",
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
     ): IptvChannelsResponse {
         var channels = LocalSourcesStore.getCachedIptvChannels()
         val playlists = LocalSourcesStore.getIptvPlaylists()
-        if (channels.isEmpty() && playlists.any { it.enabled }) {
-            channels = iptvClient.refreshAllChannels()
+        val now = System.currentTimeMillis()
+        val anyMissingOrStale = playlists.any { pl ->
+            pl.enabled && (
+                LocalSourcesStore.getCachedChannelsForPlaylist(pl.id).isEmpty() ||
+                    pl.lastFetchedAt <= 0L ||
+                    (now - pl.lastFetchedAt) >= com.sakib.mymoviehouse.data.remote.DefaultIptvPlaylists.STALE_TTL_MS
+                )
+        }
+        if (channels.isNotEmpty() && onBatch != null) {
+            onBatch(channels)
+        }
+        if ((channels.isEmpty() && playlists.any { it.enabled }) || anyMissingOrStale) {
+            channels = iptvClient.refreshAllChannels(forceRefresh = false, onBatch = onBatch)
         }
         val filtered = channels.filter { ch ->
             val catOk = category.isBlank() || category.equals("All", true) ||
@@ -1693,7 +1721,12 @@ open class HomeRepository {
             catOk && qOk
         }
         val cats = channels.mapNotNull { it.category ?: it.group }.distinct()
-        return IptvChannelsResponse(total = filtered.size, channels = filtered, categories = cats)
+        return IptvChannelsResponse(
+            total = filtered.size,
+            channels = filtered,
+            categories = cats,
+            playlistStatuses = LocalSourcesStore.getIptvPlaylists(),
+        )
     }
 
     suspend fun fetchIptvCategories(): List<String> =

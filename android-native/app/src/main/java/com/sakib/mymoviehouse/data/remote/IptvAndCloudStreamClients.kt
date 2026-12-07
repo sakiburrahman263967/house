@@ -7,87 +7,256 @@ import com.sakib.mymoviehouse.data.model.CloudStreamPlugin
 import com.sakib.mymoviehouse.data.model.CloudStreamRepo
 import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
+import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.BufferedReader
+import java.io.StringReader
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.UUID
+import java.security.MessageDigest
 
 /**
- * Pure on-device IPTV M3U / Xtream Codes parser and fetcher (ported from backend/iptv-manager.js).
+ * Pure on-device IPTV M3U / Xtream Codes streaming parser and fetcher.
  */
 class IptvClient {
 
-    fun detectCategory(title: String, group: String = "", logo: String = ""): String {
+    companion object {
+        private const val MAX_M3U_CHANNELS = 50_000
+        private const val M3U_BATCH_SIZE = 200
+        private val TVG_LOGO_REGEX = Regex("tvg-logo=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        private val TVG_NAME_REGEX = Regex("tvg-name=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        private val TVG_ID_REGEX = Regex("tvg-id=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        private val GROUP_TITLE_REGEX = Regex("group-title=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        private val ADULT_CAT_REGEX = Regex(
+            "\\b(xxx|adult|18\\+|porn|playboy|hustler|brazzers|penthouse|redlight|erotic|babes|sex|dorcel|nsfw)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val SPORTS_CAT_REGEX = Regex(
+            "\\b(sport|sports|t sports|sony ten|star sports|bein|espn|cricket|football|soccer|wwe|ufc|willow|supersport|sky sport|eurosport|nba|f1|dazn|ptv sports)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val MOVIES_CAT_REGEX = Regex(
+            "\\b(movie|movies|cinema|film|films|hbo|star movies|zee cinema|sony max|cinemax|cine|goldmines|star gold|b4u movie)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val SERIES_CAT_REGEX = Regex(
+            "\\b(series|tv series|serial|season|episode|drama series|web series)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val MUSIC_CAT_REGEX = Regex(
+            "\\b(music|mtv|vh1|9xm|9x jalwa|8xm|sangeet|b4u music|mastiii|songs|radio)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val NEWS_CAT_REGEX = Regex(
+            "\\b(news|samachar|khobor|somoy|jamuna|ekattor|dbc|channel 24|cnn|bbc|al jazeera|ndtv|aaj tak|republic|abp|india today|bloomberg|euronews)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val KIDS_CAT_REGEX = Regex(
+            "\\b(cartoon|kids|pogo|nickelodeon|nick|disney|sonic|hungama|toon|anime|animation|duronto|chuchu)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val DOC_CAT_REGEX = Regex(
+            "\\b(documentary|discovery|national geographic|nat geo|natgeo|animal planet|history|bbc earth|tlc|smithsonian)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val GENERIC_GROUP_REGEX = Regex(
+            "^(live tv|iptv|channels|all|general|stream|default)$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+
+    fun detectCategory(title: String, group: String = "", logo: String = "", isAdult: Boolean = false): String {
+        if (isAdult) return "Adult"
         val text = "$title $group $logo".lowercase()
         return when {
-            Regex("\\b(xxx|adult|18\\+|porn|playboy|hustler|brazzers|penthouse|redlight|erotic|babes|sex|dorcel|nsfw)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Adult"
-            Regex("\\b(sport|sports|t sports|sony ten|star sports|bein|espn|cricket|football|soccer|wwe|ufc|willow|supersport|sky sport|eurosport|nba|f1|dazn|ptv sports)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Sports"
-            Regex("\\b(movie|movies|cinema|film|films|hbo|star movies|zee cinema|sony max|cinemax|cine|goldmines|star gold|b4u movie)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Movies"
-            Regex("\\b(series|tv series|serial|season|episode|drama series|web series)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "TV Series"
-            Regex("\\b(music|mtv|vh1|9xm|9x jalwa|8xm|sangeet|b4u music|mastiii|songs|radio)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Music"
-            Regex("\\b(news|samachar|khobor|somoy|jamuna|ekattor|dbc|channel 24|cnn|bbc|al jazeera|ndtv|aaj tak|republic|abp|india today|bloomberg|euronews)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "News"
-            Regex("\\b(cartoon|kids|pogo|nickelodeon|nick|disney|sonic|hungama|toon|anime|animation|duronto|chuchu)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Kids"
-            Regex("\\b(documentary|discovery|national geographic|nat geo|natgeo|animal planet|history|bbc earth|tlc|smithsonian)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Documentary"
-            group.isNotBlank() && !Regex("^(live tv|iptv|channels|all|general|stream|default)$", RegexOption.IGNORE_CASE).matches(group.trim()) -> group.trim()
+            ADULT_CAT_REGEX.containsMatchIn(text) -> "Adult"
+            SPORTS_CAT_REGEX.containsMatchIn(text) -> "Sports"
+            MOVIES_CAT_REGEX.containsMatchIn(text) -> "Movies"
+            SERIES_CAT_REGEX.containsMatchIn(text) -> "TV Series"
+            MUSIC_CAT_REGEX.containsMatchIn(text) -> "Music"
+            NEWS_CAT_REGEX.containsMatchIn(text) -> "News"
+            KIDS_CAT_REGEX.containsMatchIn(text) -> "Kids"
+            DOC_CAT_REGEX.containsMatchIn(text) -> "Documentary"
+            group.isNotBlank() && !GENERIC_GROUP_REGEX.matches(group.trim()) -> group.trim()
             else -> "Entertainment"
         }
     }
 
-    fun parseM3u(m3uContent: String, playlistName: String = "IPTV"): List<IptvChannel> {
-        val lines = m3uContent.lines()
+    fun parseM3uStream(
+        reader: BufferedReader,
+        playlistId: String = "",
+        playlistName: String = "IPTV",
+        isAdult: Boolean = false,
+        batchSize: Int = M3U_BATCH_SIZE,
+        maxChannels: Int = MAX_M3U_CHANNELS,
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
+    ): List<IptvChannel> {
         val channels = mutableListOf<IptvChannel>()
+        val batch = ArrayList<IptvChannel>(batchSize)
 
         var pendingTitle: String? = null
         var pendingLogo = ""
         var pendingGroup = "Entertainment"
         var pendingRawGroup = ""
+        var pendingTvgId = ""
+        val pendingHeaders = linkedMapOf<String, String>()
 
-        for (rawLine in lines) {
-            val line = rawLine.trim()
-            if (line.isEmpty()) continue
+        var line: String?
+        while (reader.readLine().also { line = it } != null) {
+            if (channels.size >= maxChannels) break
+            val trimmed = line!!.trim()
+            if (trimmed.isEmpty()) continue
 
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                val logo = Regex("tvg-logo=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
-                val nameAttr = Regex("tvg-name=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
-                val groupAttr = Regex("group-title=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty().trim()
-                val commaIdx = line.lastIndexOf(',')
-                val title = if (commaIdx != -1) line.substring(commaIdx + 1).trim() else nameAttr.ifBlank { "Live Channel" }
+            if (trimmed.startsWith("#EXTINF:", ignoreCase = true)) {
+                val logo = TVG_LOGO_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
+                val nameAttr = TVG_NAME_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
+                val tvgId = TVG_ID_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
+                val groupAttr = GROUP_TITLE_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty().trim()
+                val commaIdx = trimmed.lastIndexOf(',')
+                val title = if (commaIdx != -1) trimmed.substring(commaIdx + 1).trim() else nameAttr.ifBlank { "Live Channel" }
 
-                pendingTitle = title.ifBlank { "Live Channel" }
+                pendingTitle = title.ifBlank { nameAttr.ifBlank { "Live Channel" } }
                 pendingLogo = logo
                 pendingRawGroup = groupAttr
-                pendingGroup = detectCategory(pendingTitle, groupAttr, logo)
-            } else if (!line.startsWith("#") && pendingTitle != null) {
-                if (line.startsWith("http://", ignoreCase = true) || line.startsWith("https://", ignoreCase = true)) {
-                    channels.add(
-                        IptvChannel(
-                            id = "iptv:${UUID.randomUUID().toString().take(8)}",
-                            name = pendingTitle,
-                            logo = pendingLogo.takeIf { it.isNotBlank() },
-                            group = pendingGroup,
-                            category = pendingGroup,
-                            rawGroup = pendingRawGroup,
-                            url = line,
-                            playlistName = playlistName,
-                            isLive = true,
-                        )
+                pendingTvgId = tvgId
+                pendingGroup = detectCategory(pendingTitle!!, groupAttr, logo, isAdult)
+                pendingHeaders.clear()
+            } else if (trimmed.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
+                val opt = trimmed.substringAfter(':').trim()
+                val eqIdx = opt.indexOf('=')
+                if (eqIdx > 0) {
+                    val key = opt.substring(0, eqIdx).trim().lowercase()
+                    val value = opt.substring(eqIdx + 1).trim()
+                    if (value.isNotBlank()) {
+                        when (key) {
+                            "http-user-agent" -> pendingHeaders["User-Agent"] = value
+                            "http-referrer", "http-referer" -> pendingHeaders["Referer"] = value
+                        }
+                    }
+                }
+            } else if (!trimmed.startsWith("#")) {
+                val lowerUrl = trimmed.lowercase()
+                val isSupportedScheme = lowerUrl.startsWith("http://") ||
+                    lowerUrl.startsWith("https://") ||
+                    lowerUrl.startsWith("rtmp://") ||
+                    lowerUrl.startsWith("rtsp://")
+                if (isSupportedScheme) {
+                    val chTitle = pendingTitle ?: ("Channel ${channels.size + 1}")
+                    val chGroup = if (pendingTitle != null) pendingGroup else detectCategory(chTitle, "", "", isAdult)
+                    val ch = IptvChannel(
+                        id = buildDeterministicId(
+                            playlistKey = playlistId.ifBlank { playlistName },
+                            index = channels.size,
+                            tvgId = pendingTvgId,
+                            streamUrl = trimmed,
+                        ),
+                        name = chTitle,
+                        logo = pendingLogo.takeIf { it.isNotBlank() },
+                        group = chGroup,
+                        category = chGroup,
+                        rawGroup = pendingRawGroup,
+                        url = trimmed,
+                        playlistName = playlistName,
+                        isLive = true,
+                        headers = pendingHeaders.toMap(),
+                        adult = isAdult,
+                        playlistId = playlistId,
                     )
+                    channels.add(ch)
+                    if (onBatch != null) {
+                        batch.add(ch)
+                        if (batch.size >= batchSize) {
+                            onBatch(batch.toList())
+                            batch.clear()
+                        }
+                    }
                 }
                 pendingTitle = null
+                pendingLogo = ""
+                pendingRawGroup = ""
+                pendingTvgId = ""
+                pendingHeaders.clear()
             }
+        }
+        if (onBatch != null && batch.isNotEmpty()) {
+            onBatch(batch.toList())
+            batch.clear()
         }
         return channels
     }
 
-    suspend fun fetchM3u(url: String, playlistName: String): List<IptvChannel> {
-        val text = HttpClients.getString(
-            url = url,
-            headers = mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VLC/3.0.18"),
-        ) ?: throw IllegalStateException("Failed to download M3U playlist from $url")
-        return parseM3u(text, playlistName)
+    fun parseM3u(
+        m3uContent: String,
+        playlistName: String = "IPTV",
+        playlistId: String = "",
+        isAdult: Boolean = false,
+    ): List<IptvChannel> {
+        if (m3uContent.isBlank()) return emptyList()
+        return BufferedReader(StringReader(m3uContent)).use { reader ->
+            parseM3uStream(
+                reader = reader,
+                playlistId = playlistId,
+                playlistName = playlistName,
+                isAdult = isAdult,
+            )
+        }
+    }
+
+    private fun buildDeterministicId(
+        playlistKey: String,
+        index: Int,
+        tvgId: String,
+        streamUrl: String,
+    ): String {
+        val raw = "$playlistKey|$index|$tvgId|$streamUrl"
+        val hash = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray(StandardCharsets.UTF_8))
+            digest.take(8).joinToString("") { "%02x".format(it) }
+        }.getOrElse { raw.hashCode().toUInt().toString(16) }
+        return "iptv:$hash"
+    }
+
+    suspend fun fetchM3u(
+        url: String,
+        playlistName: String,
+        playlistId: String = "",
+        isAdult: Boolean = false,
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
+    ): List<IptvChannel> = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VLC/3.0.18")
+            .header("Accept", "*/*")
+            .build()
+        HttpClients.standardClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code} fetching M3U playlist")
+            }
+            val bodyStream = resp.body?.charStream()
+                ?: throw IllegalStateException("Empty M3U response body")
+            val parsed = BufferedReader(bodyStream).use { reader ->
+                parseM3uStream(
+                    reader = reader,
+                    playlistId = playlistId,
+                    playlistName = playlistName,
+                    isAdult = isAdult,
+                    onBatch = onBatch,
+                )
+            }
+            val elapsed = System.currentTimeMillis() - t0
+            AppLogger.liveTv(
+                "m3u loaded playlist=$playlistName host=${AppLogger.maskUrl(url)} count=${parsed.size} elapsedMs=$elapsed adult=$isAdult"
+            )
+            parsed
+        }
     }
 
     suspend fun fetchXtream(
@@ -95,6 +264,8 @@ class IptvClient {
         username: String,
         password: String,
         playlistName: String,
+        playlistId: String = "",
+        isAdult: Boolean = false,
     ): List<IptvChannel> {
         var cleanServer = serverUrl.trim().trimEnd('/')
         if (!cleanServer.startsWith("http://", ignoreCase = true) &&
@@ -115,9 +286,9 @@ class IptvClient {
             val name = obj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: "Live Channel"
             val rawGroup = obj.get("category_name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
             val logo = obj.get("stream_icon")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            val cat = detectCategory(name, rawGroup, logo)
+            val cat = detectCategory(name, rawGroup, logo, isAdult)
             IptvChannel(
-                id = "iptv:$streamId",
+                id = "iptv:${playlistId.ifBlank { "xt" }}:$streamId",
                 name = name,
                 logo = logo.takeIf { it.isNotBlank() },
                 group = cat,
@@ -126,13 +297,16 @@ class IptvClient {
                 url = "$cleanServer/live/${enc(username)}/${enc(password)}/$streamId.m3u8",
                 playlistName = playlistName,
                 isLive = true,
+                adult = isAdult,
+                playlistId = playlistId,
             )
         }
     }
 
     suspend fun addAndLoadPlaylist(req: AddIptvPlaylistRequest): List<IptvPlaylist> {
+        val playlistId = "iptv-pl-${System.currentTimeMillis()}"
         val playlist = IptvPlaylist(
-            id = "iptv-pl-${System.currentTimeMillis()}",
+            id = playlistId,
             name = req.name.trim().ifBlank { "Custom IPTV" },
             type = req.type,
             url = req.url?.trim(),
@@ -143,36 +317,137 @@ class IptvClient {
             enabled = true,
             builtin = false,
             createdAt = System.currentTimeMillis().toString(),
+            adult = req.adult,
+            lastFetchedAt = System.currentTimeMillis(),
         )
-        // Validate by loading channels immediately
-        loadPlaylistChannels(playlist)
+        val channels = loadPlaylistChannels(playlist)
         val updated = LocalSourcesStore.getIptvPlaylists().toMutableList().apply { add(playlist) }
         LocalSourcesStore.saveIptvPlaylists(updated)
-        refreshAllChannels()
+        LocalSourcesStore.saveCachedChannelsForPlaylist(playlist.id, channels)
         return updated
     }
 
-    suspend fun loadPlaylistChannels(pl: IptvPlaylist): List<IptvChannel> {
+    suspend fun loadPlaylistChannels(
+        pl: IptvPlaylist,
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
+    ): List<IptvChannel> {
         return when (pl.type) {
-            "xtream" -> fetchXtream(
-                serverUrl = pl.serverUrl.orEmpty(),
-                username = pl.username.orEmpty(),
-                password = pl.password.orEmpty(),
+            "xtream" -> {
+                val res = fetchXtream(
+                    serverUrl = pl.serverUrl.orEmpty(),
+                    username = pl.username.orEmpty(),
+                    password = pl.password.orEmpty(),
+                    playlistName = pl.name,
+                    playlistId = pl.id,
+                    isAdult = pl.adult,
+                )
+                if (onBatch != null && res.isNotEmpty()) onBatch(res)
+                res
+            }
+            "raw" -> {
+                BufferedReader(StringReader(pl.rawContent.orEmpty())).use { reader ->
+                    parseM3uStream(
+                        reader = reader,
+                        playlistId = pl.id,
+                        playlistName = pl.name,
+                        isAdult = pl.adult,
+                        onBatch = onBatch,
+                    )
+                }
+            }
+            else -> fetchM3u(
+                url = pl.url.orEmpty(),
                 playlistName = pl.name,
+                playlistId = pl.id,
+                isAdult = pl.adult,
+                onBatch = onBatch,
             )
-            "raw" -> parseM3u(pl.rawContent.orEmpty(), pl.name)
-            else -> fetchM3u(pl.url.orEmpty(), pl.name)
         }
     }
 
-    suspend fun refreshAllChannels(): List<IptvChannel> = coroutineScope {
-        val enabled = LocalSourcesStore.getIptvPlaylists().filter { it.enabled }
+    suspend fun refreshSinglePlaylist(pl: IptvPlaylist): List<IptvChannel> {
+        val cached = LocalSourcesStore.getCachedChannelsForPlaylist(pl.id)
+        return try {
+            val loaded = loadPlaylistChannels(pl)
+            LocalSourcesStore.saveCachedChannelsForPlaylist(pl.id, loaded)
+            LocalSourcesStore.updateIptvPlaylistStatus(
+                id = pl.id,
+                lastError = null,
+                lastFetchedAt = System.currentTimeMillis(),
+                usingSavedCopy = false,
+            )
+            loaded
+        } catch (e: Exception) {
+            val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Playlist load failed"
+            AppLogger.liveTvError(
+                "playlist failed id=${pl.id} name=${pl.name} host=${AppLogger.maskUrl(pl.url ?: pl.serverUrl.orEmpty())} err=$msg saved=${cached.size}"
+            )
+            LocalSourcesStore.updateIptvPlaylistStatus(
+                id = pl.id,
+                lastError = msg,
+                lastFetchedAt = pl.lastFetchedAt,
+                usingSavedCopy = cached.isNotEmpty(),
+            )
+            cached
+        }
+    }
+
+    suspend fun refreshAllChannels(
+        forceRefresh: Boolean = false,
+        onBatch: ((List<IptvChannel>) -> Unit)? = null,
+    ): List<IptvChannel> = coroutineScope {
+        val playlists = LocalSourcesStore.getIptvPlaylists()
+        val enabled = playlists.filter { it.enabled }
         if (enabled.isEmpty()) {
             LocalSourcesStore.saveCachedIptvChannels(emptyList())
             return@coroutineScope emptyList()
         }
+        val now = System.currentTimeMillis()
         val collected = enabled.map { pl ->
-            async { runCatching { loadPlaylistChannels(pl) }.getOrDefault(emptyList()) }
+            async {
+                val cached = LocalSourcesStore.getCachedChannelsForPlaylist(pl.id)
+                val isFresh = !forceRefresh &&
+                    cached.isNotEmpty() &&
+                    pl.lastFetchedAt > 0L &&
+                    (now - pl.lastFetchedAt) < DefaultIptvPlaylists.STALE_TTL_MS
+                if (isFresh) {
+                    LocalSourcesStore.updateIptvPlaylistStatus(
+                        id = pl.id,
+                        lastError = null,
+                        lastFetchedAt = pl.lastFetchedAt,
+                        usingSavedCopy = false,
+                    )
+                    if (onBatch != null) onBatch(cached.map { it.copy(adult = pl.adult) })
+                    return@async cached.map { it.copy(adult = pl.adult) }
+                }
+                // Stale-while-revalidate: emit saved copy immediately if available while fetching fresh
+                if (cached.isNotEmpty() && onBatch != null) {
+                    onBatch(cached.map { it.copy(adult = pl.adult) })
+                }
+                try {
+                    val loaded = loadPlaylistChannels(pl, onBatch = onBatch)
+                    LocalSourcesStore.saveCachedChannelsForPlaylist(pl.id, loaded)
+                    LocalSourcesStore.updateIptvPlaylistStatus(
+                        id = pl.id,
+                        lastError = null,
+                        lastFetchedAt = System.currentTimeMillis(),
+                        usingSavedCopy = false,
+                    )
+                    loaded
+                } catch (e: Exception) {
+                    val errMsg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Playlist load failed"
+                    AppLogger.liveTvError(
+                        "playlist failed id=${pl.id} name=${pl.name} host=${AppLogger.maskUrl(pl.url ?: pl.serverUrl.orEmpty())} err=$errMsg saved=${cached.size}"
+                    )
+                    LocalSourcesStore.updateIptvPlaylistStatus(
+                        id = pl.id,
+                        lastError = errMsg,
+                        lastFetchedAt = pl.lastFetchedAt,
+                        usingSavedCopy = cached.isNotEmpty(),
+                    )
+                    cached.map { it.copy(adult = pl.adult) }
+                }
+            }
         }.awaitAll().flatten()
         LocalSourcesStore.saveCachedIptvChannels(collected)
         collected

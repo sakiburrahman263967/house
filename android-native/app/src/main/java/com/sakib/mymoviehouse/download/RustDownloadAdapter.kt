@@ -271,11 +271,22 @@ class RustDownloadAdapter(
                     if (onFinalizeStage != null) {
                         onFinalizeStage.invoke(item, outFile, finalSize)
                     } else {
-                        downloadDao.updateProgress(item.id, finalSize)
-                        downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
-                        runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
-                        AppLogger.dl("rust COMPLETED id=${item.id} size=$finalSize file=${outFile.name}")
-                        true
+                        val head = ByteArray(4096)
+                        val readLen = runCatching { outFile.inputStream().use { it.read(head) } }.getOrDefault(0)
+                        val detected = MediaContainerDetector.detectFromBytes(head, readLen.coerceAtLeast(0))
+                        val isImg = item.sourceName.contains("image", ignoreCase = true)
+                        val check = MediaContainerDetector.validateCompletion(finalSize, item.totalBytes, detected, null, isImg)
+                        if (!check.valid) {
+                            runCatching { outFile.delete() }
+                            downloadDao.updateFailed(item.id, check.failureReason ?: "Invalid media container")
+                            false
+                        } else {
+                            downloadDao.updateProgress(item.id, finalSize)
+                            downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
+                            runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
+                            AppLogger.dl("rust COMPLETED id=${item.id} fmt=${detected.formatLabel} size=$finalSize file=${outFile.name}")
+                            true
+                        }
                     }
                 }
 

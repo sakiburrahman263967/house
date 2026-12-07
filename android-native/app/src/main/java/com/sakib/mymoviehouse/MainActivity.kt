@@ -286,13 +286,18 @@ class MainActivity : ComponentActivity() {
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
                                     onPlayOffline = { item: DownloadItemEntity ->
                                         val playUri = item.finalUri?.takeIf { it.isNotBlank() }
+                                            ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)).toString() }
                                             ?: Uri.fromFile(File(item.targetFilePath)).toString()
+                                        val preferVlc = item.containerFormat.uppercase() in setOf("MKV", "AVI", "TS", "FLV") ||
+                                            playUri.endsWith(".mkv", ignoreCase = true) ||
+                                            playUri.endsWith(".avi", ignoreCase = true) ||
+                                            playUri.endsWith(".ts", ignoreCase = true)
                                         val route = buildString {
                                             append("player?url=").append(Uri.encode(playUri))
                                             append("&rawUrl=").append(Uri.encode(playUri))
                                             append("&headers=")
                                             append("&title=").append(Uri.encode(item.title))
-                                            append("&preferLibVlc=false")
+                                            append("&preferLibVlc=").append(preferVlc)
                                             append("&mediaType=").append(Uri.encode(item.type))
                                             append("&ep=").append(Uri.encode(item.episodeLabel.orEmpty()))
                                             append("&resumeMs=").append(0)
@@ -400,7 +405,13 @@ class MainActivity : ComponentActivity() {
                                     ?: Uri.decode(entry.arguments?.getString("url") ?: DUMMY_VIDEO_URL)
                                 val rawUrl = queueChannel?.url
                                     ?: Uri.decode(entry.arguments?.getString("rawUrl") ?: url)
-                                val headersJson = if (isLive) "" else Uri.decode(entry.arguments?.getString("headers") ?: "")
+                                val headersJson = if (isLive) {
+                                    val chHeaders = queueChannel?.headers.orEmpty()
+                                    if (chHeaders.isNotEmpty()) Gson().toJson(chHeaders)
+                                    else Uri.decode(entry.arguments?.getString("headers") ?: "")
+                                } else {
+                                    Uri.decode(entry.arguments?.getString("headers") ?: "")
+                                }
                                 val title = queueChannel?.name
                                     ?: Uri.decode(entry.arguments?.getString("title") ?: "My Movie House")
                                 val preferLibVlc = entry.arguments?.getBoolean("preferLibVlc") ?: false
@@ -519,7 +530,8 @@ class MainActivity : ComponentActivity() {
                                     val route = buildString {
                                         append("player?url=").append(Uri.encode(ch.url))
                                         append("&rawUrl=").append(Uri.encode(ch.url))
-                                        append("&headers=")
+                                        val encodedHeaders = if (ch.headers.isEmpty()) "" else Uri.encode(Gson().toJson(ch.headers))
+                                        append("&headers=").append(encodedHeaders)
                                         append("&title=").append(Uri.encode(ch.name))
                                         append("&preferLibVlc=false")
                                         append("&live=true")

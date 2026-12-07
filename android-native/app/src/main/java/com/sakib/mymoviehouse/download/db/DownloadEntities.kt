@@ -48,6 +48,12 @@ data class DownloadItemEntity(
     val saveTreeUri: String? = null,
     val finalUri: String? = null,
     val finalPath: String? = null,
+    val containerFormat: String = "",
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val resolutionLabel: String? = null,
+    val mediaDurationMs: Long = 0L,
+    val mediaValidated: Boolean = false,
 )
 
 @Entity(

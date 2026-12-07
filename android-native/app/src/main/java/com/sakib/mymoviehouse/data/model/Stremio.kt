@@ -494,6 +494,11 @@ data class IptvPlaylist(
     val enabled: Boolean = true,
     val builtin: Boolean = false,
     val createdAt: String? = null,
+    val adult: Boolean = false,
+    val userRemoved: Boolean = false,
+    val lastError: String? = null,
+    val lastFetchedAt: Long = 0L,
+    val usingSavedCopy: Boolean = false,
 )
 
 data class IptvPlaylistsResponse(
@@ -510,6 +515,7 @@ data class AddIptvPlaylistRequest(
     val serverUrl: String? = null,
     val username: String? = null,
     val password: String? = null,
+    val adult: Boolean = false,
 )
 
 data class IptvChannel(
@@ -522,12 +528,16 @@ data class IptvChannel(
     val url: String = "",
     val playlistName: String? = null,
     val isLive: Boolean = true,
+    val headers: Map<String, String> = emptyMap(),
+    val adult: Boolean = false,
+    val playlistId: String = "",
 )
 
 data class IptvChannelsResponse(
     val total: Int = 0,
     val channels: List<IptvChannel> = emptyList(),
     val categories: List<String> = emptyList(),
+    val playlistStatuses: List<IptvPlaylist> = emptyList(),
 )
 
 data class IptvCategoriesResponse(
