@@ -196,10 +196,24 @@ class SegmentDownloaderTest {
         tempDir.deleteRecursively()
     }
 
+    private val mp4Header = byteArrayOf(
+        0x00, 0x00, 0x00, 0x18,
+        'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+        'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+    )
+
+    private fun mp4Bytes(label: String): ByteArray =
+        mp4Header + label.toByteArray(Charsets.UTF_8)
+
+    private fun mp4ByteArray(size: Int, pattern: (Int) -> Byte): ByteArray {
+        val bytes = ByteArray(size, pattern)
+        mp4Header.copyInto(bytes, endIndex = minOf(mp4Header.size, size))
+        return bytes
+    }
+
     @Test
     fun testRangeSupportedSegmentedDownload() = runBlocking {
-        val payload = "Hello World Range Supported Segment Data!"
-        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+        val payloadBytes = mp4Bytes("Hello World Range Supported Segment Data!")
         val len = payloadBytes.size.toLong()
 
         server.dispatcher = object : Dispatcher() {
@@ -221,7 +235,7 @@ class SegmentDownloaderTest {
                         .setHeader("Content-Range", "bytes $start-$end/$len")
                         .setBody(okio.Buffer().write(chunk))
                 }
-                return MockResponse().setResponseCode(200).setBody(payload)
+                return MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -247,13 +261,12 @@ class SegmentDownloaderTest {
         assertTrue(success)
         assertTrue(target.exists())
         assertEquals(len, target.length())
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testNoRangeFallbackSingleConnection() = runBlocking {
-        val payload = "Direct single connection payload without Range header support"
-        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+        val payloadBytes = mp4Bytes("Direct single connection payload without Range header support")
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -265,7 +278,7 @@ class SegmentDownloaderTest {
                 }
                 return MockResponse()
                     .setResponseCode(200)
-                    .setBody(payload)
+                    .setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -291,23 +304,24 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertTrue(target.exists())
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun test429SlowdownAndRetry() = runBlocking {
-        val payload = "Data after 429 ratelimit recovery"
+        val payloadBytes = mp4Bytes("Data after 429 ratelimit recovery")
+        val len = payloadBytes.size.toLong()
         val attempts = AtomicInteger(0)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "HEAD") {
-                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", len)
                 }
                 if (attempts.incrementAndGet() == 1) {
                     return MockResponse().setResponseCode(429).setHeader("Retry-After", "1")
                 }
-                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${payload.length - 1}/${payload.length}").setBody(payload)
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${len - 1}/$len").setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -323,7 +337,7 @@ class SegmentDownloaderTest {
             language = "hi",
             targetFilePath = target.absolutePath,
             partFilePath = part.absolutePath,
-            totalBytes = payload.length.toLong(),
+            totalBytes = len,
         )
         fakeDao.insertOrUpdateDownload(item)
 
@@ -332,30 +346,34 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertTrue(target.exists())
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
         assertTrue(attempts.get() >= 2)
     }
 
     @Test
     fun testResumeAfterInterruption() = runBlocking {
-        val payload = "Resume chunk test data"
+        val prefix = mp4Bytes("Resume ")
+        val rest = "chunk test data".toByteArray(Charsets.UTF_8)
+        val payloadBytes = prefix + rest
+        val len = payloadBytes.size.toLong()
+        val resumeOffset = prefix.size.toLong()
         val part = File(tempDir, "resume.mp4.part")
         val target = File(tempDir, "resume.mp4")
 
-        // Pre-create part file with first 7 bytes already downloaded
-        part.writeBytes("Resume ".toByteArray(Charsets.UTF_8))
+        // Pre-create part file with initial header + prefix already downloaded
+        part.writeBytes(prefix)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "HEAD") {
-                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", len)
                 }
                 val range = request.getHeader("Range")
-                // Verify Range requested from byte 7
-                if (range != null && range.contains("bytes=7-")) {
-                    return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 7-${payload.length - 1}/${payload.length}").setBody("chunk test data")
+                // Verify Range requested from resumeOffset
+                if (range != null && range.contains("bytes=$resumeOffset-")) {
+                    return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $resumeOffset-${len - 1}/$len").setBody(okio.Buffer().write(rest))
                 }
-                return MockResponse().setResponseCode(200).setBody(payload)
+                return MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -369,8 +387,8 @@ class SegmentDownloaderTest {
             language = "en",
             targetFilePath = target.absolutePath,
             partFilePath = part.absolutePath,
-            totalBytes = payload.length.toLong(),
-            downloadedBytes = 7L,
+            totalBytes = len,
+            downloadedBytes = resumeOffset,
         )
         fakeDao.insertOrUpdateDownload(item)
         fakeDao.insertSegments(listOf(
@@ -379,8 +397,8 @@ class SegmentDownloaderTest {
                 downloadId = item.id,
                 segmentIndex = 0,
                 startByte = 0L,
-                endByte = payload.length - 1L,
-                currentDownloadedBytes = 7L,
+                endByte = len - 1L,
+                currentDownloadedBytes = resumeOffset,
                 isCompleted = false,
             )
         ))
@@ -390,24 +408,25 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertTrue(target.exists())
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testWrongContentRangeResponse() = runBlocking {
-        val payload = "Recovered after bad content range"
+        val payloadBytes = mp4Bytes("Recovered after bad content range")
+        val len = payloadBytes.size.toLong()
         val attempts = AtomicInteger(0)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "HEAD") {
-                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", payload.length.toLong())
+                    return MockResponse().setResponseCode(200).setHeader("Accept-Ranges", "bytes").setHeader("Content-Length", len)
                 }
                 if (attempts.incrementAndGet() == 1) {
                     // Send error code on first attempt
                     return MockResponse().setResponseCode(500)
                 }
-                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${payload.length - 1}/${payload.length}").setBody(payload)
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 0-${len - 1}/$len").setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -423,7 +442,7 @@ class SegmentDownloaderTest {
             language = "en",
             targetFilePath = target.absolutePath,
             partFilePath = part.absolutePath,
-            totalBytes = payload.length.toLong(),
+            totalBytes = len,
         )
         fakeDao.insertOrUpdateDownload(item)
 
@@ -432,12 +451,12 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertTrue(target.exists())
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testHead405FallsBackToGetRangeAndPreservesHeaders() = runBlocking {
-        val payloadBytes = ByteArray(1024 * 12) { (it % 127).toByte() }
+        val payloadBytes = mp4ByteArray(1024 * 12) { (it % 127).toByte() }
         val len = payloadBytes.size.toLong()
         var sawCustomToken = true
 
@@ -533,13 +552,12 @@ class SegmentDownloaderTest {
         assertFalse(success)
         val stored = fakeDao.items[item.id]
         assertEquals(DownloadStatus.FAILED, stored?.status)
-        assertTrue(stored?.errorMessage?.contains("HTML", ignoreCase = true) == true)
+        assertEquals("Could not find the video file on this page", stored?.errorMessage)
     }
 
     @Test
     fun testEtagMismatchOnResumeResetsPartialDownload() = runBlocking {
-        val newPayload = "Fresh remote payload v2 after ETag rotation"
-        val newBytes = newPayload.toByteArray(Charsets.UTF_8)
+        val newBytes = mp4Bytes("Fresh remote payload v2 after ETag rotation")
         val part = File(tempDir, "etag_changed.mp4.part")
         val target = File(tempDir, "etag_changed.mp4")
 
@@ -568,7 +586,7 @@ class SegmentDownloaderTest {
                         .setHeader("Content-Range", "bytes $start-$end/${newBytes.size}")
                         .setBody(okio.Buffer().write(chunk))
                 }
-                return MockResponse().setResponseCode(200).setBody(newPayload)
+                return MockResponse().setResponseCode(200).setBody(okio.Buffer().write(newBytes))
             }
         }
 
@@ -606,13 +624,13 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertTrue(target.exists())
-        assertEquals(newPayload, target.readText())
+        assertTrue(newBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testLegacySingleConnectionEngineOverridesRange() = runBlocking {
-        val payload = "Legacy single GET payload even though server advertises Accept-Ranges"
-        val len = payload.toByteArray(Charsets.UTF_8).size.toLong()
+        val payloadBytes = mp4Bytes("Legacy single GET payload even though server advertises Accept-Ranges")
+        val len = payloadBytes.size.toLong()
         var sawRangeGet = false
 
         server.dispatcher = object : Dispatcher() {
@@ -629,7 +647,7 @@ class SegmentDownloaderTest {
                 return MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Length", len)
-                    .setBody(payload)
+                    .setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -658,12 +676,12 @@ class SegmentDownloaderTest {
 
         assertTrue(success)
         assertFalse("Legacy single-connection mode must issue plain GET without Range header", sawRangeGet)
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testProgressCallbackExceptionDoesNotFailDownload() = runBlocking {
-        val payloadBytes = ByteArray(1024 * 8) { (it % 127).toByte() }
+        val payloadBytes = mp4ByteArray(1024 * 8) { (it % 127).toByte() }
         val len = payloadBytes.size.toLong()
 
         server.dispatcher = object : Dispatcher() {
@@ -720,7 +738,7 @@ class SegmentDownloaderTest {
 
     @Test
     fun testMultiConnectionFallsBackToSingleConnectionWhenRangeIgnored() = runBlocking {
-        val payloadBytes = ByteArray(1024 * 32) { ((it * 7) % 127).toByte() }
+        val payloadBytes = mp4ByteArray(1024 * 32) { ((it * 7) % 127).toByte() }
         val len = payloadBytes.size.toLong()
         val getCount = AtomicInteger(0)
 
@@ -775,8 +793,7 @@ class SegmentDownloaderTest {
 
     @Test
     fun testProbe403Or416StillSucceedsViaSingleConnectionRetry() = runBlocking {
-        val payload = "Direct GET payload when HEAD=405 and Range 0-0=403"
-        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+        val payloadBytes = mp4Bytes("Direct GET payload when HEAD=405 and Range 0-0=403")
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -790,7 +807,7 @@ class SegmentDownloaderTest {
                     .setResponseCode(200)
                     .setHeader("Content-Type", "video/mp4")
                     .setHeader("Content-Length", payloadBytes.size.toLong())
-                    .setBody(payload)
+                    .setBody(okio.Buffer().write(payloadBytes))
             }
         }
 
@@ -813,13 +830,12 @@ class SegmentDownloaderTest {
         val success = downloader.download(item, maxConnections = 8)
 
         assertTrue("Should fall through inconclusive 403/405 probe and succeed via direct GET", success)
-        assertEquals(payload, target.readText())
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
     }
 
     @Test
     fun testSingleConnectionTruncatedStreamRetriesAndResumes() = runBlocking {
-        val fullPayload = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val fullBytes = fullPayload.toByteArray(Charsets.UTF_8)
+        val fullBytes = mp4Bytes("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
         val len = fullBytes.size.toLong()
         val getAttempts = AtomicInteger(0)
 
@@ -834,12 +850,12 @@ class SegmentDownloaderTest {
                 if (range == "bytes=0-0") {
                     return MockResponse()
                         .setResponseCode(200)
-                        .setBody(fullPayload)
+                        .setBody(okio.Buffer().write(fullBytes))
                         .setHeader("Content-Length", len)
                 }
                 val attempt = getAttempts.incrementAndGet()
                 if (range == null && attempt == 1) {
-                    // Simulate server advertising full Content-Length=36 but dropping connection after 10 bytes.
+                    // Simulate server advertising full Content-Length=48 but dropping connection after 10 bytes.
                     // Note: setHeader("Content-Length", ...) MUST come after setBody(...) because setBody overwrites Content-Length.
                     return MockResponse()
                         .setResponseCode(200)
@@ -856,7 +872,7 @@ class SegmentDownloaderTest {
                 }
                 return MockResponse()
                     .setResponseCode(200)
-                    .setBody(fullPayload)
+                    .setBody(okio.Buffer().write(fullBytes))
             }
         }
 
@@ -879,7 +895,7 @@ class SegmentDownloaderTest {
         val success = downloader.download(item, maxConnections = 1)
 
         assertTrue("Single-connection truncated stream should resume via Range and complete", success)
-        assertEquals(fullPayload, target.readText())
+        assertTrue(fullBytes.contentEquals(target.readBytes()))
         assertTrue(getAttempts.get() >= 2)
     }
 }

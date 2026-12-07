@@ -217,6 +217,17 @@ class RustDownloadAdapterTest {
         )
     }
 
+    private fun mp4Payload(size: Int, fillByte: Byte): ByteArray {
+        val bytes = ByteArray(size) { fillByte }
+        val header = byteArrayOf(
+            0x00, 0x00, 0x00, 0x18,
+            'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(),
+        )
+        header.copyInto(bytes, endIndex = minOf(header.size, size))
+        return bytes
+    }
+
     @Test
     fun `start maps probe progress and completion to Room`() = runTest {
         val dao = FakeDownloadDao()
@@ -246,7 +257,7 @@ class RustDownloadAdapterTest {
                     speedBps = 2048L,
                     segments = listOf(RustSegmentSpec(0, 0L, 1023L, 512L, false)),
                 )
-                File(job.destPath).writeBytes(ByteArray(1024) { 1 })
+                File(job.destPath).writeBytes(mp4Payload(1024, 1))
                 listener.onDone(job.destPath)
             }
 
@@ -300,7 +311,7 @@ class RustDownloadAdapterTest {
                 assertEquals(1, job.savedSegments.size)
                 assertEquals(400L, job.savedSegments.first().downloadedBytes)
                 returnedUrl = listener.onNeedNewUrl("HTTP_403")
-                File(job.destPath).writeBytes(ByteArray(500) { 2 })
+                File(job.destPath).writeBytes(mp4Payload(500, 2))
                 listener.onDone(job.destPath)
             }
 
