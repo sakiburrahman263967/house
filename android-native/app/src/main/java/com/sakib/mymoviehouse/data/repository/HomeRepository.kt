@@ -46,6 +46,7 @@ import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.data.remote.TmdbClient
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

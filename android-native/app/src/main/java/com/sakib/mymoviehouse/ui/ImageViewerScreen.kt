@@ -63,7 +63,7 @@ import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
-import com.sakib.mymoviehouse.ui.theme.PlayerDesignTokens
+import com.sakib.mymoviehouse.ui.PlayerDesignTokens
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
