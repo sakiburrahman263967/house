@@ -294,7 +294,7 @@ object CloudstreamPluginLoader {
         val seenKeys = mutableSetOf<String>()
 
         fun scorePlugin(plugin: CloudStreamPlugin, rank: Int): Int {
-            val hay = "${plugin.name} ${plugin.internalName} ${plugin.language} ${plugin.tvTypes.joinToString(" ")} ${plugin.description}".lowercase()
+            val hay = "${plugin.name} ${plugin.internalName} ${plugin.language} ${plugin.tvTypes.joinToString(" ")}".lowercase()
             var score = when (rank) {
                 0 -> 100 // Redowan (BDIX / Ullu) first
                 1 -> 75  // re-3arabi / Kekik (Arabic / Turkish)
