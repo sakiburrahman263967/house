@@ -81,22 +81,10 @@ class RustDownloadAdapter(
         }
 
         if (currentUrl.contains(".m3u8", ignoreCase = true)) {
-            AppLogger.dl("format-check: kind=HLS bytes=0 host=${DownloadEngine.maskHostName(currentUrl)}")
-            return@withContext fallbackOnce(
-                reason = "HLS (.m3u8) handled by Kotlin HlsMediaDownloader",
-                item = item,
-                maxConnections = maxConnections,
-                onProgress = onProgress,
-                onReResolveUrl = onReResolveUrl,
-                onMirrorFallback = onMirrorFallback,
-                maxRetries = maxRetries,
-                stallTimeoutMs = stallTimeoutMs,
-                speedLimitKbps = speedLimitKbps,
-                useLegacySingleEngine = useLegacySingleEngine,
-                boundClients = boundClients,
-                onNetworkSpeed = onNetworkSpeed,
-                userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
-            )
+            val reason = "HLS (.m3u8) playlists cannot be directly downloaded as MP4 yet."
+            AppLogger.dlWarn("rust download rejected id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
+            downloadDao.updateFailed(item.id, reason)
+            return@withContext false
         }
 
         val preStagedFile = File(item.targetFilePath)
@@ -286,22 +274,10 @@ class RustDownloadAdapter(
                         val head = ByteArray(4096)
                         val readLen = runCatching { outFile.inputStream().use { it.read(head) } }.getOrDefault(0)
                         val detected = MediaContainerDetector.detectFromBytes(head, readLen.coerceAtLeast(0))
-                        AppLogger.dl("format-check: kind=${detected.formatLabel} bytes=$finalSize host=${DownloadEngine.maskHostName(currentUrl)}")
                         val isImg = item.sourceName.contains("image", ignoreCase = true)
                         val check = MediaContainerDetector.validateCompletion(finalSize, item.totalBytes, detected, null, isImg)
-                        runCatching {
-                            downloadDao.updateMediaMetadata(
-                                id = item.id,
-                                targetFilePath = outFile.absolutePath,
-                                containerFormat = detected.formatLabel,
-                                videoCodec = null,
-                                audioCodec = null,
-                                resolutionLabel = null,
-                                mediaDurationMs = 0L,
-                                mediaValidated = check.valid,
-                            )
-                        }
                         if (!check.valid) {
+                            runCatching { outFile.delete() }
                             downloadDao.updateFailed(item.id, check.failureReason ?: "Invalid media container")
                             false
                         } else {

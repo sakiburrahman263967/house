@@ -143,12 +143,7 @@ class StremioAddonClient {
                 }
             },
         )
-        val manifest = res?.value
-        if (manifest == null) {
-            SourceHealthTracker.recordAddonFailure(addon.id, addon.name)
-            return null
-        }
-        SourceHealthTracker.recordAddonSuccess(addon.id)
+        val manifest = res?.value ?: return null
         manifestCache[addon.manifestUrl] = CachedManifest(manifest, now)
         return manifest
     }
@@ -363,7 +358,7 @@ class StremioAddonClient {
                     async {
                         try {
                             val cleanType = URLEncoder.encode(cat.type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
-                            val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20").replace("%3A", ":")
+                            val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20")
                             HttpClients.getJson<CatalogResponse>(
                                 "$base/catalog/$cleanType/$cleanCatId/search=$encoded.json"
                             )?.metas.orEmpty().map { m ->
@@ -627,7 +622,6 @@ class StremioAddonClient {
 
                             val ms = System.currentTimeMillis() - start
                             if (cacheResult == null) {
-                                SourceHealthTracker.recordAddonFailure(addon.id, displayName)
                                 AppLogger.streams("addon=${addon.id} host=${AppLogger.maskUrl(url)} status=error (${ms}ms)")
                                 onStatus(
                                     AddonScanStatus(
@@ -641,7 +635,6 @@ class StremioAddonClient {
                                 )
                                 emptyList()
                             } else {
-                                SourceHealthTracker.recordAddonSuccess(addon.id)
                                 val mapped = cacheResult.value.map { st ->
                                     st.copy(
                                         addonId = st.addonId?.takeIf { it.isNotBlank() } ?: addon.id,
@@ -669,7 +662,6 @@ class StremioAddonClient {
                     }
                 } catch (_: TimeoutCancellationException) {
                     val ms = System.currentTimeMillis() - start
-                    SourceHealthTracker.recordAddonFailure(addon.id, addon.name)
                     AppLogger.streams("addon=${addon.id} timed out after 15s")
                     onStatus(
                         AddonScanStatus(
@@ -686,7 +678,6 @@ class StremioAddonClient {
                     throw ce
                 } catch (e: Exception) {
                     val ms = System.currentTimeMillis() - start
-                    SourceHealthTracker.recordAddonFailure(addon.id, addon.name)
                     AppLogger.streamsError("addon=${addon.id} failed", e)
                     onStatus(
                         AddonScanStatus(

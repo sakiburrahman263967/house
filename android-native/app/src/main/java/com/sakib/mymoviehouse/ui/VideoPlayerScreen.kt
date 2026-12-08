@@ -182,7 +182,6 @@ import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.download.DownloadEngine
 import com.sakib.mymoviehouse.download.MediaFileInspector
 import com.sakib.mymoviehouse.download.SizeRangeReducer
-import com.sakib.mymoviehouse.playback.ExternalPlayerHelper
 import com.sakib.mymoviehouse.playback.FastStartPicker
 import com.sakib.mymoviehouse.playback.HostLatencyTracker
 import com.sakib.mymoviehouse.playback.PlaybackMode
@@ -240,7 +239,7 @@ fun VideoPlayerScreen(
     headersJson: String = "",
     subtitlesJson: String = "",
     allStreams: List<ResolvedStream> = emptyList(),
-    title: String = "MyMovieHouse",
+    title: String = "My Movie House",
     preferLibVlcInitially: Boolean = false,
     isEmbedStream: Boolean = false,
     isLiveTv: Boolean = false,
@@ -346,43 +345,11 @@ fun VideoPlayerScreen(
     }
 
     var useLibVlc by remember(activeStreamUrl, initialPreferVlc) { mutableStateOf(initialPreferVlc) }
-    var offlinePrecheckReady by remember(activeStreamUrl, isOfflineLocal, reloadNonce) {
-        mutableStateOf(!isOfflineLocal)
-    }
     var isFullscreen by remember(streamUrl) { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(!activeIsEmbed) }
     var playbackError by remember(activeStreamUrl, useLibVlc, activeIsEmbed, reloadNonce) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(activeStreamUrl, isOfflineLocal, reloadNonce) {
-        if (!isOfflineLocal) {
-            offlinePrecheckReady = true
-            return@LaunchedEffect
-        }
-        offlinePrecheckReady = false
-        val inspection = withContext(Dispatchers.IO) {
-            when {
-                activeStreamUrl.startsWith("content://", ignoreCase = true) ->
-                    runCatching { MediaFileInspector.inspectUri(context, Uri.parse(activeStreamUrl)) }.getOrNull()
-                activeStreamUrl.startsWith("file://", ignoreCase = true) -> {
-                    val path = runCatching { Uri.parse(activeStreamUrl).path }.getOrNull().orEmpty()
-                    if (path.isNotBlank()) MediaFileInspector.inspectFile(context, File(path)) else null
-                }
-                activeStreamUrl.startsWith("/") ->
-                    MediaFileInspector.inspectFile(context, File(activeStreamUrl))
-                else -> null
-            }
-        }
-        if (inspection != null && !inspection.valid) {
-            playbackError = inspection.failureReason ?: "Offline file is invalid or corrupted"
-            isBuffering = false
-            isPlaying = false
-            offlinePrecheckReady = false
-        } else {
-            offlinePrecheckReady = true
-        }
-    }
     var durationMs by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(resumePositionMs) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -543,8 +510,8 @@ fun VideoPlayerScreen(
     }
 
     // ─── Engine 1: LibVLC (Hardware MKV/AC3/HEVC/DTS/FTP/Emby + SAF content:// via ParcelFileDescriptor) ───
-    val vlcSession = remember(vlcPlayableUrl, useLibVlc, activeIsEmbed, reloadNonce, offlinePrecheckReady) {
-        if (activeIsEmbed || !useLibVlc || !offlinePrecheckReady || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
+    val vlcSession = remember(vlcPlayableUrl, useLibVlc, activeIsEmbed, reloadNonce) {
+        if (activeIsEmbed || !useLibVlc || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
         else {
             val options = arrayListOf(
                 "--aout=opensles",
@@ -591,8 +558,8 @@ fun VideoPlayerScreen(
     val exoAudioProcessor = remember { PotExoAudioProcessor() }
     val exoAudioFxHolder = remember { AudioEffectsHelper.ExoAudioFxSessionHolder() }
 
-    val exoPlayer = remember(activeStreamUrl, useLibVlc, activeIsEmbed, activeHeaders, externalSubtitles, reloadNonce, offlinePrecheckReady) {
-        if (activeIsEmbed || useLibVlc || !offlinePrecheckReady || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
+    val exoPlayer = remember(activeStreamUrl, useLibVlc, activeIsEmbed, activeHeaders, externalSubtitles, reloadNonce) {
+        if (activeIsEmbed || useLibVlc || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
         else {
             val ua = activeHeaders["User-Agent"] ?: activeHeaders["user-agent"] ?: "MyMovieHouse-Android/2.0 (ExoPlayer)"
             val cleanHeaders = activeHeaders.toMutableMap().apply {
@@ -1275,9 +1242,14 @@ fun VideoPlayerScreen(
     }
 
     val launchExternalPlayer: () -> Unit = {
-        val targetUriOrPath = activeRawUrl.ifBlank { activeStreamUrl }
-        val res = ExternalPlayerHelper.launchVideo(context, targetUriOrPath, currentTitle)
-        showOsd(res.message)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(activeRawUrl.ifBlank { activeStreamUrl }), "video/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            context.startActivity(Intent.createChooser(intent, "Open in VLC / MX / External Player"))
+        }.isSuccess
+        showOsd(if (launched) "Opening External Player..." else "No external player found")
     }
 
     // Preset / EQ Helpers (Single Source of Truth -> VideoEqState + PrefsStore)

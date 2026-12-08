@@ -402,7 +402,7 @@ fun SpatialBrandingFooter(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "MyMovieHouse",
+                    text = "My-Movie-House",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
@@ -421,6 +421,12 @@ fun SpatialBrandingFooter(modifier: Modifier = Modifier) {
                     )
                 }
             }
+            Text(
+                text = "Designed & Developed by Sakibur Rahman",
+                color = GlassColors.TextTertiary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }

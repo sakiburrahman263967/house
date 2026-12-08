@@ -36,12 +36,7 @@ object LocalSourcesStore {
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
     private const val KEY_BUILTIN_ADDONS_V4 = "builtin_addons_user_v4"
     private const val KEY_CS_REPOS_MIGRATED_V3 = "cs_repos_cxxx_migrated_v3"
-    private const val KEY_CS_REPOS_REGIONAL_MIGRATED_V4 = "cs_repos_regional_migrated_v4"
-    private const val KEY_DEFAULTS_ON_CATALOGS_OFF_V1 = "defaults_on_catalogs_off_v1"
     const val YOUTUBIO_MANIFEST_URL = "https://youtubio.elfhosted.com/%7B%7D/manifest.json"
-    const val CS_REPO_REDOWAN_URL = "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json"
-    const val CS_REPO_RE_3ARABI_URL = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo"
-    const val CS_REPO_KEKIK_URL = "https://raw.githubusercontent.com/keyiflerolsun/Kekik-cloudstream/master/repo.json"
 
     val DEFAULT_ADDONS = listOf(
         AddonConfig(
@@ -336,7 +331,7 @@ object LocalSourcesStore {
                     !item.manifestUrl.contains("%7B%7D", ignoreCase = true) &&
                     !item.manifestUrl.contains("{}")
                 ) {
-                    current[i] = item.copy(manifestUrl = YOUTUBIO_MANIFEST_URL, builtin = true)
+                    current[i] = item.copy(manifestUrl = YOUTUBIO_MANIFEST_URL, builtin = true, enabled = true)
                     changed = true
                 }
             }
@@ -396,75 +391,6 @@ object LocalSourcesStore {
             } else {
                 sp.edit().putBoolean(KEY_CS_REPOS_MIGRATED_V3, true).apply()
             }
-        }
-
-        // 4. One-time migration: enable all built-in default providers/addons/IPTV/CloudStream while keeping Home Catalogs OFF by default
-        if (!sp.getBoolean(KEY_DEFAULTS_ON_CATALOGS_OFF_V1, false)) {
-            val enabledAddons = getAddons().map { if (it.builtin) it.copy(enabled = true) else it }
-            val enabledRepos = getCloudStreamRepos().map { if (it.builtin) it.copy(enabled = true) else it }
-            val enabledEmby = getEmbyServers().map { if (it.builtin) it.copy(enabled = true) else it }
-            val enabledDirect = DEFAULT_DIRECT_PROVIDERS.associateWith { true }
-            val enabledIptv = getIptvPlaylists().map { if (it.builtin) it.copy(enabled = true) else it }
-            sp.edit()
-                .putString(KEY_ADDONS, gson.toJson(enabledAddons))
-                .putString(KEY_CS_REPOS, gson.toJson(enabledRepos))
-                .putString(KEY_EMBY_SERVERS, gson.toJson(enabledEmby))
-                .putString(KEY_DIRECT_SOURCES, gson.toJson(enabledDirect))
-                .putString(KEY_IPTV_PLAYLISTS, gson.toJson(enabledIptv))
-                .putBoolean(KEY_DEFAULTS_ON_CATALOGS_OFF_V1, true)
-                .apply()
-            PrefsStore.setEnabledHomeSections(emptyList())
-            saveCachedIptvChannels(rebuildMergedChannels(enabledIptv))
-        }
-
-        // 5. Migration for regional CloudStream repos (Redowan BDIX/Ullu first, re-3arabi Arabic/Turkish, Kekik Turkish) + YouTubio enabled
-        if (!sp.getBoolean(KEY_CS_REPOS_REGIONAL_MIGRATED_V4, false)) {
-            val currentAddons = getAddons().toMutableList()
-            var addonsChanged = false
-            val ytIdx = currentAddons.indexOfFirst {
-                it.id.equals("youtubio", ignoreCase = true) || it.manifestUrl.contains("youtubio", ignoreCase = true)
-            }
-            if (ytIdx < 0) {
-                currentAddons.add(
-                    AddonConfig(
-                        id = "youtubio",
-                        name = "YouTubio",
-                        manifestUrl = YOUTUBIO_MANIFEST_URL,
-                        enabled = true,
-                        builtin = true,
-                    )
-                )
-                addonsChanged = true
-            } else if (!currentAddons[ytIdx].enabled) {
-                currentAddons[ytIdx] = currentAddons[ytIdx].copy(
-                    manifestUrl = YOUTUBIO_MANIFEST_URL,
-                    enabled = true,
-                    builtin = true,
-                )
-                addonsChanged = true
-            }
-
-            val currentRepos = getCloudStreamRepos().toMutableList()
-            var reposChanged = false
-            for (defRepo in DEFAULT_CLOUDSTREAM_REPOS) {
-                val existingIdx = currentRepos.indexOfFirst {
-                    it.id.equals(defRepo.id, ignoreCase = true) || it.url.equals(defRepo.url, ignoreCase = true)
-                }
-                if (existingIdx < 0) {
-                    currentRepos.add(defRepo)
-                    reposChanged = true
-                } else if (defRepo.id == "cs-repo-redowan" && !currentRepos[existingIdx].enabled) {
-                    currentRepos[existingIdx] = currentRepos[existingIdx].copy(enabled = true)
-                    reposChanged = true
-                }
-            }
-            val prioritizedRepos = prioritizeRepos(currentRepos)
-            if (prioritizedRepos != currentRepos) reposChanged = true
-
-            val edit = sp.edit().putBoolean(KEY_CS_REPOS_REGIONAL_MIGRATED_V4, true)
-            if (addonsChanged) edit.putString(KEY_ADDONS, gson.toJson(currentAddons))
-            if (reposChanged) edit.putString(KEY_CS_REPOS, gson.toJson(prioritizedRepos))
-            edit.apply()
         }
 
         _addonsFlow.value = getAddons()
@@ -572,7 +498,7 @@ object LocalSourcesStore {
     }
 
     fun isDirectProviderEnabled(id: String): Boolean =
-        getDirectProviderStates()[id] ?: false
+        getDirectProviderStates()[id] ?: true
 
     fun setDirectProviderEnabled(id: String, enabled: Boolean): Map<String, Boolean> {
         val updated = getDirectProviderStates().toMutableMap()
@@ -698,46 +624,19 @@ object LocalSourcesStore {
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
     }
 
-    fun isRedowanRepo(repo: CloudStreamRepo): Boolean {
-        val hay = "${repo.id} ${repo.name} ${repo.url}".lowercase()
-        return hay.contains("redowan") || hay.contains("redowan99")
-    }
-
-    fun repoPriorityRank(repo: CloudStreamRepo): Int {
-        val hay = "${repo.id} ${repo.name} ${repo.url}".lowercase()
-        return when {
-            isRedowanRepo(repo) -> 0
-            hay.contains("re-3arabi") || hay.contains("abodabodd") ||
-                hay.contains("kekik") || hay.contains("keyiflerolsun") -> 1
-            !repo.builtin -> 2
-            hay.contains("phisher") -> 3
-            else -> 4
-        }
-    }
-
-    fun prioritizeRepos(repos: List<CloudStreamRepo>): List<CloudStreamRepo> =
-        repos.sortedBy { repoPriorityRank(it) }
-
     fun getCloudStreamRepos(): List<CloudStreamRepo> {
-        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
+        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return DEFAULT_CLOUDSTREAM_REPOS
         return try {
             val type = object : TypeToken<List<CloudStreamRepo>>() {}.type
-            val parsed = gson.fromJson<List<CloudStreamRepo>>(raw, type) ?: DEFAULT_CLOUDSTREAM_REPOS
-            prioritizeRepos(parsed)
+            gson.fromJson<List<CloudStreamRepo>>(raw, type) ?: DEFAULT_CLOUDSTREAM_REPOS
         } catch (_: Exception) {
-            prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
+            DEFAULT_CLOUDSTREAM_REPOS
         }
     }
 
     fun saveCloudStreamRepos(repos: List<CloudStreamRepo>) {
         prefs?.edit()?.putString(KEY_CS_REPOS, gson.toJson(repos))?.apply()
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
-    }
-
-    fun setCloudStreamRepoEnabled(id: String, enabled: Boolean): List<CloudStreamRepo> {
-        val updated = getCloudStreamRepos().map { if (it.id == id) it.copy(enabled = enabled) else it }
-        saveCloudStreamRepos(updated)
-        return updated
     }
 
     fun setCloudStreamPluginsEnabledBatch(pluginKeys: Set<String>, enabled: Boolean): List<CloudStreamRepo> {
@@ -954,7 +853,6 @@ object LocalSourcesStore {
     const val PROVIDER_BDIX_FTP = "direct-bdix-ftp"
     const val PROVIDER_EMBY_SERVERS = "direct-emby"
     const val PROVIDER_CUSTOM_FTP = "direct-custom-ftp"
-    const val PROVIDER_ADULT_SCRAPERS = "direct-adult-scrapers"
 
     val DEFAULT_DIRECT_PROVIDERS = listOf(
         PROVIDER_MOVIEBOX,
@@ -962,7 +860,6 @@ object LocalSourcesStore {
         PROVIDER_BDIX_FTP,
         PROVIDER_EMBY_SERVERS,
         PROVIDER_CUSTOM_FTP,
-        PROVIDER_ADULT_SCRAPERS,
     )
 
     val DEFAULT_FTP_SERVERS = listOf(
@@ -991,27 +888,9 @@ object LocalSourcesStore {
         CloudStreamRepo(
             id = "cs-repo-redowan",
             name = "Redowan's BDIX Repository",
-            url = CS_REPO_REDOWAN_URL,
-            rawUrl = CS_REPO_REDOWAN_URL,
-            description = "Priority BDIX, Ullu, DhakaFlix, ICC FTP, Live TV, EmwBD, TheMoviesFlix & South Asian Providers",
-            enabled = true,
-            builtin = true,
-        ),
-        CloudStreamRepo(
-            id = "cs-repo-re3arabi",
-            name = "re-3arabi (Arabic & Turkish)",
-            url = CS_REPO_RE_3ARABI_URL,
-            rawUrl = CS_REPO_RE_3ARABI_URL,
-            description = "Arabic, Turkish & Regional Drama, Movies & Series CloudStream Providers",
-            enabled = true,
-            builtin = true,
-        ),
-        CloudStreamRepo(
-            id = "cs-repo-kekik",
-            name = "Kekik CloudStream (Turkish)",
-            url = CS_REPO_KEKIK_URL,
-            rawUrl = CS_REPO_KEKIK_URL,
-            description = "Turkish Diziler, Movies, Anime & Regional CloudStream Providers",
+            url = "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json",
+            rawUrl = "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json",
+            description = "DhakaFlix, ICC FTP, BDIX Live TV, EmwBD, TheMoviesFlix & South Asian Providers",
             enabled = true,
             builtin = true,
         ),

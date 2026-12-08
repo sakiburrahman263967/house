@@ -296,9 +296,7 @@ class DownloadService : Service() {
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
             val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, _ ->
-                val isImgItem = dlItem.type.equals("image", ignoreCase = true) ||
-                    dlItem.sourceName.contains("image", ignoreCase = true) ||
-                    dlItem.containerFormat.uppercase(java.util.Locale.US) in setOf("JPG", "JPEG", "PNG", "WEBP", "GIF") ||
+                val isImgItem = dlItem.sourceName.contains("image", ignoreCase = true) ||
                     dlItem.targetFilePath.lowercase(java.util.Locale.US).let {
                         it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
                     }
@@ -308,27 +306,14 @@ class DownloadService : Service() {
                     expectedBytes = dlItem.totalBytes,
                     isImage = isImgItem,
                 )
-                AppLogger.dl(
-                    "format-check: kind=${inspection.container.formatLabel} bytes=${inspection.fileSizeBytes} host=${DownloadEngine.maskHostName(dlItem.streamUrl)}"
-                )
                 if (!inspection.valid) {
                     val failMsg = inspection.failureReason ?: "Downloaded file failed media validation"
                     AppLogger.dlError(
                         "dl-validate FAILED id=${dlItem.id} file=${rawStageFile.name} container=${inspection.container.formatLabel} " +
                             "size=${inspection.fileSizeBytes}/${dlItem.totalBytes} dur=${inspection.durationMs}: $failMsg",
                     )
-                    runCatching {
-                        dao.updateMediaMetadata(
-                            id = dlItem.id,
-                            targetFilePath = rawStageFile.absolutePath,
-                            containerFormat = inspection.container.formatLabel,
-                            videoCodec = inspection.videoCodec,
-                            audioCodec = inspection.audioCodec,
-                            resolutionLabel = inspection.resolutionLabel,
-                            mediaDurationMs = inspection.durationMs,
-                            mediaValidated = false,
-                        )
-                    }
+                    runCatching { rawStageFile.delete() }
+                    runCatching { File(dlItem.partFilePath).takeIf { it.exists() }?.delete() }
                     dao.updateFailed(dlItem.id, failMsg)
                     false
                 } else {

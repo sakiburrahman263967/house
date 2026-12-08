@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -285,9 +284,6 @@ class MainActivity : ComponentActivity() {
                             composable(AppNavTab.DOWNLOADS.route) {
                                 DownloadsScreen(
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
-                                    onOpenImageViewer = { imgIdx ->
-                                        navController.navigate("image_viewer?index=$imgIdx")
-                                    },
                                     onPlayOffline = { item: DownloadItemEntity ->
                                         val playUri = item.finalUri?.takeIf { it.isNotBlank() }
                                             ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)).toString() }
@@ -388,7 +384,7 @@ class MainActivity : ComponentActivity() {
                                     navArgument("url") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("rawUrl") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("headers") { type = NavType.StringType; defaultValue = "" },
-                                    navArgument("title") { type = NavType.StringType; defaultValue = "MyMovieHouse" },
+                                    navArgument("title") { type = NavType.StringType; defaultValue = "My Movie House" },
                                     navArgument("preferLibVlc") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("isEmbed") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("live") { type = NavType.BoolType; defaultValue = false },
@@ -417,7 +413,7 @@ class MainActivity : ComponentActivity() {
                                     Uri.decode(entry.arguments?.getString("headers") ?: "")
                                 }
                                 val title = queueChannel?.name
-                                    ?: Uri.decode(entry.arguments?.getString("title") ?: "MyMovieHouse")
+                                    ?: Uri.decode(entry.arguments?.getString("title") ?: "My Movie House")
                                 val preferLibVlc = entry.arguments?.getBoolean("preferLibVlc") ?: false
                                 val isEmbed = !isLive && (entry.arguments?.getBoolean("isEmbed") ?: false)
                                 val mediaId = Uri.decode(entry.arguments?.getString("mediaId") ?: "").ifBlank { null }
@@ -480,34 +476,6 @@ class MainActivity : ComponentActivity() {
                                     title = title,
                                     isEmbedStream = true,
                                     onBack = { navController.popBackStack() },
-                                )
-                            }
-
-                            composable(
-                                route = "image_viewer?index={index}",
-                                arguments = listOf(
-                                    navArgument("index") { type = NavType.IntType; defaultValue = 0 },
-                                ),
-                            ) { entry ->
-                                val viewerCtx = androidx.compose.ui.platform.LocalContext.current
-                                val completed by DownloadManager.observeCompletedDownloads(viewerCtx)
-                                    .collectAsStateWithLifecycle(emptyList())
-                                val imageItems = remember(completed) {
-                                    completed.filter { item ->
-                                        item.type.equals("image", ignoreCase = true) ||
-                                            item.containerFormat.uppercase(java.util.Locale.US) in setOf("JPG", "JPEG", "PNG", "WEBP", "GIF") ||
-                                            (item.finalPath ?: item.targetFilePath).lowercase(java.util.Locale.US).let { path ->
-                                                path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") ||
-                                                    path.endsWith(".webp") || path.endsWith(".gif")
-                                            }
-                                    }
-                                }
-                                val startIdx = entry.arguments?.getInt("index") ?: 0
-                                com.sakib.mymoviehouse.ui.ImageViewerScreen(
-                                    items = imageItems,
-                                    initialIndex = startIdx,
-                                    onBack = { navController.popBackStack() },
-                                    onDelete = { item -> DownloadManager.deleteDownload(viewerCtx, item.id, deleteFiles = true) },
                                 )
                             }
                         }

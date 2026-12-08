@@ -45,9 +45,7 @@ import com.sakib.mymoviehouse.data.remote.ResolvedTrailer
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.data.remote.TmdbClient
-import com.sakib.mymoviehouse.data.remote.YouTubioClient
 import com.sakib.mymoviehouse.util.AppLogger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -56,7 +54,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 100% standalone on-device repository orchestrating TMDB, Stremio/Nuvio Addons,
@@ -149,21 +146,8 @@ open class HomeRepository {
     }
 
     suspend fun fetchCatalogRows(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
-        val enabledSections = PrefsStore.getEnabledHomeSections()
-        if (enabledSections.isEmpty()) {
-            return@coroutineScope runCatching {
-                com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider
-                    .fetchTrendingCatalogsForHero(forceRefresh = forceRefresh)
-            }.getOrDefault(emptyList())
-        }
-
-        val wantedAddons = enabledSections.map { it.substringBefore(':') }.filter { it.isNotBlank() }.toSet()
         val stremioJob = async {
-            val allAddons = LocalSourcesStore.getAddons().filter {
-                it.enabled && (wantedAddons.isEmpty() || it.id in wantedAddons)
-            }
-            if (allAddons.isEmpty()) emptyList()
-            else runCatching { StremioAddonManager.fetchAddonHomeCatalogsForAddons(allAddons, forceRefresh = forceRefresh) }
+            runCatching { StremioAddonManager.fetchAddonHomeCatalogs(forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
                 .filter { it.safeItems.isNotEmpty() }
         }
@@ -183,15 +167,7 @@ open class HomeRepository {
                 }
             }.awaitAll().filter { it.safeItems.isNotEmpty() }
         }
-        val primaryRows = (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
-        if (primaryRows.any { row -> row.safeItems.any { !it.bestBackdrop.isNullOrBlank() } }) {
-            primaryRows
-        } else {
-            val fallbackHeroRows = runCatching {
-                com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchTrendingCatalogsForHero(forceRefresh = forceRefresh)
-            }.getOrDefault(emptyList())
-            (primaryRows + fallbackHeroRows).distinctBy { it.catalogKey }
-        }
+        (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
     }
 
     suspend fun fetchAllCatalogDefinitions(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
@@ -211,15 +187,7 @@ open class HomeRepository {
         val repoDefs = repos.filter { it.enabled }
             .flatMap { buildCatalogDefsForRepo(it) }
 
-        val adultReposEnabled = repos.any {
-            it.enabled && (
-                it.id.contains("cxxx", true) ||
-                    it.id.contains("gizlikeyif", true) ||
-                    it.plugins.any { p -> p.enabled && p.tvTypes.any { t -> t.equals("NSFW", true) } }
-                )
-        } || LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_ADULT_SCRAPERS)
-
-        val builtInAdultDefs = if (adultReposEnabled) listOf(
+        val builtInAdultDefs = listOf(
             Catalog(
                 addonId = "cloudstream-film1k",
                 addonName = "[CloudStream] Film1K",
@@ -244,14 +212,9 @@ open class HomeRepository {
                 name = "AzNude (18+)",
                 genres = listOf("Adult"),
             ),
-        ) else emptyList()
+        )
 
-        val combined = (builtInAdultDefs + repoDefs).distinctBy { it.catalogKey }
-        if (adultReposEnabled) {
-            com.sakib.mymoviehouse.data.remote.AdultPlatformCatalogHelper.ensureNamedAdultPlatformCatalogs(combined)
-        } else {
-            combined
-        }
+        (builtInAdultDefs + repoDefs).distinctBy { it.catalogKey }
     }
 
     private fun buildCatalogDefsForRepo(repo: CloudStreamRepo): List<Catalog> {
@@ -261,9 +224,11 @@ open class HomeRepository {
         for (plugin in repo.plugins.filter { it.enabled }) {
             val pName = plugin.name
             val lowerName = pName.lowercase()
-            val isAdult = com.sakib.mymoviehouse.data.remote.AdultPlatformCatalogHelper.isNsfwOrAdultPlugin(plugin, repo.name)
+            val isAdult = plugin.tvTypes.any { it.equals("NSFW", true) } ||
+                Regex("(film1k|aznude|xnxx|xvideos|jav|cxxx|adult|porn|hentai|cam4|perverzija|desisins|eporner|xhamster)", RegexOption.IGNORE_CASE)
+                    .containsMatchIn("$lowerName $lowerRepo")
 
-            val supportsTv = plugin.tvTypes.any {
+            val supportsTv = !isAdult && plugin.tvTypes.any {
                 it.equals("TvSeries", true) || it.equals("Anime", true) || it.equals("AsianDrama", true)
             }
             val supportsMovie = plugin.tvTypes.isEmpty() || plugin.tvTypes.any {
@@ -381,82 +346,12 @@ open class HomeRepository {
         category: String? = null,
         platformId: String? = null,
     ): List<Meta> {
-        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-            val tmdbItems = runCatching {
-                tmdbClient.fetchPlatformContent(
-                    platformName = platformName,
-                    category = category,
-                    platformId = platformId,
-                )
-            }.getOrDefault(emptyList())
-            if (tmdbItems.isNotEmpty()) return tmdbItems
-        }
-        val defs = getPlatformCategoryDefs(platformName, category, platformId)
-        val firstDef = defs.firstOrNull() ?: return emptyList()
-        if (com.sakib.mymoviehouse.data.remote.AdultPlatformCatalogHelper.isAdultPlatformRequest(platformName, category, platformId)) {
-            return defs.take(2).flatMap { def ->
-                runCatching {
-                    com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider
-                        .fetchSinglePlatformCategoryRow(platformName, category, platformId, def, tmdbClient)
-                        .safeItems
-                }.getOrDefault(emptyList())
-            }.distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
-        }
-        return com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider
-            .fetchSinglePlatformCategoryRow(platformName, category, platformId, firstDef, tmdbClient)
-            .safeItems
-    }
-
-    fun getPlatformCategoryDefs(
-        platformName: String,
-        category: String? = null,
-        platformId: String? = null,
-    ): List<TmdbClient.PlatformCategoryDef> =
-        tmdbClient.getPlatformCategoryDefs(platformName, category, platformId)
-
-    suspend fun fetchPlatformCategoryRow(
-        platformName: String,
-        category: String?,
-        platformId: String?,
-        def: TmdbClient.PlatformCategoryDef,
-        forceRefresh: Boolean = false,
-    ): Catalog = com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchSinglePlatformCategoryRow(
-        platformName = platformName,
-        category = category,
-        platformId = platformId,
-        def = def,
-        tmdbClient = tmdbClient,
-        forceRefresh = forceRefresh,
-    )
-
-    suspend fun fetchPlatformCategoriesProgressive(
-        platformName: String,
-        category: String? = null,
-        platformId: String? = null,
-        forceRefresh: Boolean = false,
-        maxConcurrency: Int = 3,
-        onCategoryUpdate: (categoryId: String, result: Result<Catalog>) -> Unit,
-    ) {
-        com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchPlatformCategoriesProgressive(
+        if (PrefsStore.getTmdbApiKey().isBlank()) return emptyList()
+        return tmdbClient.fetchPlatformContent(
             platformName = platformName,
             category = category,
             platformId = platformId,
-            tmdbClient = tmdbClient,
-            forceRefresh = forceRefresh,
-            maxConcurrency = maxConcurrency,
-            onCategoryUpdate = onCategoryUpdate,
         )
-    }
-
-    suspend fun getLocalSearchCandidates(query: String): List<Meta> {
-        val q = query.trim().lowercase()
-        if (q.isBlank()) return emptyList()
-        val snap = runCatching { getCachedHomeSnapshot(allowStale = true)?.value }.getOrNull() ?: return emptyList()
-        return snap.homeRows
-            .flatMap { it.safeItems }
-            .filter { it.displayTitle.lowercase().contains(q) }
-            .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
-            .take(8)
     }
 
     // ─── Search, Meta, Episodes, Credits, Similar ───
@@ -468,115 +363,37 @@ open class HomeRepository {
             freshMs = PrefsStore.getCatalogFreshTtlMs(),
             staleMs = PrefsStore.getCatalogStaleTtlMs(),
         )
-        try {
-            val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
-                key = searchKey,
-                kind = CacheKind.CATALOG,
-                ttl = ttl,
-                addonId = "search",
-                fetcher = { _ ->
-                    val addonSearchDef = async {
-                        try {
-                            StremioAddonManager.searchEnabledAddons(q)
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    }
-                    val cinemetaDef = async {
-                        try {
-                            StremioAddonManager.searchCinemeta(q)
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    }
-                    val tmdbDef = async {
-                        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                            try {
-                                tmdbClient.search(q)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                        } else emptyList()
-                    }
-                    val mbDef = async {
-                        if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
-                            try {
-                                MovieBoxDramachiClient.searchMovieBox(q)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                        } else emptyList()
-                    }
-                    val drDef = async {
-                        if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
-                            try {
-                                MovieBoxDramachiClient.searchDramachi(q)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                        } else emptyList()
-                    }
-                    val csSearchDef = async {
-                        if (LocalSourcesStore.isCloudStreamMasterEnabled()) {
-                            try {
-                                val rawRepos = LocalSourcesStore.getCloudStreamRepos()
-                                val hydratedRepos = if (rawRepos.any { it.enabled && it.plugins.isEmpty() }) {
-                                    withTimeoutOrNull(4_500L) {
-                                        cloudStreamClient.hydrateReposIfNeeded(rawRepos)
-                                    } ?: rawRepos
-                                } else rawRepos
-                                val prioritized = LocalSourcesStore.prioritizeRepos(hydratedRepos)
-                                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(prioritized, titleHint = q)
-                                CloudstreamPluginLoader.searchPluginsAsMeta(q)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                        } else emptyList()
-                    }
-                    val ytSearchDef = async {
-                        val ytEnabled = LocalSourcesStore.getAddons().any {
-                            (it.id.equals("youtubio", true) || it.manifestUrl.contains("youtubio", true)) && it.enabled
-                        }
-                        if (ytEnabled) {
-                            try {
-                                YouTubioClient.searchVideos(q)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
-                        } else emptyList()
-                    }
-                    val addonsRes = addonSearchDef.await()
-                    val csRes = csSearchDef.await()
-                    val ytRes = ytSearchDef.await()
-                    val cinemetaRes = if (addonsRes.size + csRes.size < 8) cinemetaDef.await() else emptyList()
-                    val combined = (addonsRes + csRes + ytRes + cinemetaRes + tmdbDef.await() + mbDef.await() + drDef.await())
-                        .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
-                    HttpCacheEngine.RawFetchPayload(
-                        body = HttpClients.gson.toJson(combined),
-                        isEmptyPayload = combined.isEmpty(),
-                    )
-                },
-            )
-            cached?.value.orEmpty()
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+            key = searchKey,
+            kind = CacheKind.CATALOG,
+            ttl = ttl,
+            addonId = "search",
+            fetcher = { _ ->
+                val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
+                val tmdbDef = async {
+                    if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                        runCatching { tmdbClient.search(q) }.getOrDefault(emptyList())
+                    } else emptyList()
+                }
+                val mbDef = async {
+                    if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
+                        runCatching { MovieBoxDramachiClient.searchMovieBox(q) }.getOrDefault(emptyList())
+                    } else emptyList()
+                }
+                val drDef = async {
+                    if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
+                        runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
+                    } else emptyList()
+                }
+                val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
+                    .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+                HttpCacheEngine.RawFetchPayload(
+                    body = HttpClients.gson.toJson(combined),
+                    isEmptyPayload = combined.isEmpty(),
+                )
+            },
+        )
+        cached?.value.orEmpty()
     }
 
     open suspend fun fetchMeta(type: String, id: String): Meta =
@@ -640,33 +457,6 @@ open class HomeRepository {
             if (dr != null) {
                 val norm = normalizeMetaSeasons(dr)
                 HttpCacheRepository.putCachedObject(metaCacheKey, CacheKind.META, norm, metaTtl, addonId = "dramachi")
-                onPartial(norm)
-                return norm
-            }
-            if (cached != null) return normalizeMetaSeasons(cached.value)
-        }
-        if (CloudstreamPluginLoader.isCs3Id(id)) {
-            if (CloudstreamPluginLoader.getLoadedPluginKeys().isEmpty() && LocalSourcesStore.isCloudStreamMasterEnabled()) {
-                val rawRepos = LocalSourcesStore.getCloudStreamRepos()
-                val hydratedRepos = if (rawRepos.any { it.enabled && it.plugins.isEmpty() }) {
-                    withTimeoutOrNull(4_500L) { cloudStreamClient.hydrateReposIfNeeded(rawRepos) } ?: rawRepos
-                } else rawRepos
-                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(LocalSourcesStore.prioritizeRepos(hydratedRepos))
-            }
-            val csMeta = runCatching { CloudstreamPluginLoader.fetchMetaForCs3Id(id) }.getOrNull()
-            if (csMeta != null) {
-                val norm = normalizeMetaSeasons(csMeta)
-                HttpCacheRepository.putCachedObject(metaCacheKey, CacheKind.META, norm, metaTtl, addonId = "cs3-dex")
-                onPartial(norm)
-                return norm
-            }
-            if (cached != null) return normalizeMetaSeasons(cached.value)
-        }
-        if (id.startsWith("yt_id:", ignoreCase = true)) {
-            val ytMeta = runCatching { YouTubioClient.fetchMeta(id) }.getOrNull()
-            if (ytMeta != null) {
-                val norm = normalizeMetaSeasons(ytMeta)
-                HttpCacheRepository.putCachedObject(metaCacheKey, CacheKind.META, norm, metaTtl, addonId = "youtubio")
                 onPartial(norm)
                 return norm
             }
@@ -753,7 +543,7 @@ open class HomeRepository {
     }
 
     open suspend fun prefetchMeta(type: String, id: String) {
-        if (id.isBlank() || DirectSiteScrapers.isCustomScrapedId(id) || CloudstreamPluginLoader.isCs3Id(id)) return
+        if (id.isBlank() || DirectSiteScrapers.isCustomScrapedId(id)) return
         val metaCacheKey = "merged_meta|$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
         val freshExisting = HttpCacheRepository.getCachedTyped<Meta>(
             key = metaCacheKey,
@@ -806,10 +596,7 @@ open class HomeRepository {
     private fun normalizeMetaSeasons(meta: Meta): Meta = normalizeMetaSeasonsModel(meta)
 
     open suspend fun fetchSimilar(type: String, id: String): List<Meta> {
-        if (DirectSiteScrapers.isCustomScrapedId(id) || CloudstreamPluginLoader.isCs3Id(id) ||
-            id.startsWith("yt_id:", true) || id.startsWith("mb:") || id.startsWith("dr:") ||
-            PrefsStore.getTmdbApiKey().isBlank()
-        ) {
+        if (DirectSiteScrapers.isCustomScrapedId(id) || id.startsWith("mb:") || id.startsWith("dr:") || PrefsStore.getTmdbApiKey().isBlank()) {
             return emptyList()
         }
         return tmdbClient.fetchSimilar(type, id)
@@ -821,9 +608,7 @@ open class HomeRepository {
         title: String?,
         year: String?,
     ): ResolvedTrailer? {
-        if (DirectSiteScrapers.isCustomScrapedId(id) || CloudstreamPluginLoader.isCs3Id(id) ||
-            id.startsWith("yt_id:", true) || PrefsStore.getTmdbApiKey().isBlank()
-        ) {
+        if (DirectSiteScrapers.isCustomScrapedId(id) || PrefsStore.getTmdbApiKey().isBlank()) {
             return null
         }
         return tmdbClient.fetchTrailerYouTubeKey(type, id, title, year)
@@ -873,7 +658,7 @@ open class HomeRepository {
             id.count { it == ':' } >= 2 -> id.split(":").take(2).joinToString(":")
             else -> id
         }
-        if (id.startsWith("mb:") || id.startsWith("dr:") || CloudstreamPluginLoader.isCs3Id(id)) {
+        if (id.startsWith("mb:") || id.startsWith("dr:")) {
             val m = runCatching { fetchMeta("series", id) }.getOrNull()
             if (m != null && m.safeVideos.isNotEmpty()) {
                 val mbEps = m.safeVideos.filter { (it.season ?: 1) == seasonNumber }.map { v ->
@@ -1123,28 +908,6 @@ open class HomeRepository {
             return@coroutineScope inspectable
         }
 
-        if (CloudstreamPluginLoader.isCs3Id(id)) {
-            return@coroutineScope fetchCachedSourceStreams(
-                id = "cs3-dex",
-                name = "CloudStream (.cs3)",
-                cacheKey = "streams|cs3-id|$id",
-                forceRefresh = forceRefresh,
-                isPrefetch = isPrefetch,
-                timeoutMs = 15_000L,
-                onAddonStatus = onAddonStatus,
-                onStreamsBatch = onStreamsBatch,
-            ) {
-                if (CloudstreamPluginLoader.getLoadedPluginKeys().isEmpty() && LocalSourcesStore.isCloudStreamMasterEnabled()) {
-                    val rawRepos = LocalSourcesStore.getCloudStreamRepos()
-                    val hydratedRepos = if (rawRepos.any { it.enabled && it.plugins.isEmpty() }) {
-                        withTimeoutOrNull(4_500L) { cloudStreamClient.hydrateReposIfNeeded(rawRepos) } ?: rawRepos
-                    } else rawRepos
-                    CloudstreamPluginLoader.ensureEnabledPluginsLoaded(LocalSourcesStore.prioritizeRepos(hydratedRepos))
-                }
-                CloudstreamPluginLoader.fetchStreamsForCs3Id(id)
-            }
-        }
-
         val isSeries = type.equals("series", true) || type.equals("tv", true)
         val (baseId, season, episode) = extractSeriesTarget(id, isSeries)
 
@@ -1301,11 +1064,9 @@ open class HomeRepository {
         val cs3Deferred = async {
             val csEnabled = LocalSourcesStore.isCloudStreamMasterEnabled()
             val repos = if (csEnabled) LocalSourcesStore.getCloudStreamRepos() else emptyList()
+            val hasAnyEnabledCsPlugins = repos.any { r -> r.enabled && r.plugins.any { p -> p.enabled } }
             val hasLoadedPlugins = CloudstreamPluginLoader.getLoadedPluginKeys().isNotEmpty()
-            val hasEligibleRepos = repos.any { r ->
-                r.enabled && (r.plugins.isEmpty() || r.plugins.any { p -> p.enabled })
-            }
-            if (title.isNullOrBlank() || !csEnabled || (!hasEligibleRepos && !hasLoadedPlugins)) {
+            if (title.isNullOrBlank() || !csEnabled || (!hasAnyEnabledCsPlugins && !hasLoadedPlugins)) {
                 emptyList()
             } else fetchCachedSourceStreams(
                 id = "cs3-dex",
@@ -1313,42 +1074,12 @@ open class HomeRepository {
                 cacheKey = "streams|cs3-dex|$type|$stremioTargetId",
                 forceRefresh = forceRefresh,
                 isPrefetch = isPrefetch,
-                timeoutMs = 18_000L,
+                timeoutMs = 15_000L,
                 onAddonStatus = onAddonStatus,
                 onStreamsBatch = onStreamsBatch,
             ) {
-                val hydratedRepos = if (repos.any { it.enabled && it.plugins.isEmpty() }) {
-                    withTimeoutOrNull(4_500L) { cloudStreamClient.hydrateReposIfNeeded(repos) } ?: repos
-                } else repos
-                val prioritizedRepos = LocalSourcesStore.prioritizeRepos(hydratedRepos)
-                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(prioritizedRepos, titleHint = title)
+                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(repos)
                 CloudstreamPluginLoader.queryLoadedPlugins(
-                    title = title,
-                    isSeries = isSeries,
-                    season = season.coerceAtLeast(1),
-                    episode = episode.coerceAtLeast(1),
-                )
-            }
-        }
-
-        val youtubioDeferred = async {
-            val ytEnabled = LocalSourcesStore.getAddons().any {
-                (it.id.equals("youtubio", true) || it.manifestUrl.contains("youtubio", true)) && it.enabled
-            }
-            if (!ytEnabled || (!id.startsWith("yt_id:", true) && title.isNullOrBlank())) {
-                emptyList()
-            } else fetchCachedSourceStreams(
-                id = "youtubio",
-                name = "YouTubio (YouTube)",
-                cacheKey = "streams|youtubio|$type|$stremioTargetId",
-                forceRefresh = forceRefresh,
-                isPrefetch = isPrefetch,
-                timeoutMs = 12_000L,
-                onAddonStatus = onAddonStatus,
-                onStreamsBatch = onStreamsBatch,
-            ) {
-                YouTubioClient.resolveFullVideoStreams(
-                    id = id,
                     title = title,
                     isSeries = isSeries,
                     season = season.coerceAtLeast(1),
@@ -1359,10 +1090,9 @@ open class HomeRepository {
 
         val merged = (ftpDeferred.await() +
             embyBdixDeferred.await() +
-            cs3Deferred.await() +
-            youtubioDeferred.await() +
             movieBoxDeferred.await() +
             dramachiDeferred.await() +
+            cs3Deferred.await() +
             stremioDeferred.await())
             .filter { StreamUrlResolver.isInspectableStream(it) }
             .distinctBy {
@@ -1380,20 +1110,6 @@ open class HomeRepository {
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         onAddonStatus: suspend (AddonScanStatus) -> Unit,
     ): List<Stream> = coroutineScope {
-        if (CloudstreamPluginLoader.isCs3Id(id)) {
-            return@coroutineScope fetchCachedSourceStreams(
-                id = "cs3-dex",
-                name = "CloudStream (.cs3)",
-                cacheKey = "streams|cs3-id|$id",
-                forceRefresh = true,
-                isPrefetch = false,
-                timeoutMs = 15_000L,
-                onAddonStatus = onAddonStatus,
-                onStreamsBatch = onStreamsBatch,
-            ) {
-                CloudstreamPluginLoader.fetchStreamsForCs3Id(id)
-            }
-        }
         if (sourceId == "cs-direct" || DirectSiteScrapers.isCustomScrapedId(id)) {
             val t0 = System.currentTimeMillis()
             val providerTitle = if (id.startsWith("cs:film1k:", ignoreCase = true)) "Film1K" else "Direct Site Extractor"
@@ -1532,38 +1248,13 @@ open class HomeRepository {
                 cacheKey = "streams|cs3-dex|$type|$stremioTargetId",
                 forceRefresh = true,
                 isPrefetch = false,
-                timeoutMs = 18_000L,
+                timeoutMs = 15_000L,
                 onAddonStatus = onAddonStatus,
                 onStreamsBatch = onStreamsBatch,
             ) {
-                val repos = LocalSourcesStore.getCloudStreamRepos()
-                val hydratedRepos = if (repos.any { it.enabled && it.plugins.isEmpty() }) {
-                    withTimeoutOrNull(4_500L) { cloudStreamClient.hydrateReposIfNeeded(repos) } ?: repos
-                } else repos
-                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(
-                    LocalSourcesStore.prioritizeRepos(hydratedRepos),
-                    titleHint = title,
-                )
+                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(LocalSourcesStore.getCloudStreamRepos())
                 CloudstreamPluginLoader.queryLoadedPlugins(
                     title = title,
-                    isSeries = isSeries,
-                    season = season.coerceAtLeast(1),
-                    episode = episode.coerceAtLeast(1),
-                )
-            }
-            "youtubio" -> if (!id.startsWith("yt_id:", true) && title.isBlank()) emptyList() else fetchCachedSourceStreams(
-                id = "youtubio",
-                name = "YouTubio (YouTube)",
-                cacheKey = "streams|youtubio|$type|$stremioTargetId",
-                forceRefresh = true,
-                isPrefetch = false,
-                timeoutMs = 12_000L,
-                onAddonStatus = onAddonStatus,
-                onStreamsBatch = onStreamsBatch,
-            ) {
-                YouTubioClient.resolveFullVideoStreams(
-                    id = id,
-                    title = title.ifBlank { null },
                     isSeries = isSeries,
                     season = season.coerceAtLeast(1),
                     episode = episode.coerceAtLeast(1),

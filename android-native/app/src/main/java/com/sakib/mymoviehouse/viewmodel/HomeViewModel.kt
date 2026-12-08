@@ -12,9 +12,7 @@ import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PRESET_STREAMING_PLATFORMS
 import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
-import com.sakib.mymoviehouse.data.remote.AdultPlatformCatalogHelper
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
-import com.sakib.mymoviehouse.data.remote.TmdbClient
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.AppLogger
@@ -37,7 +35,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -66,12 +63,6 @@ sealed interface HomeUiState {
 data class PlatformShelfState(
     val category: String = "all",
     val selectedPlatform: PlatformPreset = PRESET_STREAMING_PLATFORMS.first(),
-    val hasUserSelectedPlatform: Boolean = false,
-    val categoryDefs: List<TmdbClient.PlatformCategoryDef> = emptyList(),
-    val categoryRows: Map<String, Catalog> = emptyMap(),
-    val loadingCategoryIds: Set<String> = emptySet(),
-    val categoryErrors: Map<String, String> = emptyMap(),
-    val infoMessage: String? = null,
     val items: List<Meta> = emptyList(),
     val isLoading: Boolean = false,
     val showModal: Boolean = false,
@@ -122,11 +113,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     private val _showAllAdultCatalogs = MutableStateFlow(false)
     val showAllAdultCatalogs: StateFlow<Boolean> = _showAllAdultCatalogs.asStateFlow()
 
-    val adultConfirmed: StateFlow<Boolean> = PrefsStore.adultConfirmed
-
-    private val _showAdultAgePrompt = MutableStateFlow(false)
-    val showAdultAgePrompt: StateFlow<Boolean> = _showAdultAgePrompt.asStateFlow()
-
     private val _platformState = MutableStateFlow(PlatformShelfState())
     val platformState: StateFlow<PlatformShelfState> = _platformState.asStateFlow()
 
@@ -159,12 +145,17 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     private var platformJob: Job? = null
     private var explorerJob: Job? = null
     private var prewarmJob: Job? = null
-    private var pendingAdultPlatform: PlatformPreset? = null
-    private var pendingAdultFilter: Boolean = false
     private val prewarmedMetaKeys = ConcurrentHashMap.newKeySet<String>()
 
     init {
         load()
+        viewModelScope.launch {
+            AppStartupCoordinator.awaitCoreStorageReady()
+            AppStartupCoordinator.awaitFirstHomeFrame()
+            if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                loadPlatformContent(PRESET_STREAMING_PLATFORMS.first())
+            }
+        }
         viewModelScope.launch {
             combine(
                 LocalSourcesStore.addonsFlow,
@@ -218,7 +209,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     fromCache = true,
                     rowCount = cachedHomeRows.size + allCatalogDefs.size,
                 )
-                if (!cachedSnapshot.isStale && cachedHomeRows.isNotEmpty()) {
+                if (!cachedSnapshot.isStale) {
                     AppStartupCoordinator.awaitFirstHomeFrame()
                     prewarmHomeMeta(cachedHomeRows)
                     return@launch
@@ -247,16 +238,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     PersistentApiCache.invalidateNamespace("tmdb_catalog")
                     PersistentApiCache.invalidateNamespace("tmdb_platform")
                 }
-                if (_platformState.value.hasUserSelectedPlatform) {
-                    val selected = _platformState.value.selectedPlatform
-                    val isAdultSelected = AdultPlatformCatalogHelper.isAdultPlatformRequest(
-                        platformName = selected.name,
-                        category = selected.category,
-                        platformId = selected.id,
-                    )
-                    if (!isAdultSelected || PrefsStore.isAdultConfirmed()) {
-                        loadPlatformContent(selected, forceRefresh = true)
-                    }
+                if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                    loadPlatformContent(_platformState.value.selectedPlatform)
                 }
             }
 
@@ -351,11 +334,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     }
 
     fun selectCategory(filter: HomeCategoryFilter) {
-        if (filter == HomeCategoryFilter.ADULT && !PrefsStore.isAdultConfirmed()) {
-            pendingAdultFilter = true
-            _showAdultAgePrompt.value = true
-            return
-        }
         if (_categoryFilter.value == filter && _uiState.value is HomeUiState.Success) return
         _categoryFilter.value = filter
         if (cachedHomeRows.isEmpty() && allCatalogDefs.isEmpty() && filter != HomeCategoryFilter.CLOUDSTREAM) {
@@ -375,42 +353,25 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     private fun applyCategoryFilter(filter: HomeCategoryFilter, isUpdatingRows: Boolean = false) {
         filterJob?.cancel()
         filterJob = viewModelScope.launch {
-            val baseAdultDefs = allCatalogDefs.filter { isAdultCatalog(it) }
-            val extraAdultCloudDefs = if (filter == HomeCategoryFilter.ADULT && baseAdultDefs.isEmpty()) {
-                runCatching { repository.fetchCloudStreamCatalogDefinitions() }
-                    .getOrDefault(emptyList())
-                    .filter { isAdultCatalog(it) }
-            } else {
-                emptyList()
-            }
-            val allAdultDefs = (baseAdultDefs + extraAdultCloudDefs).distinctBy { it.catalogKey }
+            val allAdultDefs = allCatalogDefs.filter { isAdultCatalog(it) }
             val homeMap = cachedHomeRows.associateBy { it.catalogKey }
 
             val selectedRows: List<Catalog> = when (filter) {
                 HomeCategoryFilter.ALL -> {
+                    val hasSaved = PrefsStore.hasSavedHomeSections()
                     val savedKeys = PrefsStore.getEnabledHomeSections()
-                    if (savedKeys.isEmpty()) {
-                        val defaultRows = cachedHomeRows.filterNot { isAdultCatalog(it) }
-                        if (defaultRows.isNotEmpty()) {
-                            defaultRows
-                        } else {
-                            val fallbackDefs = allCatalogDefs
+                    val activeDefKeys = allCatalogDefs.map { it.catalogKey }.toSet()
+                    val matchingSavedKeys = savedKeys.filter { it in activeDefKeys }
+                    when {
+                        hasSaved && savedKeys.isEmpty() -> emptyList()
+                        hasSaved && matchingSavedKeys.isNotEmpty() -> {
+                            val defMap = allCatalogDefs.associateBy { it.catalogKey }
+                            val targetDefs = matchingSavedKeys.mapNotNull { defMap[it] }
                                 .filterNot { isAdultCatalog(it) }
-                                .filter {
-                                    it.type.equals("movie", ignoreCase = true) ||
-                                        it.type.equals("series", ignoreCase = true) ||
-                                        it.type.equals("tv", ignoreCase = true)
-                                }
-                                .take(6)
-                            if (fallbackDefs.isNotEmpty()) hydrateCatalogDefs(fallbackDefs, homeMap)
-                            else emptyList()
+                            if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
+                            else cachedHomeRows.filterNot { isAdultCatalog(it) }
                         }
-                    } else {
-                        val defMap = allCatalogDefs.associateBy { it.catalogKey }
-                        val targetDefs = savedKeys.mapNotNull { defMap[it] }
-                            .filterNot { isAdultCatalog(it) }
-                        if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
-                        else cachedHomeRows.filter { it.catalogKey in savedKeys && !isAdultCatalog(it) }
+                        else -> cachedHomeRows.filterNot { isAdultCatalog(it) }
                     }
                 }
                 HomeCategoryFilter.MOVIES -> {
@@ -430,20 +391,13 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     }
                 }
                 HomeCategoryFilter.ADULT -> {
-                    val sortedAdult = sortFilm1kAzNudePinnedFirst(allAdultDefs)
                     val targetDefs = if (_showAllAdultCatalogs.value) {
-                        sortedAdult
+                        sortFilm1kAzNudePinnedFirst(allAdultDefs)
                     } else {
-                        // Hydrate up to 24 prioritized adult definitions (Film1K/AzNude/Ullu/ALTT/etc.)
-                        // so empty/blocked scrapers do not crowd out working adult platforms.
-                        sortedAdult.take(24)
+                        curateTop12Adult(allAdultDefs)
                     }
-                    if (targetDefs.isNotEmpty()) {
-                        val hydrated = hydrateCatalogDefs(targetDefs, homeMap)
-                        if (_showAllAdultCatalogs.value) hydrated else hydrated.take(12)
-                    } else {
-                        sortFilm1kAzNudePinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
-                    }
+                    if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
+                    else sortFilm1kAzNudePinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
                 }
                 HomeCategoryFilter.CLOUDSTREAM -> {
                     if (cloudStreamDefs.isEmpty()) {
@@ -459,17 +413,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             val allItems = (selectedRows.ifEmpty { cachedHomeRows })
                 .flatMap { it.safeItems }
                 .distinctBy { it.id.ifBlank { it.displayTitle } }
-            val nonAdultRows = (selectedRows.ifEmpty { cachedHomeRows })
-                .filterNot { isAdultCatalog(it) }
-            val trendingHeroItems = nonAdultRows
-                .filter { row ->
-                    val hay = "${row.id} ${row.name}".lowercase()
-                    hay.contains("trending") || hay.contains("top") || hay.contains("popular") || hay.contains("featured")
-                }
+            val featured = (selectedRows.ifEmpty { cachedHomeRows })
                 .flatMap { it.safeItems }
-            val heroPool = (trendingHeroItems + nonAdultRows.flatMap { it.safeItems })
-                .ifEmpty { _platformState.value.items }
-            val featured = heroPool
                 .filter { !it.bestBackdrop.isNullOrBlank() }
                 .distinctBy { it.id.ifBlank { it.displayTitle } }
                 .take(8)
@@ -486,11 +431,25 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         }
     }
 
-    internal fun sortFilm1kAzNudePinnedFirst(defs: List<Catalog>): List<Catalog> =
-        AdultPlatformCatalogHelper.sortAdultCatalogsFilm1kAzNudePinnedFirst(defs)
+    private fun sortFilm1kAzNudePinnedFirst(defs: List<Catalog>): List<Catalog> {
+        val film1k = mutableListOf<Catalog>()
+        val aznude = mutableListOf<Catalog>()
+        val rest = mutableListOf<Catalog>()
 
-    internal fun curateTop12Adult(defs: List<Catalog>): List<Catalog> =
-        AdultPlatformCatalogHelper.curateTop12AdultCatalogs(defs)
+        for (cat in defs) {
+            val hay = "${cat.addonId.orEmpty()} ${cat.name} ${cat.id}".lowercase()
+            when {
+                hay.contains("film1k") -> film1k.add(cat)
+                hay.contains("aznude") -> aznude.add(cat)
+                else -> rest.add(cat)
+            }
+        }
+        return (film1k + aznude + rest).distinctBy { it.catalogKey }
+    }
+
+    private fun curateTop12Adult(defs: List<Catalog>): List<Catalog> {
+        return sortFilm1kAzNudePinnedFirst(defs).take(12)
+    }
 
     private suspend fun hydrateCatalogDefs(
         defs: List<Catalog>,
@@ -518,119 +477,13 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         val combined = allPlatforms.value
         val filtered = if (category == "all") combined else combined.filter { it.category == category }
         val first = filtered.firstOrNull() ?: combined.first()
-        if (category.equals("adult", ignoreCase = true)) {
-            if (!PrefsStore.isAdultConfirmed()) {
-                pendingAdultPlatform = first
-                _showAdultAgePrompt.value = true
-                _platformState.value = _platformState.value.copy(
-                    category = category,
-                    selectedPlatform = first,
-                    hasUserSelectedPlatform = true,
-                    categoryDefs = emptyList(),
-                    categoryRows = emptyMap(),
-                    loadingCategoryIds = emptySet(),
-                    categoryErrors = emptyMap(),
-                    items = emptyList(),
-                    isLoading = false,
-                    infoMessage = "Confirm 18+ age verification to load Adult (18+) platforms (${first.name}, ALTT, etc.).",
-                )
-                return
-            }
-            _platformState.value = _platformState.value.copy(
-                category = category,
-                selectedPlatform = first,
-                hasUserSelectedPlatform = true,
-                infoMessage = null,
-            )
-            loadPlatformContent(first)
-            return
-        }
         _platformState.value = _platformState.value.copy(category = category, selectedPlatform = first)
-        if (_platformState.value.hasUserSelectedPlatform) {
-            loadPlatformContent(first)
-        }
+        loadPlatformContent(first)
     }
 
     fun selectPlatform(platform: PlatformPreset) {
-        if (AdultPlatformCatalogHelper.isAdultPlatformRequest(
-                platformName = platform.name,
-                category = platform.category,
-                platformId = platform.id,
-            ) && !PrefsStore.isAdultConfirmed()
-        ) {
-            pendingAdultPlatform = platform
-            _showAdultAgePrompt.value = true
-            _platformState.value = _platformState.value.copy(
-                selectedPlatform = platform,
-                hasUserSelectedPlatform = true,
-                categoryDefs = emptyList(),
-                categoryRows = emptyMap(),
-                loadingCategoryIds = emptySet(),
-                categoryErrors = emptyMap(),
-                items = emptyList(),
-                isLoading = false,
-                infoMessage = "Confirm 18+ age verification to load ${platform.name} categories.",
-            )
-            return
-        }
-        _platformState.value = _platformState.value.copy(
-            selectedPlatform = platform,
-            hasUserSelectedPlatform = true,
-            infoMessage = null,
-        )
+        _platformState.value = _platformState.value.copy(selectedPlatform = platform)
         loadPlatformContent(platform)
-    }
-
-    fun requestUnlockAdultSection() {
-        _showAdultAgePrompt.value = true
-    }
-
-    fun dismissAdultAgePrompt() {
-        _showAdultAgePrompt.value = false
-        val st = _platformState.value
-        val isAdultSelected = st.category.equals("adult", ignoreCase = true) ||
-            AdultPlatformCatalogHelper.isAdultPlatformRequest(
-                platformName = st.selectedPlatform.name,
-                category = st.selectedPlatform.category,
-                platformId = st.selectedPlatform.id,
-            )
-        if (isAdultSelected && !PrefsStore.isAdultConfirmed()) {
-            _platformState.value = st.copy(
-                isLoading = false,
-                infoMessage = "Confirm 18+ age verification to load ${st.selectedPlatform.name} categories.",
-            )
-        }
-        pendingAdultFilter = false
-    }
-
-    fun confirmAdultAgeGate() {
-        PrefsStore.setAdultConfirmed(true)
-        _showAdultAgePrompt.value = false
-
-        if (pendingAdultFilter) {
-            pendingAdultFilter = false
-            _categoryFilter.value = HomeCategoryFilter.ADULT
-            if (cachedHomeRows.isEmpty() && allCatalogDefs.isEmpty()) {
-                load()
-            } else {
-                applyCategoryFilter(HomeCategoryFilter.ADULT)
-            }
-        }
-
-        val st = _platformState.value
-        val target = pendingAdultPlatform ?: st.selectedPlatform.takeIf {
-            st.category.equals("adult", ignoreCase = true) ||
-                AdultPlatformCatalogHelper.isAdultPlatformRequest(it.name, it.category, it.id)
-        }
-        pendingAdultPlatform = null
-        if (target != null) {
-            _platformState.value = _platformState.value.copy(
-                selectedPlatform = target,
-                hasUserSelectedPlatform = true,
-                infoMessage = null,
-            )
-            loadPlatformContent(target, forceRefresh = true)
-        }
     }
 
     fun openPlatformModal() {
@@ -667,9 +520,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             showAddModal = false,
             category = category,
             selectedPlatform = created,
-            hasUserSelectedPlatform = true,
         )
-        selectPlatform(created)
+        loadPlatformContent(created)
     }
 
     fun removeCustomPlatform(id: String) {
@@ -677,135 +529,23 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         if (_platformState.value.selectedPlatform.id == id) {
             val fallback = PRESET_STREAMING_PLATFORMS.first()
             _platformState.value = _platformState.value.copy(selectedPlatform = fallback)
-            if (_platformState.value.hasUserSelectedPlatform) {
-                loadPlatformContent(fallback)
-            }
+            loadPlatformContent(fallback)
         }
     }
 
-    fun retryPlatformCategory(categoryId: String) {
-        val st = _platformState.value
-        val platform = st.selectedPlatform
-        if (AdultPlatformCatalogHelper.isAdultPlatformRequest(platform.name, platform.category, platform.id) &&
-            !PrefsStore.isAdultConfirmed()
-        ) {
-            pendingAdultPlatform = platform
-            _showAdultAgePrompt.value = true
-            return
-        }
-        val def = st.categoryDefs.firstOrNull { it.id == categoryId } ?: return
-        viewModelScope.launch {
-            _platformState.value = _platformState.value.copy(
-                loadingCategoryIds = _platformState.value.loadingCategoryIds + categoryId,
-                categoryErrors = _platformState.value.categoryErrors - categoryId,
-                infoMessage = null,
-            )
-            val res = try {
-                Result.success(
-                    repository.fetchPlatformCategoryRow(
-                        platformName = platform.name,
-                        category = platform.category,
-                        platformId = platform.id,
-                        def = def,
-                        forceRefresh = true,
-                    )
-                )
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Result.failure(e)
-            }
-            applyPlatformCategoryUpdate(categoryId, res, defsOrder = _platformState.value.categoryDefs)
-        }
-    }
-
-    private fun loadPlatformContent(platform: PlatformPreset, forceRefresh: Boolean = false) {
+    private fun loadPlatformContent(platform: PlatformPreset) {
         platformJob?.cancel()
-        val isAdultPlatform = AdultPlatformCatalogHelper.isAdultPlatformRequest(
-            platformName = platform.name,
-            category = platform.category,
-            platformId = platform.id,
-        )
-        val defs = repository.getPlatformCategoryDefs(
-            platformName = platform.name,
-            category = platform.category,
-            platformId = platform.id,
-        )
         platformJob = viewModelScope.launch {
-            _platformState.value = _platformState.value.copy(
-                isLoading = true,
-                categoryDefs = defs,
-                categoryRows = emptyMap(),
-                loadingCategoryIds = defs.map { it.id }.toSet(),
-                categoryErrors = emptyMap(),
-                items = emptyList(),
-                infoMessage = null,
-            )
-            repository.fetchPlatformCategoriesProgressive(
-                platformName = platform.name,
-                category = platform.category,
-                platformId = platform.id,
-                forceRefresh = forceRefresh,
-                maxConcurrency = 3,
-            ) { categoryId, res ->
-                applyPlatformCategoryUpdate(categoryId, res, defs)
-            }
-            _platformState.update { current ->
-                val emptyAdultMsg = if (
-                    isAdultPlatform &&
-                    current.items.isEmpty() &&
-                    current.categoryErrors.isEmpty()
-                ) {
-                    "No ${platform.name} titles returned from active addons/scrapers. Check Adult Repos / Addons in Settings or tap ${platform.name} to retry."
-                } else {
-                    current.infoMessage
-                }
-                current.copy(
-                    isLoading = false,
-                    loadingCategoryIds = emptySet(),
-                    infoMessage = emptyAdultMsg,
+            delay(160)
+            _platformState.value = _platformState.value.copy(isLoading = true)
+            val items = runCatching {
+                repository.fetchPlatformContent(
+                    platformName = platform.name,
+                    category = platform.category,
+                    platformId = platform.id,
                 )
-            }
-        }
-    }
-
-    private fun applyPlatformCategoryUpdate(
-        categoryId: String,
-        res: Result<Catalog>,
-        defsOrder: List<TmdbClient.PlatformCategoryDef>,
-    ) {
-        var latestCombined: List<Meta> = emptyList()
-        _platformState.update { current ->
-            val nextRows = current.categoryRows.toMutableMap()
-            val nextErrors = current.categoryErrors.toMutableMap()
-            res.fold(
-                onSuccess = { cat ->
-                    nextRows[categoryId] = cat
-                    nextErrors.remove(categoryId)
-                },
-                onFailure = { err ->
-                    nextErrors[categoryId] = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Load failed"
-                },
-            )
-            val combinedItems = defsOrder
-                .mapNotNull { nextRows[it.id] }
-                .flatMap { it.safeItems }
-                .distinctBy { it.tmdbId ?: it.id.ifBlank { it.displayTitle } }
-            latestCombined = combinedItems
-            val remaining = current.loadingCategoryIds - categoryId
-            current.copy(
-                categoryRows = nextRows,
-                categoryErrors = nextErrors,
-                loadingCategoryIds = remaining,
-                items = combinedItems,
-                isLoading = remaining.isNotEmpty(),
-            )
-        }
-        val curUi = _uiState.value
-        if (curUi is HomeUiState.Success && curUi.featured.isEmpty() && latestCombined.isNotEmpty()) {
-            val fallbackHero = latestCombined.filter { !it.bestBackdrop.isNullOrBlank() }.take(8)
-            if (fallbackHero.isNotEmpty()) {
-                _uiState.value = curUi.copy(featured = fallbackHero)
-            }
+            }.getOrDefault(emptyList())
+            _platformState.value = _platformState.value.copy(items = items, isLoading = false)
         }
     }
 

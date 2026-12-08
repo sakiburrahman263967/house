@@ -35,14 +35,8 @@ object PrefsStore {
     private const val KEY_CUSTOM_PLATFORMS = "custom_streaming_platforms_json"
     private const val KEY_ADULT_CONFIRMED = "adult_age_confirmed"
 
-    private val _adultConfirmed = MutableStateFlow(false)
-    val adultConfirmed: StateFlow<Boolean> = _adultConfirmed.asStateFlow()
-
-    fun isAdultConfirmed(): Boolean =
-        _adultConfirmed.value || (prefs?.getBoolean(KEY_ADULT_CONFIRMED, false) == true)
-
+    fun isAdultConfirmed(): Boolean = prefs?.getBoolean(KEY_ADULT_CONFIRMED, false) == true
     fun setAdultConfirmed(confirmed: Boolean) {
-        _adultConfirmed.value = confirmed
         prefs?.edit()?.putBoolean(KEY_ADULT_CONFIRMED, confirmed)?.apply()
     }
 
@@ -232,8 +226,7 @@ object PrefsStore {
         prefs = sp
 
         val savedTmdb = sp.getString(KEY_TMDB_API_KEY, "") ?: ""
-        _tmdbApiKey.value = savedTmdb.trim()
-        _adultConfirmed.value = sp.getBoolean(KEY_ADULT_CONFIRMED, false)
+        _tmdbApiKey.value = if (savedTmdb.isNotBlank()) savedTmdb else "1cf50e6248dc270629e802686245c2c8"
         _watchlist.value = loadWatchlist(sp)
         _continueWatching.value = loadProgress(sp)
         _recentSearches.value = loadRecentSearches(sp)

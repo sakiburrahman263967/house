@@ -1,11 +1,17 @@
 {
   "name": "my-movie-house",
-  "version": "2.0.1",
+  "version": "1.0.1",
   "private": true,
+  "type": "module",
+  "workspaces": [
+    "My-Movie-House-frontend",
+    "backend"
+  ],
   "scripts": {
-    "build": "echo \"Android APK project ready in android-native/\"",
-    "lint": "echo \"OK\"",
-    "dev": "node -e \"const h=require('http');h.createServer((_,r)=>{r.writeHead(200,{'Content-Type':'text/plain'});r.end('My-Movie-House Android APK Repository (android-native/)');}).listen(3000,'0.0.0.0');\"",
-    "start": "node -e \"const h=require('http');h.createServer((_,r)=>{r.writeHead(200,{'Content-Type':'text/plain'});r.end('My-Movie-House Android APK Repository (android-native/)');}).listen(3000,'0.0.0.0');\""
+    "build:frontend": "npm --prefix My-Movie-House-frontend run build",
+    "build": "npm --prefix My-Movie-House-frontend run build",
+    "dev": "npm --prefix My-Movie-House-frontend run build && node backend/server.js",
+    "start": "node backend/server.js",
+    "lint": "node --check backend/server.js"
   }
 }

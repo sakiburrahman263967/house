@@ -64,7 +64,7 @@ object DefaultIptvPlaylists {
                 out[idx] = out[idx].copy(
                     id = def.id,
                     builtin = true,
-                    enabled = def.enabled,
+                    enabled = true,
                     userRemoved = false,
                 )
             } else {

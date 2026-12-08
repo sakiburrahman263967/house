@@ -276,18 +276,12 @@ fun DetailScreen(
             enqueueVerified(chosen)
         }
     }
-    val hasOverviewOrCast = !meta?.description.isNullOrBlank() || (meta != null && meta.safeCast.isNotEmpty())
     val seasonsItemIndex = 1 +
         (if (trailerDebugEnabled && !isAzNudeItem) 1 else 0) +
         (if (state.isMetaLoading && meta == null) 1 else 0) +
         (if (!state.metaError.isNullOrBlank()) 1 else 0) +
-        1 + // main_info_section
-        1 + // action_row
-        (if (hasOverviewOrCast) 1 else 0)
-
-    val hasTrailerSource = !state.trailerYtId.isNullOrBlank() ||
-        !state.trailerDirectUrl.isNullOrBlank() ||
-        !state.trailerFallbackUrl.isNullOrBlank()
+        1 + // metadata_card
+        (if (meta != null && meta.safeCast.isNotEmpty()) 1 else 0)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -298,12 +292,12 @@ fun DetailScreen(
             contentPadding = PaddingValues(bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // 1. Top Area (Box with Backdrop + auto-playing trailer + Back, IMDb, Bookmark overlay)
+            // Backdrop Hero Banner
             item(key = "hero_banner") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(268.dp),
+                        .height(334.dp),
                 ) {
                     val backdropUrl = state.azNudeDetail?.posterUrl ?: meta?.bestBackdrop
                     if (!backdropUrl.isNullOrBlank()) {
@@ -322,9 +316,8 @@ fun DetailScreen(
                         )
                     }
 
-                    if (!isAzNudeItem && state.isTrailerPlaying &&
-                        (!state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank())
-                    ) {
+                    // Auto Trailer Inline Backdrop Overlay (kept mounted across pause/resume)
+                    if (!isAzNudeItem && !state.hasTrailerEnded && (!state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank())) {
                         YouTubeTrailerBackdrop(
                             ytId = state.trailerYtId,
                             directUrl = state.trailerDirectUrl,
@@ -333,7 +326,7 @@ fun DetailScreen(
                             onEnded = { viewModel.onTrailerEnded() },
                             onFailed = { viewModel.onTrailerError() },
                             modifier = Modifier.fillMaxSize(),
-                            onStatusUpdate = { viewModel.onTrailerStatusUpdate(it) },
+                            onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
                             onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
                         )
                     }
@@ -344,16 +337,15 @@ fun DetailScreen(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0xFF070A12).copy(alpha = 0.22f),
-                                        Color(0xFF070A12).copy(alpha = 0.36f),
-                                        Color(0xFF070A12).copy(alpha = 0.85f),
+                                        Color(0xFF070A12).copy(alpha = 0.40f),
+                                        Color(0xFF070A12).copy(alpha = 0.58f),
                                         Color(0xFF070A12),
                                     )
                                 )
                             )
                     )
 
-                    // Top Overlay Bar: Back (left), IMDb chip + Bookmark icon (right)
+                    // Top Navigation Bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -381,7 +373,18 @@ fun DetailScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!isAzNudeItem && !state.hasTrailerEnded && (state.isTrailerPlaying || !state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank())) {
+                                GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
+                                    Icon(
+                                        imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                        contentDescription = if (state.isTrailerMuted) "Unmute trailer" else "Mute trailer",
+                                        tint = if (state.isTrailerMuted) GlassColors.TextSecondary else GlassColors.AccentCyan,
+                                        modifier = Modifier.padding(9.dp).size(18.dp),
+                                    )
+                                }
+                            }
+
                             val rating = meta?.displayRating
                             if (!rating.isNullOrBlank()) {
                                 GlassPillButton(onClick = {}) {
@@ -406,6 +409,269 @@ fun DetailScreen(
                             }
                         }
                     }
+
+                    // Poster + Headline + Curated Badge + Play CTA floating at bottom of banner
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        GlassCard(
+                            modifier = Modifier
+                                .width(104.dp)
+                                .height(152.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = 0.dp,
+                            borderColor = GlassColors.GlassBorderBright,
+                        ) {
+                            val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.poster
+                            if (!posterToShow.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(posterToShow)
+                                        .size(260, 390)
+                                        .allowRgb565(true)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(false)
+                                        .build(),
+                                    contentDescription = meta?.displayTitle,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary)
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(bottom = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .background(GlassColors.Accent.copy(alpha = 0.22f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, null, tint = GlassColors.AccentHover, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        "Curated by Sakibur Rahman",
+                                        color = GlassColors.AccentHover,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = meta?.displayTitle ?: "Loading...",
+                                color = Color.White,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    meta?.type?.uppercase(),
+                                    meta?.displayYear?.takeIf { it.isNotBlank() },
+                                    meta?.runtime?.takeIf { it.isNotBlank() },
+                                ).joinToString(" • "),
+                                color = GlassColors.AccentCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val playbackModePref by PrefsStore.playbackMode.collectAsStateWithLifecycle()
+                                val prefPlayQuality by PrefsStore.preferredQuality.collectAsStateWithLifecycle()
+                                val prefPlayAudio by PrefsStore.preferredAudio.collectAsStateWithLifecycle()
+                                val activePlaybackMode = remember(playbackModePref) {
+                                    com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(playbackModePref)
+                                }
+                                val quickPlayStream = remember(
+                                    state.streams,
+                                    state.selectedStreamUrl,
+                                    activePlaybackMode,
+                                    prefPlayQuality,
+                                    prefPlayAudio,
+                                ) {
+                                    DownloadEngine.pickFastestStreamingSource(
+                                        streams = state.streams,
+                                        mode = activePlaybackMode,
+                                        preferredQuality = prefPlayQuality,
+                                        preferredLanguage = prefPlayAudio,
+                                        isSeries = isSeriesContent,
+                                    )?.stream
+                                        ?: state.streams.firstOrNull { it.isPlayable && it.playableUrl == state.selectedStreamUrl }
+                                        ?: state.streams.firstOrNull { it.isPlayable }
+                                }
+                                var isProbingPlayNow by remember { mutableStateOf(false) }
+                                if (quickPlayStream != null) {
+                                    AccentPillButton(
+                                        enabled = !isProbingPlayNow,
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                isProbingPlayNow = true
+                                                val probes = runCatching {
+                                                    com.sakib.mymoviehouse.playback.FastStartPicker.probeTopCandidates(
+                                                        streams = state.streams,
+                                                        maxCandidates = 6,
+                                                        timeoutMs = 3_000L,
+                                                    ) { st ->
+                                                        com.sakib.mymoviehouse.data.remote.HttpClients.probeStreamLatency(
+                                                            url = st.playableUrl,
+                                                            headers = st.headers,
+                                                        )
+                                                    }
+                                                }.getOrDefault(emptyMap())
+                                                val bestRanked = DownloadEngine.pickFastestStreamingSource(
+                                                    streams = state.streams,
+                                                    mode = activePlaybackMode,
+                                                    preferredQuality = prefPlayQuality,
+                                                    preferredLanguage = prefPlayAudio,
+                                                    isSeries = isSeriesContent,
+                                                    probeResults = probes,
+                                                )
+                                                if (bestRanked != null) {
+                                                    com.sakib.mymoviehouse.util.AppLogger.streams(
+                                                        "play-now picked mode=${activePlaybackMode.prefValue} host=${bestRanked.host} " +
+                                                            "tier=${bestRanked.tier.label} latMs=${bestRanked.effectiveLatencyMs} " +
+                                                            "probed=${probes.size} reason=${bestRanked.reason}",
+                                                    )
+                                                }
+                                                isProbingPlayNow = false
+                                                startPlaybackGuarded(bestRanked?.stream ?: quickPlayStream)
+                                            }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            if (isProbingPlayNow) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            }
+                                            Text(
+                                                text = if (isProbingPlayNow) "Picking Fast..." else "Play Now",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                } else if (isSeriesContent) {
+                                    AccentPillButton(
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                listState.animateScrollToItem(seasonsItemIndex)
+                                            }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Text("Select Episode", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                if (isSeriesContent) {
+                                    GlassPillButton(onClick = {
+                                        initialAllSeasonsBatch = false
+                                        showSeasonBatchDownloadSheet = true
+                                    }) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
+                                            Text("Download Season", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    val seasonCount = (meta?.safeSeasons.orEmpty().count { it.seasonNumber > 0 || it.episodeCount > 0 })
+                                    if (seasonCount > 1) {
+                                        GlassPillButton(onClick = {
+                                            initialAllSeasonsBatch = true
+                                            showSeasonBatchDownloadSheet = true
+                                        }) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
+                                                Text("Download All Seasons", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    GlassPillButton(onClick = {
+                                        singleDownloadEpisodeTarget = null
+                                        showMovieDownloadSheet = true
+                                    }) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
+                                            Text("Download", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+
+                                val extTrailerUrl = state.trailerFallbackUrl
+                                if (!isAzNudeItem && !state.isTrailerPlaying && !extTrailerUrl.isNullOrBlank()) {
+                                    GlassPillButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(extTrailerUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
+                                            Text("Watch Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                 }
             }
 
@@ -481,346 +747,48 @@ fun DetailScreen(
                 }
             }
 
-            // 2. Main Info Section (Poster left, Title / Year / Runtime / Genres right)
-            item(key = "main_info_section") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+            // Synopsis & Genres Glass Card
+            item(key = "metadata_card") {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    GlassCard(
-                        modifier = Modifier
-                            .width(104.dp)
-                            .height(152.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = 0.dp,
-                        borderColor = GlassColors.GlassBorderBright,
-                    ) {
-                        val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.poster
-                        if (!posterToShow.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(posterToShow)
-                                    .size(260, 390)
-                                    .allowRgb565(true)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .crossfade(false)
-                                    .build(),
-                                contentDescription = meta?.displayTitle,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary)
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = meta?.displayTitle ?: "Loading...",
-                            color = Color.White,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = listOfNotNull(
-                                meta?.type?.uppercase(),
-                                meta?.displayYear?.takeIf { it.isNotBlank() },
-                                meta?.runtime?.takeIf { it.isNotBlank() },
-                            ).joinToString(" • "),
-                            color = GlassColors.AccentCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (meta != null && meta.safeGenres.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                meta.safeGenres.take(6).forEach { genre ->
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(PillShape)
-                                            .background(GlassColors.GlassFillStrong)
-                                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(genre, color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Action Row (Play Now, Download, Trailer buttons with spacing clear of top trailer)
-            item(key = "action_row") {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val playbackModePref by PrefsStore.playbackMode.collectAsStateWithLifecycle()
-                    val prefPlayQuality by PrefsStore.preferredQuality.collectAsStateWithLifecycle()
-                    val prefPlayAudio by PrefsStore.preferredAudio.collectAsStateWithLifecycle()
-                    val activePlaybackMode = remember(playbackModePref) {
-                        com.sakib.mymoviehouse.playback.PlaybackMode.fromPref(playbackModePref)
-                    }
-                    val quickPlayStream = remember(
-                        state.streams,
-                        state.selectedStreamUrl,
-                        activePlaybackMode,
-                        prefPlayQuality,
-                        prefPlayAudio,
-                    ) {
-                        DownloadEngine.pickFastestStreamingSource(
-                            streams = state.streams,
-                            mode = activePlaybackMode,
-                            preferredQuality = prefPlayQuality,
-                            preferredLanguage = prefPlayAudio,
-                            isSeries = isSeriesContent,
-                        )?.stream
-                            ?: state.streams.firstOrNull { it.isPlayable && it.playableUrl == state.selectedStreamUrl }
-                            ?: state.streams.firstOrNull { it.isPlayable }
-                    }
-                    var isProbingPlayNow by remember { mutableStateOf(false) }
-                    if (quickPlayStream != null) {
-                        AccentPillButton(
-                            enabled = !isProbingPlayNow,
-                            onClick = {
-                                coroutineScope.launch {
-                                    isProbingPlayNow = true
-                                    val probes = runCatching {
-                                        com.sakib.mymoviehouse.playback.FastStartPicker.probeTopCandidates(
-                                            streams = state.streams,
-                                            maxCandidates = 6,
-                                            timeoutMs = 3_000L,
-                                        ) { st ->
-                                            com.sakib.mymoviehouse.data.remote.HttpClients.probeStreamLatency(
-                                                url = st.playableUrl,
-                                                headers = st.headers,
-                                            )
-                                        }
-                                    }.getOrDefault(emptyMap())
-                                    val bestRanked = DownloadEngine.pickFastestStreamingSource(
-                                        streams = state.streams,
-                                        mode = activePlaybackMode,
-                                        preferredQuality = prefPlayQuality,
-                                        preferredLanguage = prefPlayAudio,
-                                        isSeries = isSeriesContent,
-                                        probeResults = probes,
-                                    )
-                                    if (bestRanked != null) {
-                                        com.sakib.mymoviehouse.util.AppLogger.streams(
-                                            "play-now picked mode=${activePlaybackMode.prefValue} host=${bestRanked.host} " +
-                                                "tier=${bestRanked.tier.label} latMs=${bestRanked.effectiveLatencyMs} " +
-                                                "probed=${probes.size} reason=${bestRanked.reason}",
-                                        )
-                                    }
-                                    isProbingPlayNow = false
-                                    startPlaybackGuarded(bestRanked?.stream ?: quickPlayStream)
-                                }
-                            }
+                    if (meta != null && meta.safeGenres.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                if (isProbingPlayNow) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
+                            meta.safeGenres.take(6).forEach { genre ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(GlassColors.GlassFillStrong)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(genre, color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    if (!meta?.description.isNullOrBlank()) {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Overview", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(meta?.description.orEmpty(), color = GlassColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                                if (meta?.safeDirector?.isNotEmpty() == true) {
+                                    Text(
+                                        text = "Director: ${meta.safeDirector.joinToString(", ")}",
+                                        color = GlassColors.TextTertiary,
+                                        fontSize = 12.sp,
                                     )
-                                } else {
-                                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                }
-                                Text(
-                                    text = if (isProbingPlayNow) "Picking Fast..." else "Play Now",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    } else if (isSeriesContent) {
-                        AccentPillButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    listState.animateScrollToItem(seasonsItemIndex)
-                                }
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Select Episode", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    if (isSeriesContent) {
-                        GlassPillButton(onClick = {
-                            initialAllSeasonsBatch = false
-                            showSeasonBatchDownloadSheet = true
-                        }) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
-                                Text("Download Season", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        val seasonCount = (meta?.safeSeasons.orEmpty().count { it.seasonNumber > 0 || it.episodeCount > 0 })
-                        if (seasonCount > 1) {
-                            GlassPillButton(onClick = {
-                                initialAllSeasonsBatch = true
-                                showSeasonBatchDownloadSheet = true
-                            }) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
-                                    Text("Download All Seasons", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    } else {
-                        GlassPillButton(onClick = {
-                            singleDownloadEpisodeTarget = null
-                            showMovieDownloadSheet = true
-                        }) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
-                                Text("Download", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    if (!isAzNudeItem) {
-                        GlassPillButton(onClick = {
-                            if (hasTrailerSource) {
-                                coroutineScope.launch { listState.animateScrollToItem(0) }
-                                viewModel.toggleTrailerPlaying()
-                            } else {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Trailer not available for this title.",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (state.isTrailerPlaying) Icons.Filled.Pause else Icons.Filled.Movie,
-                                    contentDescription = "Trailer",
-                                    tint = GlassColors.AccentCyan,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (state.isTrailerPlaying) "Pause Trailer" else "Trailer",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-
-                        if (hasTrailerSource) {
-                            GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
-                                Icon(
-                                    imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                    contentDescription = if (state.isTrailerMuted) "Unmute Trailer" else "Mute Trailer",
-                                    tint = Color.White,
-                                    modifier = Modifier.padding(9.dp).size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Overview & Cast (Synopsis text + Horizontal LazyRow for Cast)
-            if (hasOverviewOrCast) {
-                item(key = "overview_and_cast") {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (!meta?.description.isNullOrBlank()) {
-                            GlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Overview", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text(meta?.description.orEmpty(), color = GlassColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
-                                    if (meta?.safeDirector?.isNotEmpty() == true) {
-                                        Text(
-                                            text = "Director: ${meta.safeDirector.joinToString(", ")}",
-                                            color = GlassColors.TextTertiary,
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (meta != null && meta.safeCast.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = "Cast & Filmography",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 20.dp),
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    itemsIndexed(
-                                        items = meta.safeCast.take(15),
-                                        key = { idx, actor -> "cast_${idx}_${actor.name}_${actor.character.orEmpty()}" },
-                                    ) { _, actor ->
-                                        CastChipCard(
-                                            actor = actor,
-                                            onClick = { viewModel.openActorCredits(actor) },
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
 
             // AZNude Full Movie & Actress Filmography Hub (Movie-Wise Categories + Separated Videos & Images)
             if (isAzNudeItem) {
@@ -858,7 +826,36 @@ fun DetailScreen(
                 )
             }
 
-            // 5. Seasons & Episodes (If series)
+            // Cast Row (tap an actor to see their filmography & bio)
+            if (meta != null && meta.safeCast.isNotEmpty()) {
+                item(key = "cast_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Cast & Filmography",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            itemsIndexed(
+                                items = meta.safeCast.take(15),
+                                key = { idx, actor -> "cast_${idx}_${actor.name}_${actor.character.orEmpty()}" },
+                            ) { _, actor ->
+                                CastChipCard(
+                                    actor = actor,
+                                    onClick = { viewModel.openActorCredits(actor) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Series Seasons & Episodes Selector (all seasons, Specials last)
             if (isSeriesContent) {
                 val seasons = sortSeasonsSpecialsLast(
                     (meta?.safeSeasons.orEmpty())
@@ -1760,7 +1757,7 @@ private fun sortSeasonsSpecialsLast(seasons: List<Season>): List<Season> =
     )
 
 private fun buildPlayTitle(baseTitle: String?, episodeLabel: String?): String {
-    val cleanBase = baseTitle?.takeIf { it.isNotBlank() } ?: "MyMovieHouse"
+    val cleanBase = baseTitle?.takeIf { it.isNotBlank() } ?: "My Movie House"
     return if (episodeLabel.isNullOrBlank()) cleanBase else "$cleanBase • $episodeLabel"
 }
 

@@ -143,11 +143,6 @@ object StremioAddonManager {
     suspend fun fetchAddonHomeCatalogs(forceRefresh: Boolean = false): List<Catalog> =
         client.fetchAddonHomeCatalogs(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
-    suspend fun fetchAddonHomeCatalogsForAddons(
-        addons: List<AddonConfig>,
-        forceRefresh: Boolean = false,
-    ): List<Catalog> = client.fetchAddonHomeCatalogs(addons, forceRefresh = forceRefresh)
-
     suspend fun fetchCatalog(
         addonId: String,
         type: String,
@@ -358,7 +353,7 @@ object StremioAddonManager {
         }
 
     suspend fun searchCinemeta(query: String): List<Meta> =
-        client.searchCinemeta(query)
+        searchEnabledAddons(query)
 
     suspend fun fetchCinemetaMeta(type: String, id: String): Meta? =
         client.fetchCinemetaMeta(type, id)
