@@ -401,37 +401,43 @@ open class HomeRepository {
             freshMs = PrefsStore.getCatalogFreshTtlMs(),
             staleMs = PrefsStore.getCatalogStaleTtlMs(),
         )
-        val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
-            key = searchKey,
-            kind = CacheKind.CATALOG,
-            ttl = ttl,
-            addonId = "search",
-            fetcher = { _ ->
-                val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
-                val tmdbDef = async {
-                    if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                        runCatching { tmdbClient.search(q) }.getOrDefault(emptyList())
-                    } else emptyList()
-                }
-                val mbDef = async {
-                    if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
-                        runCatching { MovieBoxDramachiClient.searchMovieBox(q) }.getOrDefault(emptyList())
-                    } else emptyList()
-                }
-                val drDef = async {
-                    if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
-                        runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
-                    } else emptyList()
-                }
-                val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
-                    .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
-                HttpCacheEngine.RawFetchPayload(
-                    body = HttpClients.gson.toJson(combined),
-                    isEmptyPayload = combined.isEmpty(),
-                )
-            },
-        )
-        cached?.value.orEmpty()
+        try {
+            val cached = HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+                key = searchKey,
+                kind = CacheKind.CATALOG,
+                ttl = ttl,
+                addonId = "search",
+                fetcher = { _ ->
+                    val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
+                    val tmdbDef = async {
+                        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                            runCatching { tmdbClient.search(q) }.getOrDefault(emptyList())
+                        } else emptyList()
+                    }
+                    val mbDef = async {
+                        if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
+                            runCatching { MovieBoxDramachiClient.searchMovieBox(q) }.getOrDefault(emptyList())
+                        } else emptyList()
+                    }
+                    val drDef = async {
+                        if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
+                            runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
+                        } else emptyList()
+                    }
+                    val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
+                        .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+                    HttpCacheEngine.RawFetchPayload(
+                        body = HttpClients.gson.toJson(combined),
+                        isEmptyPayload = combined.isEmpty(),
+                    )
+                },
+            )
+            cached?.value.orEmpty()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     open suspend fun fetchMeta(type: String, id: String): Meta =

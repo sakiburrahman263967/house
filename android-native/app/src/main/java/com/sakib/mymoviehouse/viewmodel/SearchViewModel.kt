@@ -6,12 +6,14 @@ import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.repository.HomeRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 data class DedicatedSearchUiState(
     val query: String = "",
@@ -30,6 +32,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
     val recentSearches: StateFlow<List<String>> = PrefsStore.recentSearches
 
     private var searchJob: Job? = null
+    private val searchRequestId = AtomicInteger(0)
 
     init {
         loadTrendingSuggestions()
@@ -37,8 +40,12 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
 
     private fun loadTrendingSuggestions() {
         viewModelScope.launch {
-            val trending = runCatching { repository.search("action") }.getOrDefault(emptyList())
-            _uiState.value = _uiState.value.copy(suggestedTrending = trending.take(12))
+            try {
+                val trending = repository.search("action")
+                _uiState.value = _uiState.value.copy(suggestedTrending = trending.take(8))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {}
         }
     }
 
@@ -57,10 +64,11 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
             return
         }
 
+        val reqId = searchRequestId.incrementAndGet()
         _uiState.value = _uiState.value.copy(isSearching = true)
         searchJob = viewModelScope.launch {
-            delay(280)
-            executeSearch(trimmed)
+            delay(250) // 250ms debounce
+            executeSearch(trimmed, reqId)
         }
     }
 
@@ -68,22 +76,27 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         searchJob?.cancel()
+        val reqId = searchRequestId.incrementAndGet()
         _uiState.value = _uiState.value.copy(query = trimmed, isSearching = true, error = null)
         searchJob = viewModelScope.launch {
-            executeSearch(trimmed)
+            executeSearch(trimmed, reqId)
         }
     }
 
-    private suspend fun executeSearch(trimmed: String) {
+    private suspend fun executeSearch(trimmed: String, reqId: Int) {
         try {
             val items = repository.search(trimmed)
+            if (reqId != searchRequestId.get()) return
             PrefsStore.addRecentSearch(trimmed)
             _uiState.value = _uiState.value.copy(
                 isSearching = false,
                 results = items,
                 error = null,
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
+            if (reqId != searchRequestId.get()) return
             _uiState.value = _uiState.value.copy(
                 isSearching = false,
                 error = ApiErrorParser.format(e, "Search failed"),
@@ -97,6 +110,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
 
     fun clearQuery() {
         searchJob?.cancel()
+        searchRequestId.incrementAndGet()
         _uiState.value = _uiState.value.copy(query = "", results = emptyList(), isSearching = false, error = null)
     }
 

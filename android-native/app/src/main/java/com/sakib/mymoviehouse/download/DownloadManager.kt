@@ -210,7 +210,12 @@ object DownloadManager {
     fun enqueueDownload(context: Context, item: DownloadItemEntity) {
         val appCtx = context.applicationContext
         val cleanUrl = item.streamUrl.trim()
-        AppLogger.dl("series-dl: hop=4 enqueueDownload id=${item.id} title=${item.title} host=${AppLogger.maskUrl(cleanUrl)}")
+        val isAzNude = cleanUrl.contains("aznude", true)
+        if (isAzNude) {
+            AppLogger.dl("aznude-dl: hop=1 enqueue id=${item.id} title=${item.title} host=${DownloadEngine.maskHostName(cleanUrl)}")
+        } else {
+            AppLogger.dl("series-dl: hop=4 enqueueDownload id=${item.id} title=${item.title} host=${AppLogger.maskUrl(cleanUrl)}")
+        }
         scope.launch {
             try {
                 val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
@@ -745,10 +750,14 @@ object DownloadManager {
         val cleanTitle = DownloadEngine.cleanFilename(safeTitle)
         val cleanQuality = DownloadEngine.cleanFilename(stream.qualityBadge).ifBlank { "HD" }
         val cleanHost = DownloadEngine.maskHostName(stream.playableUrl)
-        val itemId = UUID.randomUUID().toString()
+        val isAzNude = stream.playableUrl.contains("aznude", true) || stream.addonId.contains("aznude", true)
+        val urlHash = Math.abs(stream.playableUrl.hashCode()).toString(16).take(6)
+        val itemId = if (isAzNude) "aznude_${urlHash}_${UUID.randomUUID().toString().take(4)}" else UUID.randomUUID().toString()
         val shortId = itemId.take(6)
 
-        val fileBaseName = if (normalizedType == "series" && seasonNumber != null && episodeNumber != null) {
+        val fileBaseName = if (isAzNude) {
+            "${cleanTitle}_${cleanQuality}_$urlHash"
+        } else if (normalizedType == "series" && seasonNumber != null && episodeNumber != null) {
             "${cleanTitle}_S${seasonNumber}E${episodeNumber}_${cleanQuality}"
         } else {
             "${cleanTitle}_${cleanQuality}"

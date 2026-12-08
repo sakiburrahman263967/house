@@ -421,12 +421,6 @@ fun SpatialBrandingFooter(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            Text(
-                text = "Designed & Developed by Sakibur Rahman",
-                color = GlassColors.TextTertiary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }

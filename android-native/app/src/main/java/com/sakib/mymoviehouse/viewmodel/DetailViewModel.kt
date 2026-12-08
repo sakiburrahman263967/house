@@ -412,6 +412,14 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         }
     }
 
+    fun toggleTrailerPlaying() {
+        if (_uiState.value.isTrailerPlaying) {
+            pauseTrailer()
+        } else {
+            resumeTrailerIfReady()
+        }
+    }
+
     fun onLifecycleResume(isDataSaver: Boolean) {
         allowTrailerAutoplay = !isDataSaver && PrefsStore.isAutoplayTrailers()
         _uiState.value = _uiState.value.copy(isTrailerMuted = PrefsStore.isTrailerSoundMuted())

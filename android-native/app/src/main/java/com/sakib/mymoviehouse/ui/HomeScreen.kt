@@ -152,24 +152,11 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = "My-Movie-House",
+                        text = "MyMovieHouse",
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Black,
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(GlassColors.Accent.copy(alpha = 0.22f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "Curated by Sakibur Rahman",
-                            color = GlassColors.AccentCyan,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
