@@ -872,6 +872,7 @@ object LocalSourcesStore {
     const val PROVIDER_BDIX_FTP = "direct-bdix-ftp"
     const val PROVIDER_EMBY_SERVERS = "direct-emby"
     const val PROVIDER_CUSTOM_FTP = "direct-custom-ftp"
+    const val PROVIDER_ADULT_SCRAPERS = "direct-adult-scrapers"
 
     val DEFAULT_DIRECT_PROVIDERS = listOf(
         PROVIDER_MOVIEBOX,
@@ -879,6 +880,7 @@ object LocalSourcesStore {
         PROVIDER_BDIX_FTP,
         PROVIDER_EMBY_SERVERS,
         PROVIDER_CUSTOM_FTP,
+        PROVIDER_ADULT_SCRAPERS,
     )
 
     val DEFAULT_FTP_SERVERS = listOf(
