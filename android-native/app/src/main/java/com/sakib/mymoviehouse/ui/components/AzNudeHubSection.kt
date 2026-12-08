@@ -37,8 +37,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoLibrary
-import com.sakib.mymoviehouse.data.remote.ResolvedStream
-import com.sakib.mymoviehouse.download.DownloadManager
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -1093,7 +1091,6 @@ fun AzNudePhotoLightboxDialog(
                                         rawUrl = imgUrl,
                                         playableUrl = imgUrl,
                                         headers = emptyMap(),
-                                        headersJson = "",
                                         preferLibVlc = false,
                                         isPlayable = true,
                                         isEmbed = false,

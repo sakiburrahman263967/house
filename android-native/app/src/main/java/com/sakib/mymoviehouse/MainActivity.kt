@@ -495,9 +495,9 @@ class MainActivity : ComponentActivity() {
                                     completed.filter { item ->
                                         item.type.equals("image", ignoreCase = true) ||
                                             item.containerFormat.uppercase(java.util.Locale.US) in setOf("JPG", "JPEG", "PNG", "WEBP", "GIF") ||
-                                            (item.finalPath ?: item.targetFilePath).lowercase(java.util.Locale.US).let {
-                                                it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") ||
-                                                    it.endsWith(".webp") || it.endsWith(".gif")
+                                            (item.finalPath ?: item.targetFilePath).lowercase(java.util.Locale.US).let { path ->
+                                                path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") ||
+                                                    path.endsWith(".webp") || path.endsWith(".gif")
                                             }
                                     }
                                 }
