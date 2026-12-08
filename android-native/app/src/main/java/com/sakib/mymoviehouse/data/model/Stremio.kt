@@ -65,7 +65,10 @@ data class Catalog(
             val adultProviderKeywords = listOf(
                 "cxxx", "porn", "xvideo", "xnxx", "jav", "superjav",
                 "hentai", "cam4", "ptube", "eporner", "xhamster", "perverzija",
-                "actionview", "desisins", "film1k", "aznude", "faphouse", "adulttime", "javguru", "erotic", "nsfw"
+                "actionview", "desisins", "film1k", "aznude", "faphouse", "adulttime",
+                "javguru", "erotic", "nsfw", "ullu", "altt", "altbalaji", "vivamax",
+                "kooku", "desiflix", "neonx", "moodx", "hotx", "hulchul", "primeflix",
+                "nueflicks", "boomex", "showx", "18+"
             )
             val isProviderAdult = adultProviderKeywords.any { addonLower.contains(it) || catIdLower.contains(it) }
             val hasAdultGenre = safeGenres.any { it.equals("Adult", true) || it.equals("XXX", true) || it.equals("18+", true) || it.equals("NSFW", true) || it.equals("Erotica", true) }
@@ -761,10 +764,22 @@ data class CloudStreamPreset(
 
 val PRESET_CLOUDSTREAM_REPOS = listOf(
     CloudStreamPreset(
-        name = "Redowan's CloudStream (BDIX & South Asia)",
-        description = "DhakaFlix, ICC FTP, MoviesFlix, EmwBD, Mp4Moviez, 9kMovies & fast BDIX mirrors.",
+        name = "Redowan's CloudStream (BDIX & Ullu)",
+        description = "Ullu, DhakaFlix, ICC FTP, MoviesFlix, EmwBD, Mp4Moviez, 9kMovies & fast BDIX mirrors.",
         url = "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json",
-        badge = "BDIX & Bangla",
+        badge = "BDIX & Ullu",
+    ),
+    CloudStreamPreset(
+        name = "re-3arabi (Arabic & Turkish)",
+        description = "Arabic, Turkish & regional drama, series and movie CloudStream extensions.",
+        url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo",
+        badge = "Arabic & Turkish",
+    ),
+    CloudStreamPreset(
+        name = "Kekik CloudStream (Turkish)",
+        description = "Turkish movies, diziler, anime & regional CloudStream providers.",
+        url = "https://raw.githubusercontent.com/keyiflerolsun/Kekik-cloudstream/master/repo.json",
+        badge = "Turkish",
     ),
     CloudStreamPreset(
         name = "Phisher CloudStream Extensions",

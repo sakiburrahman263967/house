@@ -70,6 +70,12 @@ object DirectSiteScrapers {
             pName.contains("xxx") || pName.contains("cxxx") || pName.contains("adult") ||
             pName.contains("jav") || pName.contains("perverzija") || pName.contains("actionview") ||
             pName.contains("desisins") || pName.contains("film1k") || pName.contains("aznude") ||
+            pName.contains("ullu") || pName.contains("altt") || pName.contains("altbalaji") ||
+            pName.contains("vivamax") || pName.contains("kooku") || pName.contains("desiflix") ||
+            pName.contains("neonx") || pName.contains("moodx") || pName.contains("hotx") ||
+            pName.contains("hulchul") || pName.contains("prime flix") || pName.contains("primeflix") ||
+            pName.contains("nueflicks") || pName.contains("boomex") || pName.contains("showx") ||
+            pName.contains("faphouse") || pName.contains("erotic") || pName.contains("18+") ||
             pTypes.any { it.equals("NSFW", true) } || Regex("cxxx|nsfw", RegexOption.IGNORE_CASE).containsMatchIn(pRepo)
 
         if (isAdult) {
@@ -109,19 +115,32 @@ object DirectSiteScrapers {
 
             val nicheQuery = searchQuery.ifBlank {
                 when {
-                    pName.contains("desi") || pName.contains("indian") -> "indian"
+                    pName.contains("ullu") || pName.contains("altt") || pName.contains("altbalaji") ||
+                        pName.contains("kooku") || pName.contains("desiflix") || pName.contains("neonx") ||
+                        pName.contains("moodx") || pName.contains("hotx") || pName.contains("hulchul") ||
+                        pName.contains("prime") || pName.contains("nueflicks") || pName.contains("boomex") ||
+                        pName.contains("showx") || pName.contains("desi") || pName.contains("indian") -> "indian"
+                    pName.contains("vivamax") || pName.contains("asian") -> "asian"
                     pName.contains("hentai") || pName.contains("anime") -> "hentai"
                     pName.contains("allporn") -> "hd"
                     pName.contains("porn4fans") -> "verified"
                     pName.contains("cam4") -> "cam"
-                    pName.contains("asian") -> "asian"
+                    pName.contains("faphouse") -> "hd"
+                    pName.contains("adult time") || pName.contains("adulttime") -> "popular"
                     else -> {
                         val keys = listOf("popular", "hd", "trending", "top", "new", "viral", "cinema")
                         keys[abs((pName + plugin.pluginKey).hashCode()) % keys.size]
                     }
                 }
             }
-            return scrapeEpornerCatalog(nicheQuery, reqPage)
+            val itemType = if (type == "series" || type == "tv") "series" else "movie"
+            return scrapeEpornerCatalog(nicheQuery, reqPage).map { m ->
+                m.copy(
+                    type = itemType,
+                    addonId = "cloudstream-${plugin.pluginKey}",
+                    addonName = "[CloudStream] ${plugin.name}",
+                )
+            }
         }
 
         if (searchQuery.isNotBlank()) {

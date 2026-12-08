@@ -171,13 +171,16 @@ object StreamUrlResolver {
         }
 
         val isTorrent = stream.isTorrent == true || hash != null || copyableLink.startsWith("magnet:", ignoreCase = true)
-        val isYoutube = !isTorrent && (
+        val isHttpUrl = copyableLink.startsWith("http://", ignoreCase = true) || copyableLink.startsWith("https://", ignoreCase = true)
+        val isFtpUrl = copyableLink.startsWith("ftp://", ignoreCase = true)
+        val isDirectNonYoutubeHttp = isHttpUrl &&
+            !copyableLink.contains("youtube.com/", ignoreCase = true) &&
+            !copyableLink.contains("youtu.be/", ignoreCase = true)
+        val isYoutube = !isTorrent && !isDirectNonYoutubeHttp && (
             ytKey != null ||
                 copyableLink.contains("youtube.com/", ignoreCase = true) ||
                 copyableLink.contains("youtu.be/", ignoreCase = true)
             )
-        val isHttpUrl = copyableLink.startsWith("http://", ignoreCase = true) || copyableLink.startsWith("https://", ignoreCase = true)
-        val isFtpUrl = copyableLink.startsWith("ftp://", ignoreCase = true)
 
         val isEmby = isEmbySource(stream)
         val isCustomFtp = isCustomFtpSource(stream) || isEmby || isFtpUrl

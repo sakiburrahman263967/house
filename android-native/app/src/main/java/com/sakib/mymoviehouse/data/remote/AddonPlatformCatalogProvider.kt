@@ -33,6 +33,31 @@ object AddonPlatformCatalogProvider {
         builtin = true,
     )
 
+    private val preferredCatalogAddonIds = listOf(
+        "cinemeta",
+        "streaming-catalogs-plus",
+        "aiometadata",
+        "hoichoi-omni",
+        "dhakastremio",
+        "dstremio",
+        "cstremio",
+        "bangla-streams",
+    )
+
+    private val subtitleOrUtilityAddonIds = setOf(
+        "opensubtitles-v3",
+        "gtsubs-translate",
+        "subdl",
+        "anysubs",
+        "subsource",
+        "community-subtitles",
+        "youtubio",
+    )
+
+    private val adultAddonKeywords = listOf(
+        "roxxy", "porn", "onlyporn", "tb-adult", "hentai", "onlyfans", "xxx", "nsfw", "18+"
+    )
+
     private val platformAliases: Map<String, List<String>> = mapOf(
         "hbo" to listOf("hbo", "max", "warner", "dc"),
         "netflix" to listOf("netflix", "nflx"),
@@ -43,39 +68,98 @@ object AddonPlatformCatalogProvider {
         "hulu" to listOf("hulu"),
         "paramount" to listOf("paramount", "showtime"),
         "peacock" to listOf("peacock", "nbc"),
-        "sony" to listOf("sonyliv", "sony"),
-        "hotstar" to listOf("hotstar", "jiohotstar", "jio"),
-        "zee5" to listOf("zee5", "zee"),
-        "hoichoi" to listOf("hoichoi", "bengali", "bangla"),
+        "ytpremium" to listOf("youtube"),
+        "jiohotstar" to listOf("hotstar", "jiohotstar", "jio", "hindi"),
+        "sonyliv" to listOf("sonyliv", "sony", "hindi"),
+        "zee5" to listOf("zee5", "zee", "hindi"),
+        "hoichoi-in" to listOf("hoichoi", "bengali", "bangla"),
+        "hoichoi-bd" to listOf("hoichoi", "bengali", "bangla"),
+        "aha" to listOf("aha", "telugu"),
+        "sunnxt" to listOf("sun", "tamil"),
+        "mxplayer" to listOf("mx", "hindi"),
+        "lionsgate" to listOf("lionsgate"),
+        "manorama" to listOf("manorama", "malayalam"),
+        "erosnow" to listOf("eros", "bollywood", "hindi"),
         "chorki" to listOf("chorki", "bengali", "bangla"),
-        "bongo" to listOf("bongo", "bengali", "bangla"),
+        "bongobd" to listOf("bongo", "bengali", "bangla"),
+        "bioscope" to listOf("bioscope", "bengali", "bangla"),
+        "toffee" to listOf("toffee", "bengali", "bangla"),
+        "binge" to listOf("binge", "bengali", "bangla"),
+        "tamasha" to listOf("tamasha", "urdu", "pakistan"),
+        "tapmad" to listOf("tapmad", "pakistan"),
+        "urduflix" to listOf("urduflix", "urdu"),
         "ullu" to listOf("ullu", "hindi"),
-        "altbalaji" to listOf("altbalaji", "alt", "hindi"),
-        "kukufm" to listOf("kuku", "hindi"),
-        "mubi" to listOf("mubi", "indie"),
+        "altt" to listOf("altbalaji", "altt", "hindi"),
+        "vivamax" to listOf("vivamax", "tagalog"),
         "crunchyroll" to listOf("crunchyroll", "anime"),
     )
 
-    suspend fun fetchTrendingCatalogsForHero(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
-        val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
-        val addonRows = if (enabledAddons.isNotEmpty()) {
-            runCatching { client.fetchAddonHomeCatalogs(enabledAddons, forceRefresh = forceRefresh) }
-                .getOrDefault(emptyList())
-                .filter { it.safeItems.isNotEmpty() }
-        } else emptyList()
+    private fun isAdultAddon(addon: AddonConfig): Boolean {
+        val hay = "${addon.id} ${addon.name}".lowercase()
+        return adultAddonKeywords.any { hay.contains(it) }
+    }
 
-        if (addonRows.any { row -> row.safeItems.any { !it.bestBackdrop.isNullOrBlank() } }) {
-            return@coroutineScope addonRows
+    private fun selectCatalogCapableAddons(
+        includeAdult: Boolean = false,
+        maxCount: Int = 4,
+    ): List<AddonConfig> {
+        val enabled = LocalSourcesStore.getAddons().filter { addon ->
+            addon.enabled &&
+                addon.id !in subtitleOrUtilityAddonIds &&
+                (includeAdult || !isAdultAddon(addon))
         }
+        val prioritized = enabled.sortedBy { addon ->
+            val idx = preferredCatalogAddonIds.indexOf(addon.id)
+            if (idx >= 0) idx else 100
+        }
+        return prioritized.take(maxCount)
+    }
 
+    suspend fun fetchTrendingCatalogsForHero(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
+        val catalogAddons = selectCatalogCapableAddons(includeAdult = false, maxCount = 4)
         val cinemetaMovies = async {
-            runCatching { client.fetchCatalogItems(cinemetaAddon, "movie", "top", forceRefresh = forceRefresh) }
+            val sourceAddon = catalogAddons.firstOrNull { it.id == "cinemeta" } ?: cinemetaAddon
+            runCatching { client.fetchCatalogItems(sourceAddon, "movie", "top", forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
         }
         val cinemetaSeries = async {
-            runCatching { client.fetchCatalogItems(cinemetaAddon, "series", "top", forceRefresh = forceRefresh) }
+            val sourceAddon = catalogAddons.firstOrNull { it.id == "cinemeta" } ?: cinemetaAddon
+            runCatching { client.fetchCatalogItems(sourceAddon, "series", "top", forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
         }
+        val extraAddonRows = catalogAddons
+            .filter { it.id != "cinemeta" }
+            .take(3)
+            .map { addon ->
+                async {
+                    val manifest = runCatching { client.fetchManifest(addon, forceRefresh = forceRefresh) }.getOrNull()
+                        ?: return@async emptyList()
+                    val trendingDefs = manifest.safeCatalogs
+                        .filter { !it.hasRequiredExtra }
+                        .filterNot { it.isAdult }
+                        .sortedByDescending { cat ->
+                            val hay = "${cat.id} ${cat.name}".lowercase()
+                            when {
+                                hay.contains("trending") || hay.contains("featured") || hay.contains("popular") || hay == "top" -> 2
+                                else -> 1
+                            }
+                        }
+                        .take(2)
+                    trendingDefs.map { cat ->
+                        async {
+                            val items = runCatching {
+                                client.fetchCatalogItems(addon, cat.type, cat.id, forceRefresh = forceRefresh)
+                            }.getOrDefault(emptyList()).take(20)
+                            cat.copy(
+                                addonId = addon.id,
+                                addonName = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name,
+                                sourceType = "stremio",
+                                items = items,
+                            )
+                        }
+                    }.awaitAll().filter { it.safeItems.isNotEmpty() && !it.isAdult }
+                }
+            }
 
         val rows = buildList {
             val m = cinemetaMovies.await().take(20)
@@ -108,8 +192,29 @@ object AddonPlatformCatalogProvider {
                     )
                 )
             }
+            addAll(extraAddonRows.awaitAll().flatten())
+        }.distinctBy { it.catalogKey }
+
+        if (rows.any { r -> r.safeItems.any { !it.bestBackdrop.isNullOrBlank() } }) {
+            return@coroutineScope rows
         }
-        (addonRows + rows).distinctBy { it.catalogKey }
+
+        // CloudStream / MovieBox / Dramachi zero-key fallback if Stremio/Cinemeta unreachable
+        val mbItems = if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
+            runCatching { MovieBoxDramachiClient.searchMovieBox("top") }.getOrDefault(emptyList())
+        } else emptyList()
+        if (mbItems.isNotEmpty()) {
+            return@coroutineScope rows + Catalog(
+                addonId = "direct-moviebox",
+                addonName = "MovieBox",
+                sourceType = "direct",
+                id = "trending",
+                type = "movie",
+                name = "Featured",
+                items = mbItems.take(15),
+            )
+        }
+        rows
     }
 
     suspend fun fetchPlatformCategoriesProgressive(
@@ -187,7 +292,7 @@ object AddonPlatformCatalogProvider {
             forceRefresh = forceRefresh,
             fetcher = { _ ->
                 val pool = addonPool ?: collectPlatformPoolFromAddons(platformName, category, platformId, forceRefresh)
-                val items = resolveItemsForCategoryDef(def, platformName, category, pool, forceRefresh)
+                val items = resolveItemsForCategoryDef(def, platformName, category, platformId, pool, forceRefresh)
                 val catalog = Catalog(
                     addonId = "addon-platform-${optId.ifBlank { normKey }}",
                     addonName = platformName,
@@ -218,7 +323,17 @@ object AddonPlatformCatalogProvider {
         platformId: String?,
         forceRefresh: Boolean,
     ): List<Meta> = coroutineScope {
-        val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
+        if (AdultPlatformCatalogHelper.isAdultPlatformRequest(platformName, category, platformId)) {
+            return@coroutineScope AdultPlatformCatalogHelper.fetchAdultPlatformPool(
+                platformName = platformName,
+                platformId = platformId,
+                client = client,
+                tmdbClient = TmdbClient(),
+                forceRefresh = forceRefresh,
+            )
+        }
+        val isAdultPlatform = category.equals("adult", true)
+        val catalogAddons = selectCatalogCapableAddons(includeAdult = isAdultPlatform, maxCount = 4)
         val tokens = buildSet {
             add(platformName.lowercase().trim())
             platformId?.lowercase()?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -227,9 +342,10 @@ object AddonPlatformCatalogProvider {
         }
 
         val matchingAddonItems = async {
-            if (enabledAddons.isEmpty()) return@async emptyList<Meta>()
-            val defs = runCatching { client.fetchAllCatalogDefinitions(enabledAddons, forceRefresh = forceRefresh) }
+            if (catalogAddons.isEmpty()) return@async emptyList<Meta>()
+            val defs = runCatching { client.fetchAllCatalogDefinitions(catalogAddons, forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
+                .filter { isAdultPlatform || !it.isAdult }
             val matched = defs.filter { def ->
                 val hay = "${def.name} ${def.id} ${def.addonName.orEmpty()}".lowercase()
                 tokens.any { tok -> tok.length >= 2 && hay.contains(tok) }
@@ -237,7 +353,7 @@ object AddonPlatformCatalogProvider {
             if (matched.isEmpty()) return@async emptyList<Meta>()
             matched.map { def ->
                 async {
-                    val addon = enabledAddons.firstOrNull { it.id == def.addonId } ?: return@async emptyList()
+                    val addon = catalogAddons.firstOrNull { it.id == def.addonId } ?: return@async emptyList()
                     runCatching { client.fetchCatalogItems(addon, def.type, def.id, forceRefresh = forceRefresh) }
                         .getOrDefault(emptyList())
                 }
@@ -245,24 +361,24 @@ object AddonPlatformCatalogProvider {
         }
 
         val addonSearchItems = async {
-            if (enabledAddons.isEmpty()) return@async emptyList<Meta>()
-            runCatching { client.searchEnabledAddons(enabledAddons, platformName) }.getOrDefault(emptyList())
+            if (catalogAddons.isEmpty()) return@async emptyList<Meta>()
+            runCatching { client.searchEnabledAddons(catalogAddons, platformName) }.getOrDefault(emptyList())
         }
 
         val regionalOrAdultExtra = async {
-            val isBangla = category.equals("bd", true) || platformId in setOf("chorki", "hoichoi", "bongo")
-            val isAdult = category.equals("adult", true)
+            val isBangla = category.equals("bd", true) || platformId in setOf("chorki", "hoichoi-bd", "hoichoi-in", "bongobd", "bioscope", "toffee", "binge")
+            val isIndia = category.equals("india", true)
+            val isPakistan = category.equals("pk", true)
             val isAnime = platformId.equals("crunchyroll", true)
             val query = when {
-                isAdult -> "adult"
+                isAdultPlatform -> platformName
                 isBangla -> "bengali"
+                isIndia -> "hindi"
+                isPakistan -> "urdu"
                 isAnime -> "anime"
                 else -> platformName
             }
-            val direct = if (enabledAddons.isNotEmpty()) emptyList() else runCatching {
-                client.searchCinemeta(query)
-            }.getOrDefault(emptyList())
-            direct
+            runCatching { client.searchCinemeta(query) }.getOrDefault(emptyList())
         }
 
         (matchingAddonItems.await() + addonSearchItems.await() + regionalOrAdultExtra.await())
@@ -273,11 +389,22 @@ object AddonPlatformCatalogProvider {
         def: TmdbClient.PlatformCategoryDef,
         platformName: String,
         category: String?,
+        platformId: String?,
         platformPool: List<Meta>,
         forceRefresh: Boolean,
     ): List<Meta> {
+        if (AdultPlatformCatalogHelper.isAdultPlatformRequest(platformName, category, platformId)) {
+            return AdultPlatformCatalogHelper.resolveAdultCategoryItems(
+                def = def,
+                platformName = platformName,
+                platformId = platformId,
+                platformPool = platformPool,
+                tmdbClient = TmdbClient(),
+            )
+        }
         val targetType = if (def.type == "series" || def.type == "tv") "series" else "movie"
         val genreKeyword = genreFilterForDef(def.id)
+        val isAdultPlatform = category.equals("adult", true)
 
         // 1. Filter platform-specific pool items by type and category genre when available
         val poolForType = platformPool.filter { m ->
@@ -292,18 +419,13 @@ object AddonPlatformCatalogProvider {
         val extra = buildMap<String, String> {
             genreKeyword?.firstOrNull()?.let { put("genre", it) }
         }
-        val catalogId = when (def.id) {
-            "top_movies", "top_series", "featured" -> "top"
-            else -> "top"
-        }
-
-        val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
-        val addonItems = if (enabledAddons.isNotEmpty()) {
+        val catalogAddons = selectCatalogCapableAddons(includeAdult = isAdultPlatform, maxCount = 3)
+        val addonItems = if (catalogAddons.isNotEmpty()) {
             coroutineScope {
-                enabledAddons.take(3).map { addon ->
+                catalogAddons.map { addon ->
                     async {
                         runCatching {
-                            client.fetchCatalogItems(addon, targetType, catalogId, extra = extra, forceRefresh = forceRefresh)
+                            client.fetchCatalogItems(addon, targetType, "top", extra = extra, forceRefresh = forceRefresh)
                         }.getOrDefault(emptyList())
                     }
                 }.awaitAll().flatten()
@@ -324,7 +446,6 @@ object AddonPlatformCatalogProvider {
         val pageSliceOffset = categoryOffset(def.id, platformName)
         val merged = (poolForType + addonItems + rotateList(cinemetaItems, pageSliceOffset))
             .filter { m ->
-                val isAdultPlatform = category.equals("adult", true)
                 isAdultPlatform || m.safeGenres.none { it.equals("Adult", ignoreCase = true) }
             }
             .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }

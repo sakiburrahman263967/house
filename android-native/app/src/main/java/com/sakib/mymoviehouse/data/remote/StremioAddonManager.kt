@@ -143,6 +143,11 @@ object StremioAddonManager {
     suspend fun fetchAddonHomeCatalogs(forceRefresh: Boolean = false): List<Catalog> =
         client.fetchAddonHomeCatalogs(LocalSourcesStore.getAddons(), forceRefresh = forceRefresh)
 
+    suspend fun fetchAddonHomeCatalogsForAddons(
+        addons: List<AddonConfig>,
+        forceRefresh: Boolean = false,
+    ): List<Catalog> = client.fetchAddonHomeCatalogs(addons, forceRefresh = forceRefresh)
+
     suspend fun fetchCatalog(
         addonId: String,
         type: String,

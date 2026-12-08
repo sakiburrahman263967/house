@@ -302,7 +302,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                     val effectiveKeys = if (hasSaved) {
                         savedSections.toSet()
                     } else {
-                        browseable.filterNot { isAdultCatalogDef(it) }.take(12).map { it.catalogKey }.toSet()
+                        emptySet()
                     }
                     val defaultExpanded = browseable.map { catalogGroupName(it) }.distinct().take(1).toSet()
                     val addons = runCatching { repository.fetchAddons() }.getOrDefault(emptyList())
@@ -946,11 +946,7 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
     }
 
     fun resetDefaultSections() {
-        val defaults = _uiState.value.allCatalogs
-            .filterNot { isAdultCatalogDef(it) }
-            .take(12)
-            .map { it.catalogKey }
-        persistSections(defaults.toSet(), defaults)
+        persistSections(emptySet(), emptyList())
     }
 
     fun disableAllSections() {

@@ -79,6 +79,7 @@ import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
+import com.sakib.mymoviehouse.data.remote.AdultPlatformCatalogHelper
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.LandscapePlatformCard
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
@@ -126,6 +127,8 @@ fun HomeScreen(
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val explorerState by viewModel.explorerState.collectAsStateWithLifecycle()
     val repoGroupModal by viewModel.repoGroupModal.collectAsStateWithLifecycle()
+    val adultConfirmed by viewModel.adultConfirmed.collectAsStateWithLifecycle()
+    val showAdultAgePrompt by viewModel.showAdultAgePrompt.collectAsStateWithLifecycle()
     val appContext = LocalContext.current.applicationContext
 
     LaunchedEffect(Unit) {
@@ -348,14 +351,16 @@ fun HomeScreen(
                         }
                     }
 
-                    // Streaming Platforms Shelf (HBO Max first; categories load lazily only after tapping a platform)
+                    // Streaming Platforms Shelf (HBO Max first; auto-loads all 12 HBO rows on launch)
                     item(key = "streaming_platforms") {
                         StreamingPlatformsSection(
                             state = platformState,
                             allPlatforms = allPlatforms,
+                            adultConfirmed = adultConfirmed,
                             onSelectCategory = { viewModel.selectPlatformCategory(it) },
                             onSelectPlatform = { viewModel.selectPlatform(it) },
                             onRetryCategory = { viewModel.retryPlatformCategory(it) },
+                            onUnlockAdult = { viewModel.requestUnlockAdultSection() },
                             onRemoveCustom = { viewModel.removeCustomPlatform(it) },
                             onOpenAddModal = { viewModel.openAddPlatformDialog() },
                             onOpenFullModal = { viewModel.openPlatformModal() },
@@ -405,8 +410,8 @@ fun HomeScreen(
                         }
                     }
 
-                    // Catalog Rows (or clean empty prompt when no Stremio addon catalogs exist)
-                    if (s.rows.isEmpty()) {
+                    // Catalog Rows (shown when enabled in Settings or when browsing Movies/Series/Adult/CloudStream filters)
+                    if (s.rows.isEmpty() && categoryFilter != HomeCategoryFilter.ALL) {
                         item(key = "empty_addon_catalogs") {
                             GlassCard(
                                 modifier = Modifier
@@ -479,6 +484,45 @@ fun HomeScreen(
             onDismiss = { viewModel.closeAddPlatformDialog() },
             onCreate = { name, cat, badge, hex ->
                 viewModel.addCustomPlatform(name, cat, badge, hex)
+            },
+        )
+    }
+
+    // ─── 18+ Adult Age Verification Dialog ───
+    if (showAdultAgePrompt) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissAdultAgePrompt() },
+            containerColor = Color(0xFF0E1629),
+            titleContentColor = Color.White,
+            textContentColor = GlassColors.TextSecondary,
+            title = {
+                Text(
+                    text = "18+ Adult Content Verification",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 17.sp,
+                )
+            },
+            text = {
+                Text(
+                    text = "You must confirm that you are 18 years or older to browse Adult (18+) platforms (Ullu, ALTT, Film1K, AzNude, etc.) and load their category rows.",
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                AccentPillButton(onClick = { viewModel.confirmAdultAgeGate() }) {
+                    Text(
+                        text = "Confirm (18+)",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissAdultAgePrompt() }) {
+                    Text("Cancel", color = GlassColors.TextSecondary)
+                }
             },
         )
     }
@@ -999,9 +1043,11 @@ private fun ContinueWatchingRow(
 private fun StreamingPlatformsSection(
     state: PlatformShelfState,
     allPlatforms: List<PlatformPreset>,
+    adultConfirmed: Boolean,
     onSelectCategory: (String) -> Unit,
     onSelectPlatform: (PlatformPreset) -> Unit,
     onRetryCategory: (String) -> Unit,
+    onUnlockAdult: () -> Unit,
     onRemoveCustom: (String) -> Unit,
     onOpenAddModal: () -> Unit,
     onOpenFullModal: () -> Unit,
@@ -1141,6 +1187,13 @@ private fun StreamingPlatformsSection(
         }
 
         val infoMsg = state.infoMessage
+        val isAdultNeedsConfirm = !adultConfirmed && (
+            state.category == "adult" || AdultPlatformCatalogHelper.isAdultPlatformRequest(
+                platformName = state.selectedPlatform.name,
+                category = state.selectedPlatform.category,
+                platformId = state.selectedPlatform.id,
+            )
+            )
         if (!infoMsg.isNullOrBlank()) {
             GlassCard(
                 modifier = Modifier
@@ -1150,11 +1203,24 @@ private fun StreamingPlatformsSection(
                 contentPadding = 12.dp,
                 borderColor = GlassColors.Accent.copy(alpha = 0.45f),
             ) {
-                Text(
-                    text = infoMsg,
-                    color = GlassColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = infoMsg,
+                        color = GlassColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                    if (isAdultNeedsConfirm) {
+                        AccentPillButton(onClick = onUnlockAdult) {
+                            Text(
+                                text = "Unlock 18+ Section",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
             }
         } else if (!state.hasUserSelectedPlatform) {
             GlassCard(

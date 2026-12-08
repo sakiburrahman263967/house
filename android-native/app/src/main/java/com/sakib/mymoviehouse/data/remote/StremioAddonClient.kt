@@ -363,7 +363,7 @@ class StremioAddonClient {
                     async {
                         try {
                             val cleanType = URLEncoder.encode(cat.type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
-                            val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20")
+                            val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20").replace("%3A", ":")
                             HttpClients.getJson<CatalogResponse>(
                                 "$base/catalog/$cleanType/$cleanCatId/search=$encoded.json"
                             )?.metas.orEmpty().map { m ->
