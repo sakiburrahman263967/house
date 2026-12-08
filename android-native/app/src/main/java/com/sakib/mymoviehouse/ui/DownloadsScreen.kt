@@ -25,8 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -104,6 +108,20 @@ enum class DownloadTab(val label: String) {
     COMPLETED("Completed"),
 }
 
+enum class CompletedMediaFilter(val label: String) {
+    ALL("All"),
+    VIDEOS("Videos"),
+    IMAGES("Images"),
+}
+
+private fun DownloadItemEntity.isImageMedia(): Boolean {
+    if (type.equals("image", ignoreCase = true)) return true
+    if (containerFormat.uppercase(Locale.US) in setOf("JPG", "JPEG", "PNG", "WEBP", "GIF")) return true
+    val lower = (finalPath ?: targetFilePath).lowercase(Locale.US)
+    return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
+        lower.endsWith(".webp") || lower.endsWith(".gif")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
@@ -111,12 +129,17 @@ fun DownloadsScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    onOpenImageViewer: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(DownloadTab.DOWNLOADING) }
+    var completedFilter by remember { mutableStateOf(CompletedMediaFilter.ALL) }
 
     val activeDownloads by DownloadManager.observeActiveDownloads(context).collectAsStateWithLifecycle(emptyList())
     val completedDownloads by DownloadManager.observeCompletedDownloads(context).collectAsStateWithLifecycle(emptyList())
+    val completedImages = remember(completedDownloads) {
+        completedDownloads.filter { it.isImageMedia() }
+    }
     val speedMap by DownloadManager.speedMap.collectAsStateWithLifecycle()
     val networkSpeedMap by DownloadManager.networkSpeedMap.collectAsStateWithLifecycle()
     val connectionsMap by DownloadManager.connectionsMap.collectAsStateWithLifecycle()
@@ -546,8 +569,48 @@ fun DownloadsScreen(
             }
         }
 
+        // Completed Media Type Filter Chips (All | Videos | Images)
+        if (selectedTab == DownloadTab.COMPLETED) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CompletedMediaFilter.entries.forEach { f ->
+                    val selected = completedFilter == f
+                    val fCount = when (f) {
+                        CompletedMediaFilter.ALL -> completedDownloads.size
+                        CompletedMediaFilter.VIDEOS -> completedDownloads.count { !it.isImageMedia() }
+                        CompletedMediaFilter.IMAGES -> completedImages.size
+                    }
+                    GlassPillButton(
+                        onClick = { completedFilter = f },
+                        containerColor = if (selected) GlassColors.AccentCyan.copy(alpha = 0.24f) else GlassColors.GlassFill,
+                        borderColor = if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                    ) {
+                        Text(
+                            text = "${f.label} ($fCount)",
+                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Main List Content
-        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) activeDownloads else completedDownloads
+        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) {
+            activeDownloads
+        } else {
+            when (completedFilter) {
+                CompletedMediaFilter.ALL -> completedDownloads
+                CompletedMediaFilter.VIDEOS -> completedDownloads.filterNot { it.isImageMedia() }
+                CompletedMediaFilter.IMAGES -> completedImages
+            }
+        }
 
         if (currentItems.isEmpty()) {
             Box(
@@ -567,7 +630,12 @@ fun DownloadsScreen(
                         modifier = Modifier.size(48.dp),
                     )
                     Text(
-                        text = if (selectedTab == DownloadTab.DOWNLOADING) "No Active Downloads" else "No Completed Downloads Yet",
+                        text = when {
+                            selectedTab == DownloadTab.DOWNLOADING -> "No Active Downloads"
+                            completedFilter == CompletedMediaFilter.IMAGES -> "No Downloaded Images Yet"
+                            completedFilter == CompletedMediaFilter.VIDEOS -> "No Downloaded Videos Yet"
+                            else -> "No Completed Downloads Yet"
+                        },
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -575,6 +643,8 @@ fun DownloadsScreen(
                     Text(
                         text = if (selectedTab == DownloadTab.DOWNLOADING)
                             "Tap the download button on any movie or series stream to start."
+                        else if (completedFilter == CompletedMediaFilter.IMAGES)
+                            "Downloaded images from galleries appear here and open in the full-screen viewer."
                         else
                             "Downloaded videos will appear here and can be played 100% offline.",
                         color = GlassColors.TextTertiary,
@@ -582,6 +652,60 @@ fun DownloadsScreen(
                         modifier = Modifier.padding(horizontal = 40.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
+                }
+            }
+        } else if (selectedTab == DownloadTab.COMPLETED && completedFilter == CompletedMediaFilter.IMAGES) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                gridItemsIndexed(currentItems, key = { idx, it -> "img_${idx}_${it.id}" }) { index, imgItem ->
+                    val modelData: Any = imgItem.finalUri?.takeIf { it.isNotBlank() }
+                        ?: File(imgItem.finalPath?.takeIf { it.isNotBlank() } ?: imgItem.targetFilePath)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.85f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GlassColors.GlassFillStrong)
+                            .border(1.dp, GlassColors.GlassBorder, RoundedCornerShape(12.dp))
+                            .clickable { onOpenImageViewer(index) },
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(modelData)
+                                .size(320, 380)
+                                .allowRgb565(true)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .crossfade(false)
+                                .build(),
+                            contentDescription = imgItem.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.58f))
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = imgItem.title,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -596,7 +720,7 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Movies Section
+                // Movies & Images Section
                 items(movieItems, key = { "dl_${it.id}" }) { item ->
                     val hostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
                     val isUserMarkedWifi = hostKey.isNotBlank() && wifiOnlyHosts.contains(hostKey)
@@ -614,7 +738,14 @@ fun DownloadsScreen(
                         connections = connectionsMap[item.id] ?: item.connectionCount,
                         onOpenDetails = { detailSheetItem = item },
                         onOpenFileInfo = { fileInfoTarget = item },
-                        onPlayOffline = { onPlayOffline(item) },
+                        onPlayOffline = {
+                            if (item.isImageMedia()) {
+                                val imgIdx = completedImages.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                                onOpenImageViewer(imgIdx)
+                            } else {
+                                onPlayOffline(item)
+                            }
+                        },
                         onPause = { DownloadManager.pauseDownload(context, item.id) },
                         onResume = { DownloadManager.resumeDownload(context, item.id) },
                         onCancel = { DownloadManager.cancelDownload(context, item.id, deleteFiles = true) },

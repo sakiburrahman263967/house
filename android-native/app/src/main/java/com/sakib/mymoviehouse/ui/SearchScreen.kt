@@ -1,5 +1,7 @@
 package com.sakib.mymoviehouse.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,16 +11,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -26,6 +33,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -132,8 +146,86 @@ fun SearchScreen(
             )
         }
 
-        // Live Search Suggestions Strip when typing
-        if (matchingSuggestions.isNotEmpty()) {
+        // Live Search Suggestions (clickable media items open Details directly)
+        if (state.query.isNotBlank() && state.liveSuggestions.isNotEmpty()) {
+            val ctx = LocalContext.current
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = 10.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Quick Matches",
+                        color = GlassColors.AccentCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    state.liveSuggestions.take(4).forEach { metaItem ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .clickable { onMovieClick(metaItem) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(34.dp)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GlassColors.GlassFillStrong),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val thumb = metaItem.poster ?: metaItem.bestBackdrop
+                                if (!thumb.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(ctx)
+                                            .data(thumb)
+                                            .size(96, 136)
+                                            .allowRgb565(true)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = metaItem.displayTitle,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = metaItem.displayTitle,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = listOfNotNull(
+                                    if (metaItem.type == "series" || metaItem.type == "tv") "SERIES" else "MOVIE",
+                                    metaItem.displayYear.takeIf { it.isNotBlank() },
+                                    metaItem.displayRating?.let { "★ $it" },
+                                ).joinToString(" • ")
+                                Text(sub, color = GlassColors.TextTertiary, fontSize = 10.sp, maxLines = 1)
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open Details",
+                                tint = GlassColors.AccentCyan,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (matchingSuggestions.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Search Suggestions", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 FlowRow(
@@ -197,7 +289,7 @@ fun SearchScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Searching TMDB & Stremio/Nuvio addons...",
+                            text = "Searching Stremio/Nuvio addons & catalogs...",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,

@@ -296,7 +296,9 @@ class DownloadService : Service() {
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
             val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, _ ->
-                val isImgItem = dlItem.sourceName.contains("image", ignoreCase = true) ||
+                val isImgItem = dlItem.type.equals("image", ignoreCase = true) ||
+                    dlItem.sourceName.contains("image", ignoreCase = true) ||
+                    dlItem.containerFormat.uppercase(java.util.Locale.US) in setOf("JPG", "JPEG", "PNG", "WEBP", "GIF") ||
                     dlItem.targetFilePath.lowercase(java.util.Locale.US).let {
                         it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
                     }

@@ -353,7 +353,7 @@ object StremioAddonManager {
         }
 
     suspend fun searchCinemeta(query: String): List<Meta> =
-        searchEnabledAddons(query)
+        client.searchCinemeta(query)
 
     suspend fun fetchCinemetaMeta(type: String, id: String): Meta? =
         client.fetchCinemetaMeta(type, id)

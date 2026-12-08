@@ -50,7 +50,7 @@ class DefaultProvidersAndPlatformTest {
             category = "global",
             platformId = "hbo",
         )
-        assertTrue(defs.size >= 6)
+        assertEquals(12, defs.size)
         assertTrue(defs.any { it.id == "movies" && it.title == "Movies" })
         assertTrue(defs.any { it.id == "series" && it.title == "Series" })
         assertTrue(defs.any { it.id == "top_movies" })

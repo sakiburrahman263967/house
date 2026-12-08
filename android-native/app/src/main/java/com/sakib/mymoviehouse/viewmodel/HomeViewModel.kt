@@ -229,6 +229,9 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             if (cachedHomeRows.isNotEmpty()) {
                 prewarmHomeMeta(cachedHomeRows)
             }
+            if (!_platformState.value.hasUserSelectedPlatform) {
+                selectPlatform(PRESET_STREAMING_PLATFORMS.first())
+            }
 
             if (forceRefresh) {
                 withContext(Dispatchers.IO) {
@@ -238,7 +241,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     PersistentApiCache.invalidateNamespace("tmdb_catalog")
                     PersistentApiCache.invalidateNamespace("tmdb_platform")
                 }
-                if (_platformState.value.hasUserSelectedPlatform && PrefsStore.getTmdbApiKey().isNotBlank()) {
+                if (_platformState.value.hasUserSelectedPlatform) {
                     loadPlatformContent(_platformState.value.selectedPlatform, forceRefresh = true)
                 }
             }
@@ -546,16 +549,11 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         val st = _platformState.value
         val platform = st.selectedPlatform
         val def = st.categoryDefs.firstOrNull { it.id == categoryId } ?: return
-        if (PrefsStore.getTmdbApiKey().isBlank()) {
-            _platformState.value = _platformState.value.copy(
-                infoMessage = "Add a TMDB API key in Settings to browse ${platform.name} categories.",
-            )
-            return
-        }
         viewModelScope.launch {
             _platformState.value = _platformState.value.copy(
                 loadingCategoryIds = _platformState.value.loadingCategoryIds + categoryId,
                 categoryErrors = _platformState.value.categoryErrors - categoryId,
+                infoMessage = null,
             )
             val res = try {
                 Result.success(
@@ -577,18 +575,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
     private fun loadPlatformContent(platform: PlatformPreset, forceRefresh: Boolean = false) {
         platformJob?.cancel()
-        if (PrefsStore.getTmdbApiKey().isBlank()) {
-            _platformState.value = _platformState.value.copy(
-                isLoading = false,
-                categoryDefs = emptyList(),
-                categoryRows = emptyMap(),
-                loadingCategoryIds = emptySet(),
-                categoryErrors = emptyMap(),
-                items = emptyList(),
-                infoMessage = "Add a TMDB API key in Settings to load ${platform.name} categories.",
-            )
-            return
-        }
         val defs = repository.getPlatformCategoryDefs(
             platformName = platform.name,
             category = platform.category,

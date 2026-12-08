@@ -658,6 +658,12 @@ object LocalSourcesStore {
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
     }
 
+    fun setCloudStreamRepoEnabled(id: String, enabled: Boolean): List<CloudStreamRepo> {
+        val updated = getCloudStreamRepos().map { if (it.id == id) it.copy(enabled = enabled) else it }
+        saveCloudStreamRepos(updated)
+        return updated
+    }
+
     fun setCloudStreamPluginsEnabledBatch(pluginKeys: Set<String>, enabled: Boolean): List<CloudStreamRepo> {
         val updated = getCloudStreamRepos().map { repo ->
             repo.copy(

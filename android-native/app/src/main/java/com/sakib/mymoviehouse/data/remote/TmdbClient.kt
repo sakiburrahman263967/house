@@ -372,18 +372,31 @@ class TmdbClient {
                 PlatformCategoryDef("featured", "Featured Titles", "movie", "/search/multi", "query=$q$adultParam&page=1"),
                 PlatformCategoryDef("movies", "Movies", "movie", "/search/movie", "query=$q$adultParam&page=1"),
                 PlatformCategoryDef("series", "Series", "series", "/search/tv", "query=$q$adultParam&page=1"),
+                PlatformCategoryDef("top_movies", "Top Rated Movies", "movie", "/discover/movie", "$commonFilter&sort_by=vote_average.desc&vote_count.gte=120&page=1"),
+                PlatformCategoryDef("top_series", "Top Rated Series", "series", "/discover/tv", "$tvFilter&sort_by=vote_average.desc&vote_count.gte=80&page=1"),
+                PlatformCategoryDef("action_scifi", "Action & Sci-Fi", "movie", "/discover/movie", "$commonFilter&with_genres=28,12,878,14&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("drama_crime", "Drama & Crime", "series", "/discover/tv", "$tvFilter&with_genres=18,80,9648&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("comedy_family", "Comedy & Family", "movie", "/discover/movie", "$commonFilter&with_genres=35,10751,16&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("thriller_mystery", "Thriller & Mystery", "movie", "/discover/movie", "$commonFilter&with_genres=53,9648&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("horror_dark", "Horror & Supernatural", "movie", "/discover/movie", "$commonFilter&with_genres=27&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("animation_anime", "Animation & Anime", "series", "/discover/tv", "$tvFilter&with_genres=16&sort_by=popularity.desc&page=1"),
+                PlatformCategoryDef("documentaries", "Documentaries & Specials", "movie", "/discover/movie", "$commonFilter&with_genres=99&sort_by=popularity.desc&page=1"),
             )
         }
 
         return listOf(
             PlatformCategoryDef("movies", "Movies", "movie", "/discover/movie", "$commonFilter&sort_by=popularity.desc&page=1"),
             PlatformCategoryDef("series", "Series", "series", "/discover/tv", "$tvFilter&sort_by=popularity.desc&page=1"),
-            PlatformCategoryDef("top_movies", "Top Movies", "movie", "/discover/movie", "$commonFilter&sort_by=vote_average.desc&vote_count.gte=150&page=1"),
-            PlatformCategoryDef("top_series", "Top Series", "series", "/discover/tv", "$tvFilter&sort_by=vote_average.desc&vote_count.gte=100&page=1"),
+            PlatformCategoryDef("top_movies", "Top Rated Movies", "movie", "/discover/movie", "$commonFilter&sort_by=vote_average.desc&vote_count.gte=150&page=1"),
+            PlatformCategoryDef("top_series", "Top Rated Series", "series", "/discover/tv", "$tvFilter&sort_by=vote_average.desc&vote_count.gte=100&page=1"),
             PlatformCategoryDef("action_scifi", "Action & Sci-Fi", "movie", "/discover/movie", "$commonFilter&with_genres=28,12,878,14&sort_by=popularity.desc&page=1"),
             PlatformCategoryDef("drama_crime", "Drama & Crime", "series", "/discover/tv", "$tvFilter&with_genres=18,80,9648&sort_by=popularity.desc&page=1"),
             PlatformCategoryDef("comedy_family", "Comedy & Family", "movie", "/discover/movie", "$commonFilter&with_genres=35,10751,16&sort_by=popularity.desc&page=1"),
-            PlatformCategoryDef("documentaries", "Documentaries", "movie", "/discover/movie", "$commonFilter&with_genres=99&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("thriller_mystery", "Thriller & Mystery", "movie", "/discover/movie", "$commonFilter&with_genres=53,9648&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("horror_dark", "Horror & Supernatural", "movie", "/discover/movie", "$commonFilter&with_genres=27&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("animation_anime", "Animation & Anime", "series", "/discover/tv", "$tvFilter&with_genres=16&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("romance_indie", "Romance & Originals", "movie", "/discover/movie", "$commonFilter&with_genres=10749,18&sort_by=popularity.desc&page=1"),
+            PlatformCategoryDef("documentaries", "Documentaries & Specials", "movie", "/discover/movie", "$commonFilter&with_genres=99&sort_by=popularity.desc&page=1"),
         )
     }
 

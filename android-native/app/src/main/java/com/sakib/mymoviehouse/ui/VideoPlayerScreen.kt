@@ -240,7 +240,7 @@ fun VideoPlayerScreen(
     headersJson: String = "",
     subtitlesJson: String = "",
     allStreams: List<ResolvedStream> = emptyList(),
-    title: String = "My Movie House",
+    title: String = "MyMovieHouse",
     preferLibVlcInitially: Boolean = false,
     isEmbedStream: Boolean = false,
     isLiveTv: Boolean = false,

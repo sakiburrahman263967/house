@@ -20,6 +20,7 @@ data class DedicatedSearchUiState(
     val typeFilter: String = "all", // all | movie | series
     val isSearching: Boolean = false,
     val results: List<Meta> = emptyList(),
+    val liveSuggestions: List<Meta> = emptyList(),
     val suggestedTrending: List<Meta> = emptyList(),
     val error: String? = null,
 )
@@ -32,6 +33,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
     val recentSearches: StateFlow<List<String>> = PrefsStore.recentSearches
 
     private var searchJob: Job? = null
+    private var localSuggestJob: Job? = null
     private val searchRequestId = AtomicInteger(0)
 
     init {
@@ -52,11 +54,35 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
     fun onQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(query = query, error = null)
         searchJob?.cancel()
+        localSuggestJob?.cancel()
 
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            _uiState.value = _uiState.value.copy(isSearching = false, results = emptyList(), error = null)
+            _uiState.value = _uiState.value.copy(
+                isSearching = false,
+                results = emptyList(),
+                liveSuggestions = emptyList(),
+                error = null,
+            )
             return
+        }
+
+        // Immediate local/trending title suggestions while typing
+        val trendingMatches = _uiState.value.suggestedTrending
+            .filter { it.displayTitle.contains(trimmed, ignoreCase = true) }
+        _uiState.value = _uiState.value.copy(liveSuggestions = trendingMatches.take(5))
+        localSuggestJob = viewModelScope.launch {
+            try {
+                val cachedMatches = repository.getLocalSearchCandidates(trimmed)
+                if (_uiState.value.query.trim() == trimmed) {
+                    val combined = (cachedMatches + _uiState.value.liveSuggestions)
+                        .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+                        .take(5)
+                    _uiState.value = _uiState.value.copy(liveSuggestions = combined)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {}
         }
 
         if (trimmed.length < 2) {
@@ -91,6 +117,7 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
             _uiState.value = _uiState.value.copy(
                 isSearching = false,
                 results = items,
+                liveSuggestions = items.take(5),
                 error = null,
             )
         } catch (ce: CancellationException) {
@@ -110,8 +137,15 @@ class SearchViewModel(private val repository: HomeRepository = HomeRepository())
 
     fun clearQuery() {
         searchJob?.cancel()
+        localSuggestJob?.cancel()
         searchRequestId.incrementAndGet()
-        _uiState.value = _uiState.value.copy(query = "", results = emptyList(), isSearching = false, error = null)
+        _uiState.value = _uiState.value.copy(
+            query = "",
+            results = emptyList(),
+            liveSuggestions = emptyList(),
+            isSearching = false,
+            error = null,
+        )
     }
 
     fun clearRecentSearches() {

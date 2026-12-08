@@ -564,15 +564,21 @@ class CloudStreamClient {
         val updated = repos.map { repo ->
             async {
                 if (repo.enabled && repo.plugins.isEmpty()) {
-                    runCatching {
+                    try {
                         val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
+                        SourceHealthTracker.recordRepoSuccess(repo.id)
                         changed = true
                         repo.copy(
                             name = repo.name.ifBlank { fetched.name },
                             description = repo.description?.takeIf { it.isNotBlank() } ?: fetched.description,
                             plugins = fetched.plugins,
                         )
-                    }.getOrDefault(repo)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        SourceHealthTracker.recordRepoFailure(repo.id, repo.name)
+                        repo
+                    }
                 } else {
                     repo
                 }

@@ -168,7 +168,15 @@ open class HomeRepository {
                 }
             }.awaitAll().filter { it.safeItems.isNotEmpty() }
         }
-        (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
+        val primaryRows = (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
+        if (primaryRows.any { row -> row.safeItems.any { !it.bestBackdrop.isNullOrBlank() } }) {
+            primaryRows
+        } else {
+            val fallbackHeroRows = runCatching {
+                com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchTrendingCatalogsForHero(forceRefresh = forceRefresh)
+            }.getOrDefault(emptyList())
+            (primaryRows + fallbackHeroRows).distinctBy { it.catalogKey }
+        }
     }
 
     suspend fun fetchAllCatalogDefinitions(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
@@ -351,12 +359,20 @@ open class HomeRepository {
         category: String? = null,
         platformId: String? = null,
     ): List<Meta> {
-        if (PrefsStore.getTmdbApiKey().isBlank()) return emptyList()
-        return tmdbClient.fetchPlatformContent(
-            platformName = platformName,
-            category = category,
-            platformId = platformId,
-        )
+        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+            val tmdbItems = runCatching {
+                tmdbClient.fetchPlatformContent(
+                    platformName = platformName,
+                    category = category,
+                    platformId = platformId,
+                )
+            }.getOrDefault(emptyList())
+            if (tmdbItems.isNotEmpty()) return tmdbItems
+        }
+        val firstDef = getPlatformCategoryDefs(platformName, category, platformId).firstOrNull() ?: return emptyList()
+        return com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider
+            .fetchSinglePlatformCategoryRow(platformName, category, platformId, firstDef, tmdbClient)
+            .safeItems
     }
 
     fun getPlatformCategoryDefs(
@@ -372,7 +388,14 @@ open class HomeRepository {
         platformId: String?,
         def: TmdbClient.PlatformCategoryDef,
         forceRefresh: Boolean = false,
-    ): Catalog = tmdbClient.fetchPlatformCategoryRow(platformName, category, platformId, def, forceRefresh)
+    ): Catalog = com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchSinglePlatformCategoryRow(
+        platformName = platformName,
+        category = category,
+        platformId = platformId,
+        def = def,
+        tmdbClient = tmdbClient,
+        forceRefresh = forceRefresh,
+    )
 
     suspend fun fetchPlatformCategoriesProgressive(
         platformName: String,
@@ -382,15 +405,26 @@ open class HomeRepository {
         maxConcurrency: Int = 3,
         onCategoryUpdate: (categoryId: String, result: Result<Catalog>) -> Unit,
     ) {
-        if (PrefsStore.getTmdbApiKey().isBlank()) return
-        tmdbClient.fetchPlatformCategoriesProgressive(
+        com.sakib.mymoviehouse.data.remote.AddonPlatformCatalogProvider.fetchPlatformCategoriesProgressive(
             platformName = platformName,
             category = category,
             platformId = platformId,
+            tmdbClient = tmdbClient,
             forceRefresh = forceRefresh,
             maxConcurrency = maxConcurrency,
             onCategoryUpdate = onCategoryUpdate,
         )
+    }
+
+    suspend fun getLocalSearchCandidates(query: String): List<Meta> {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) return emptyList()
+        val snap = runCatching { getCachedHomeSnapshot(allowStale = true)?.value }.getOrNull() ?: return emptyList()
+        return snap.homeRows
+            .flatMap { it.safeItems }
+            .filter { it.displayTitle.lowercase().contains(q) }
+            .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+            .take(8)
     }
 
     // ─── Search, Meta, Episodes, Credits, Similar ───
@@ -409,23 +443,60 @@ open class HomeRepository {
                 ttl = ttl,
                 addonId = "search",
                 fetcher = { _ ->
-                    val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
+                    val addonSearchDef = async {
+                        try {
+                            StremioAddonManager.searchEnabledAddons(q)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                    val cinemetaDef = async {
+                        try {
+                            StremioAddonManager.searchCinemeta(q)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
                     val tmdbDef = async {
                         if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                            runCatching { tmdbClient.search(q) }.getOrDefault(emptyList())
+                            try {
+                                tmdbClient.search(q)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
                         } else emptyList()
                     }
                     val mbDef = async {
                         if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
-                            runCatching { MovieBoxDramachiClient.searchMovieBox(q) }.getOrDefault(emptyList())
+                            try {
+                                MovieBoxDramachiClient.searchMovieBox(q)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
                         } else emptyList()
                     }
                     val drDef = async {
                         if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
-                            runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
+                            try {
+                                MovieBoxDramachiClient.searchDramachi(q)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
                         } else emptyList()
                     }
-                    val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
+                    val addonsRes = addonSearchDef.await()
+                    val cinemetaRes = if (addonsRes.size < 8) cinemetaDef.await() else emptyList()
+                    val combined = (addonsRes + cinemetaRes + tmdbDef.await() + mbDef.await() + drDef.await())
                         .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
                     HttpCacheEngine.RawFetchPayload(
                         body = HttpClients.gson.toJson(combined),
@@ -436,7 +507,7 @@ open class HomeRepository {
             cached?.value.orEmpty()
         } catch (ce: CancellationException) {
             throw ce
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }

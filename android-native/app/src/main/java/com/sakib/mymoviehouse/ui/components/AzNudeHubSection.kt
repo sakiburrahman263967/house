@@ -32,10 +32,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoLibrary
+import com.sakib.mymoviehouse.data.remote.ResolvedStream
+import com.sakib.mymoviehouse.download.DownloadManager
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -1070,8 +1073,60 @@ fun AzNudePhotoLightboxDialog(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                GlassPillButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, "Close Gallery", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val curImg = images.getOrNull(pagerState.currentPage)
+                    if (curImg != null) {
+                        GlassPillButton(
+                            onClick = {
+                                val imgUrl = curImg.fullUrl.ifBlank { curImg.thumbUrl }
+                                if (imgUrl.isBlank()) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "No downloadable image URL found",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    val stream = ResolvedStream(
+                                        rawUrl = imgUrl,
+                                        playableUrl = imgUrl,
+                                        headers = emptyMap(),
+                                        headersJson = "",
+                                        preferLibVlc = false,
+                                        isPlayable = true,
+                                        isEmbed = false,
+                                        qualityBadge = "Photo",
+                                        languageLabel = "Image",
+                                        sizeBadge = "",
+                                        serverLabel = "AzNude Image",
+                                        detailsLine = curImg.title,
+                                        addonId = "aznude",
+                                        addonLabel = "AzNude Image",
+                                    )
+                                    val dlItem = DownloadManager.buildDownloadItem(
+                                        context = context,
+                                        stream = stream,
+                                        title = curImg.title.ifBlank { curImg.celebName ?: "AzNude Photo" },
+                                        type = "image",
+                                        posterUrl = curImg.thumbUrl.ifBlank { imgUrl },
+                                    )
+                                    DownloadManager.enqueueDownload(context, dlItem)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Downloading image to Gallery...",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Filled.FileDownload, "Download Image", tint = GlassColors.AccentCyan, modifier = Modifier.padding(8.dp).size(18.dp))
+                        }
+                    }
+                    GlassPillButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, "Close Gallery", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                    }
                 }
             }
 

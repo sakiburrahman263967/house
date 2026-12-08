@@ -402,7 +402,7 @@ fun SpatialBrandingFooter(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "My-Movie-House",
+                    text = "MyMovieHouse",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Black,

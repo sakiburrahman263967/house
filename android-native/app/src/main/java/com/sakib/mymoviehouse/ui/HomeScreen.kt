@@ -598,7 +598,7 @@ private fun FeaturedHeroCarousel(
     LaunchedEffect(featured.size) {
         if (featured.size > 1) {
             while (true) {
-                delay(5500)
+                delay(4500)
                 val next = (pagerState.currentPage + 1) % featured.size
                 pagerState.animateScrollToPage(next)
             }
@@ -1047,7 +1047,7 @@ private fun StreamingPlatformsSection(
                         .background(GlassColors.AccentCyan.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("TMDB Powered", color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Addon & Catalog", color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
             GlassPillButton(onClick = onOpenAddModal) {
