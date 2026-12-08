@@ -221,9 +221,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 if (!cachedSnapshot.isStale && cachedHomeRows.isNotEmpty()) {
                     AppStartupCoordinator.awaitFirstHomeFrame()
                     prewarmHomeMeta(cachedHomeRows)
-                    if (!_platformState.value.hasUserSelectedPlatform) {
-                        selectPlatform(PRESET_STREAMING_PLATFORMS.first())
-                    }
                     return@launch
                 }
             } else {
@@ -240,9 +237,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             AppStartupCoordinator.awaitFirstHomeFrame()
             if (cachedHomeRows.isNotEmpty()) {
                 prewarmHomeMeta(cachedHomeRows)
-            }
-            if (!_platformState.value.hasUserSelectedPlatform) {
-                selectPlatform(PRESET_STREAMING_PLATFORMS.first())
             }
 
             if (forceRefresh) {
@@ -396,7 +390,21 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 HomeCategoryFilter.ALL -> {
                     val savedKeys = PrefsStore.getEnabledHomeSections()
                     if (savedKeys.isEmpty()) {
-                        emptyList()
+                        val defaultRows = cachedHomeRows.filterNot { isAdultCatalog(it) }
+                        if (defaultRows.isNotEmpty()) {
+                            defaultRows
+                        } else {
+                            val fallbackDefs = allCatalogDefs
+                                .filterNot { isAdultCatalog(it) }
+                                .filter {
+                                    it.type.equals("movie", ignoreCase = true) ||
+                                        it.type.equals("series", ignoreCase = true) ||
+                                        it.type.equals("tv", ignoreCase = true)
+                                }
+                                .take(6)
+                            if (fallbackDefs.isNotEmpty()) hydrateCatalogDefs(fallbackDefs, homeMap)
+                            else emptyList()
+                        }
                     } else {
                         val defMap = allCatalogDefs.associateBy { it.catalogKey }
                         val targetDefs = savedKeys.mapNotNull { defMap[it] }
@@ -451,9 +459,15 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             val allItems = (selectedRows.ifEmpty { cachedHomeRows })
                 .flatMap { it.safeItems }
                 .distinctBy { it.id.ifBlank { it.displayTitle } }
-            val heroPool = (selectedRows.ifEmpty { cachedHomeRows })
+            val nonAdultRows = (selectedRows.ifEmpty { cachedHomeRows })
                 .filterNot { isAdultCatalog(it) }
+            val trendingHeroItems = nonAdultRows
+                .filter { row ->
+                    val hay = "${row.id} ${row.name}".lowercase()
+                    hay.contains("trending") || hay.contains("top") || hay.contains("popular") || hay.contains("featured")
+                }
                 .flatMap { it.safeItems }
+            val heroPool = (trendingHeroItems + nonAdultRows.flatMap { it.safeItems })
                 .ifEmpty { _platformState.value.items }
             val featured = heroPool
                 .filter { !it.bestBackdrop.isNullOrBlank() }

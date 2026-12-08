@@ -117,14 +117,21 @@ object AddonPlatformCatalogProvider {
 
     suspend fun fetchTrendingCatalogsForHero(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
         val catalogAddons = selectCatalogCapableAddons(includeAdult = false, maxCount = 4)
+        val cinemetaSource = catalogAddons.firstOrNull { it.id == "cinemeta" } ?: cinemetaAddon
+        val cinemetaLatestMovies = async {
+            runCatching { client.fetchCatalogItems(cinemetaSource, "movie", "year", forceRefresh = forceRefresh) }
+                .getOrDefault(emptyList())
+        }
+        val cinemetaLatestSeries = async {
+            runCatching { client.fetchCatalogItems(cinemetaSource, "series", "year", forceRefresh = forceRefresh) }
+                .getOrDefault(emptyList())
+        }
         val cinemetaMovies = async {
-            val sourceAddon = catalogAddons.firstOrNull { it.id == "cinemeta" } ?: cinemetaAddon
-            runCatching { client.fetchCatalogItems(sourceAddon, "movie", "top", forceRefresh = forceRefresh) }
+            runCatching { client.fetchCatalogItems(cinemetaSource, "movie", "top", forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
         }
         val cinemetaSeries = async {
-            val sourceAddon = catalogAddons.firstOrNull { it.id == "cinemeta" } ?: cinemetaAddon
-            runCatching { client.fetchCatalogItems(sourceAddon, "series", "top", forceRefresh = forceRefresh) }
+            runCatching { client.fetchCatalogItems(cinemetaSource, "series", "top", forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
         }
         val extraAddonRows = catalogAddons
@@ -162,13 +169,43 @@ object AddonPlatformCatalogProvider {
             }
 
         val rows = buildList {
+            val lm = cinemetaLatestMovies.await().take(20)
+            if (lm.isNotEmpty()) {
+                add(
+                    Catalog(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        groupName = "Cinemeta",
+                        sourceType = "stremio",
+                        id = "year",
+                        type = "movie",
+                        name = "Latest Movies",
+                        items = lm,
+                    )
+                )
+            }
+            val ls = cinemetaLatestSeries.await().take(20)
+            if (ls.isNotEmpty()) {
+                add(
+                    Catalog(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        groupName = "Cinemeta",
+                        sourceType = "stremio",
+                        id = "year",
+                        type = "series",
+                        name = "Latest Series",
+                        items = ls,
+                    )
+                )
+            }
             val m = cinemetaMovies.await().take(20)
             if (m.isNotEmpty()) {
                 add(
                     Catalog(
                         addonId = "cinemeta",
                         addonName = "Cinemeta",
-                        groupName = "Trending Movies",
+                        groupName = "Cinemeta",
                         sourceType = "stremio",
                         id = "top",
                         type = "movie",
@@ -183,7 +220,7 @@ object AddonPlatformCatalogProvider {
                     Catalog(
                         addonId = "cinemeta",
                         addonName = "Cinemeta",
-                        groupName = "Trending Series",
+                        groupName = "Cinemeta",
                         sourceType = "stremio",
                         id = "top",
                         type = "series",

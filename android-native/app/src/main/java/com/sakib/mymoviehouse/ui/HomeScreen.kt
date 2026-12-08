@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,7 +105,7 @@ private val HeroScrimBrush = Brush.verticalGradient(
     )
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
@@ -351,31 +349,6 @@ fun HomeScreen(
                         }
                     }
 
-                    // Streaming Platforms Shelf (HBO Max first; auto-loads all 12 HBO rows on launch)
-                    item(key = "streaming_platforms") {
-                        StreamingPlatformsSection(
-                            state = platformState,
-                            allPlatforms = allPlatforms,
-                            adultConfirmed = adultConfirmed,
-                            onSelectCategory = { viewModel.selectPlatformCategory(it) },
-                            onSelectPlatform = { viewModel.selectPlatform(it) },
-                            onRetryCategory = { viewModel.retryPlatformCategory(it) },
-                            onUnlockAdult = { viewModel.requestUnlockAdultSection() },
-                            onRemoveCustom = { viewModel.removeCustomPlatform(it) },
-                            onOpenAddModal = { viewModel.openAddPlatformDialog() },
-                            onOpenFullModal = { viewModel.openPlatformModal() },
-                            onMovieClick = onMovieClick,
-                        )
-                    }
-
-                    // Live TV Promo Banner
-                    item(key = "live_tv_quick_bar") {
-                        LiveTvQuickCard(
-                            channelCount = s.liveTvChannelCount,
-                            onClick = onOpenLiveTv,
-                        )
-                    }
-
                     // Continue Watching
                     if (continueWatching.isNotEmpty()) {
                         item(key = "continue_watching") {
@@ -387,31 +360,8 @@ fun HomeScreen(
                         }
                     }
 
-                    // My Watchlist
-                    if (watchlist.isNotEmpty()) {
-                        item(key = "my_watchlist") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = "My Watchlist",
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 20.dp),
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    itemsIndexed(watchlist, key = { idx, it -> "wl_${idx}_${it.id}" }) { _, meta ->
-                                        PosterGlassCard(meta = meta, onClick = { onMovieClick(meta) })
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Catalog Rows (shown when enabled in Settings or when browsing Movies/Series/Adult/CloudStream filters)
-                    if (s.rows.isEmpty() && categoryFilter != HomeCategoryFilter.ALL) {
+                    // Default & Filtered Catalog Rows (Latest Movies, Latest Series, Trending, etc.)
+                    if (s.rows.isEmpty() && !s.isUpdatingRows) {
                         item(key = "empty_addon_catalogs") {
                             GlassCard(
                                 modifier = Modifier
@@ -467,6 +417,54 @@ fun HomeScreen(
                                 onSeeMore = { viewModel.openCatalogExplorer(catalog) },
                             )
                         }
+                    }
+
+                    // Streaming Platforms Shelf (only loads 12 category rows when the user taps a platform)
+                    item(key = "streaming_platforms") {
+                        StreamingPlatformsSection(
+                            state = platformState,
+                            allPlatforms = allPlatforms,
+                            adultConfirmed = adultConfirmed,
+                            onSelectCategory = { viewModel.selectPlatformCategory(it) },
+                            onSelectPlatform = { viewModel.selectPlatform(it) },
+                            onRetryCategory = { viewModel.retryPlatformCategory(it) },
+                            onUnlockAdult = { viewModel.requestUnlockAdultSection() },
+                            onRemoveCustom = { viewModel.removeCustomPlatform(it) },
+                            onOpenAddModal = { viewModel.openAddPlatformDialog() },
+                            onOpenFullModal = { viewModel.openPlatformModal() },
+                            onMovieClick = onMovieClick,
+                        )
+                    }
+
+                    // My Watchlist
+                    if (watchlist.isNotEmpty()) {
+                        item(key = "my_watchlist") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "My Watchlist",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    itemsIndexed(watchlist, key = { idx, it -> "wl_${idx}_${it.id}" }) { _, meta ->
+                                        PosterGlassCard(meta = meta, onClick = { onMovieClick(meta) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Live TV Promo Banner
+                    item(key = "live_tv_quick_bar") {
+                        LiveTvQuickCard(
+                            channelCount = s.liveTvChannelCount,
+                            onClick = onOpenLiveTv,
+                        )
                     }
 
                     // Spatial Footer
@@ -1579,7 +1577,7 @@ private fun PlatformFullModalSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogExplorerModalSheet(
     catalog: Catalog,
