@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.PersonCreditsResponse
 import com.sakib.mymoviehouse.data.model.PersonInfo
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -162,6 +163,8 @@ class TmdbClient {
             val url = "$TMDB_BASE/configuration?api_key=${enc(clean)}"
             val res = HttpClients.getJson<JsonObject>(url)
             res?.has("images") == true
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             false
         }
@@ -418,6 +421,8 @@ class TmdbClient {
                     items = interleaveResults(m, t)
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
         }
         if (!anySuccess) return@coroutineScope null

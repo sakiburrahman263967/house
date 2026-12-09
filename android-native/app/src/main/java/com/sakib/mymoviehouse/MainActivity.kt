@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +54,12 @@ import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.download.DownloadManager
+import com.sakib.mymoviehouse.download.MediaFileInspector
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.startup.SplashGatePolicy
 import com.sakib.mymoviehouse.ui.AddonsScreen
@@ -62,10 +67,12 @@ import com.sakib.mymoviehouse.ui.DownloadsScreen
 import com.sakib.mymoviehouse.ui.DUMMY_VIDEO_URL
 import com.sakib.mymoviehouse.ui.DetailScreen
 import com.sakib.mymoviehouse.ui.HomeScreen
+import com.sakib.mymoviehouse.ui.ImageViewerScreen
 import com.sakib.mymoviehouse.ui.LiveTvScreen
 import com.sakib.mymoviehouse.ui.SearchScreen
 import com.sakib.mymoviehouse.ui.SettingsScreen
 import com.sakib.mymoviehouse.ui.VideoPlayerScreen
+import com.sakib.mymoviehouse.ui.isImageDownloadItem
 import com.sakib.mymoviehouse.ui.components.AppNavTab
 import com.sakib.mymoviehouse.ui.components.BrandedSplashOverlay
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
@@ -194,6 +201,10 @@ class MainActivity : ComponentActivity() {
 
                 val showBottomBar = AppNavTab.entries.any { it.route == currentRoute }
                 val snackbarHostState = remember { SnackbarHostState() }
+                val appNavScope = rememberCoroutineScope()
+                val openImageGallery: (DownloadItemEntity) -> Unit = { item ->
+                    navController.navigate("imageViewer?startId=${Uri.encode(item.id)}")
+                }
                 LaunchedEffect(Unit) {
                     DownloadManager.snackbarEvents.collect { msg ->
                         snackbarHostState.showSnackbar(msg)
@@ -284,26 +295,62 @@ class MainActivity : ComponentActivity() {
                             composable(AppNavTab.DOWNLOADS.route) {
                                 DownloadsScreen(
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
+                                    onOpenImageGallery = openImageGallery,
                                     onPlayOffline = { item: DownloadItemEntity ->
-                                        val playUri = item.finalUri?.takeIf { it.isNotBlank() }
-                                            ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)).toString() }
-                                            ?: Uri.fromFile(File(item.targetFilePath)).toString()
-                                        val preferVlc = item.containerFormat.uppercase() in setOf("MKV", "AVI", "TS", "FLV") ||
-                                            playUri.endsWith(".mkv", ignoreCase = true) ||
-                                            playUri.endsWith(".avi", ignoreCase = true) ||
-                                            playUri.endsWith(".ts", ignoreCase = true)
-                                        val route = buildString {
-                                            append("player?url=").append(Uri.encode(playUri))
-                                            append("&rawUrl=").append(Uri.encode(playUri))
-                                            append("&headers=")
-                                            append("&title=").append(Uri.encode(item.title))
-                                            append("&preferLibVlc=").append(preferVlc)
-                                            append("&mediaType=").append(Uri.encode(item.type))
-                                            append("&ep=").append(Uri.encode(item.episodeLabel.orEmpty()))
-                                            append("&resumeMs=").append(0)
+                                        if (isImageDownloadItem(item)) {
+                                            openImageGallery(item)
+                                        } else {
+                                            appNavScope.launch {
+                                                val inspection = withContext(Dispatchers.IO) {
+                                                    MediaFileInspector.inspectDownloadItem(this@MainActivity, item)
+                                                }
+                                                if (inspection.container.isImage) {
+                                                    openImageGallery(item)
+                                                    return@launch
+                                                }
+                                                if (!inspection.valid) {
+                                                    val reason = inspection.failureReason ?: "File is not a valid video"
+                                                    DownloadManager.emitSnackbar("$reason (Detected: ${inspection.container.formatLabel})")
+                                                    return@launch
+                                                }
+                                                val playUri = item.finalUri?.takeIf { it.isNotBlank() }
+                                                    ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)).toString() }
+                                                    ?: Uri.fromFile(File(item.targetFilePath)).toString()
+                                                val containerUp = inspection.container.formatLabel.uppercase()
+                                                val preferVlc = containerUp in setOf("MKV", "AVI", "TS", "FLV") ||
+                                                    playUri.endsWith(".mkv", ignoreCase = true) ||
+                                                    playUri.endsWith(".avi", ignoreCase = true) ||
+                                                    playUri.endsWith(".ts", ignoreCase = true)
+                                                val route = buildString {
+                                                    append("player?url=").append(Uri.encode(playUri))
+                                                    append("&rawUrl=").append(Uri.encode(playUri))
+                                                    append("&headers=")
+                                                    append("&title=").append(Uri.encode(item.title))
+                                                    append("&preferLibVlc=").append(preferVlc)
+                                                    append("&mediaType=").append(Uri.encode(item.type))
+                                                    append("&ep=").append(Uri.encode(item.episodeLabel.orEmpty()))
+                                                    append("&resumeMs=").append(0)
+                                                }
+                                                navController.navigate(route)
+                                            }
                                         }
-                                        navController.navigate(route)
                                     },
+                                )
+                            }
+
+                            composable(
+                                route = "imageViewer?startId={startId}",
+                                arguments = listOf(
+                                    navArgument("startId") {
+                                        type = NavType.StringType
+                                        defaultValue = ""
+                                    },
+                                ),
+                            ) { entry ->
+                                val startId = Uri.decode(entry.arguments?.getString("startId") ?: "")
+                                ImageViewerScreen(
+                                    startDownloadId = startId,
+                                    onBack = { navController.popBackStack() },
                                 )
                             }
 
@@ -384,7 +431,7 @@ class MainActivity : ComponentActivity() {
                                     navArgument("url") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("rawUrl") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("headers") { type = NavType.StringType; defaultValue = "" },
-                                    navArgument("title") { type = NavType.StringType; defaultValue = "My Movie House" },
+                                    navArgument("title") { type = NavType.StringType; defaultValue = "MyMovieHouse" },
                                     navArgument("preferLibVlc") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("isEmbed") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("live") { type = NavType.BoolType; defaultValue = false },
@@ -413,7 +460,7 @@ class MainActivity : ComponentActivity() {
                                     Uri.decode(entry.arguments?.getString("headers") ?: "")
                                 }
                                 val title = queueChannel?.name
-                                    ?: Uri.decode(entry.arguments?.getString("title") ?: "My Movie House")
+                                    ?: Uri.decode(entry.arguments?.getString("title") ?: "MyMovieHouse")
                                 val preferLibVlc = entry.arguments?.getBoolean("preferLibVlc") ?: false
                                 val isEmbed = !isLive && (entry.arguments?.getBoolean("isEmbed") ?: false)
                                 val mediaId = Uri.decode(entry.arguments?.getString("mediaId") ?: "").ifBlank { null }

@@ -179,20 +179,45 @@ class StremioAddonClient {
         }.awaitAll()
     }
 
+    private fun isSubtitleOnlyAddon(addon: AddonConfig): Boolean =
+        addon.id.lowercase() in SUBTITLE_ONLY_ADDON_IDS
+
+    private fun isLikelyAdultAddon(addon: AddonConfig): Boolean {
+        val hay = "${addon.id} ${addon.name}".lowercase()
+        return ADULT_ADDON_KEYWORDS.any { hay.contains(it) }
+    }
+
+    private fun normalizeCatalogTitle(addonId: String, cat: Catalog): String {
+        val rawName = cat.name.trim()
+        if (addonId.equals("cinemeta", ignoreCase = true) &&
+            cat.id.equals("year", ignoreCase = true) &&
+            (rawName.equals("New", ignoreCase = true) || rawName.isBlank())
+        ) {
+            return if (cat.type.equals("series", ignoreCase = true) || cat.type.equals("tv", ignoreCase = true)) {
+                "Latest Series"
+            } else {
+                "Latest Movies"
+            }
+        }
+        return rawName.takeIf { it.isNotBlank() }
+            ?: "${cat.id.replaceFirstChar { c -> c.uppercase() }} (${cat.type})"
+    }
+
     suspend fun fetchAllCatalogDefinitions(
         addons: List<AddonConfig>,
         forceRefresh: Boolean = false,
     ): List<Catalog> = coroutineScope {
-        addons.filter { it.enabled }.map { addon ->
+        addons.filter { it.enabled && !isSubtitleOnlyAddon(it) }.map { addon ->
             async {
-                val manifest = fetchManifest(addon, forceRefresh = forceRefresh) ?: return@async emptyList()
+                val manifest = withTimeoutOrNull(4_500L) {
+                    runCatching { fetchManifest(addon, forceRefresh = forceRefresh) }.getOrNull()
+                } ?: return@async emptyList()
                 val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
                 val base = baseUrlOf(addon.manifestUrl)
                 manifest.safeCatalogs
                     .distinctBy { "${it.type}:${it.id}" }
                     .map { cat ->
-                        val catTitle = cat.name.takeIf { it.isNotBlank() }
-                            ?: "${cat.id.replaceFirstChar { c -> c.uppercase() }} (${cat.type})"
+                        val catTitle = normalizeCatalogTitle(addon.id, cat)
                         cat.copy(
                             addonId = addon.id,
                             addonName = label,
@@ -211,64 +236,81 @@ class StremioAddonClient {
     }
 
     /**
-     * Fetches Home catalog rows EXCLUSIVELY from the manifests of enabled Stremio/Nuvio addons.
+     * Fetches Home catalog rows from enabled non-adult Stremio/Nuvio addons with strict per-addon timeouts
+     * so offline/slow hosts never delay the initial Home screen render.
      */
     suspend fun fetchAddonHomeCatalogs(
         addons: List<AddonConfig>,
         forceRefresh: Boolean = false,
     ): List<Catalog> = coroutineScope {
-        val enabled = addons.filter { it.enabled }
+        val enabled = addons.filter {
+            it.enabled && !isSubtitleOnlyAddon(it) && !isLikelyAdultAddon(it)
+        }
         if (enabled.isEmpty()) {
-            AppLogger.addon("fetchAddonHomeCatalogs skipped (0 enabled addons)")
+            AppLogger.addon("fetchAddonHomeCatalogs skipped (0 eligible enabled addons)")
             return@coroutineScope emptyList()
         }
 
-        val rows = enabled.map { addon ->
-            async {
-                val manifest = fetchManifest(addon, forceRefresh = forceRefresh) ?: return@async emptyList()
-                val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
-                val base = baseUrlOf(addon.manifestUrl)
-                val browseableDefs = manifest.safeCatalogs
-                    .filter { !it.hasRequiredExtra }
-                    .distinctBy { "${it.type}:${it.id}" }
-                    .take(12)
+        val ordered = enabled.sortedByDescending {
+            it.id.equals("cinemeta", ignoreCase = true) || it.manifestUrl.contains("cinemeta", ignoreCase = true)
+        }
 
-                browseableDefs.map { cat ->
-                    async {
-                        val effectiveMaxAge = cat.cacheMaxAge ?: manifest.cacheMaxAge
-                        val items = fetchCatalogItems(
-                            addon = addon,
-                            type = cat.type,
-                            catalogId = cat.id,
-                            forceRefresh = forceRefresh,
-                            cacheMaxAgeSec = effectiveMaxAge,
-                        ).take(25).map { meta ->
-                            meta.copy(
-                                type = meta.type.ifBlank { cat.type },
-                                addonId = meta.addonId ?: addon.id,
-                                addonName = meta.addonName ?: label,
+        val rows = ordered.map { addon ->
+            async {
+                val isCinemeta = addon.id.equals("cinemeta", ignoreCase = true) ||
+                    addon.manifestUrl.contains("cinemeta", ignoreCase = true)
+                val perAddonTimeout = if (isCinemeta) 6_500L else 4_500L
+                val maxCatalogs = if (isCinemeta) 6 else 3
+
+                withTimeoutOrNull(perAddonTimeout) {
+                    val manifest = runCatching {
+                        fetchManifest(addon, forceRefresh = forceRefresh)
+                    }.getOrNull() ?: return@withTimeoutOrNull emptyList()
+                    val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
+                    val base = baseUrlOf(addon.manifestUrl)
+                    val browseableDefs = manifest.safeCatalogs
+                        .filter { !it.hasRequiredExtra && !it.isAdult }
+                        .distinctBy { "${it.type}:${it.id}" }
+                        .take(maxCatalogs)
+
+                    browseableDefs.map { cat ->
+                        async {
+                            val effectiveMaxAge = cat.cacheMaxAge ?: manifest.cacheMaxAge
+                            val items = runCatching {
+                                fetchCatalogItems(
+                                    addon = addon,
+                                    type = cat.type,
+                                    catalogId = cat.id,
+                                    forceRefresh = forceRefresh,
+                                    cacheMaxAgeSec = effectiveMaxAge,
+                                )
+                            }.getOrDefault(emptyList()).take(25).map { meta ->
+                                meta.copy(
+                                    type = meta.type.ifBlank { cat.type },
+                                    addonId = meta.addonId ?: addon.id,
+                                    addonName = meta.addonName ?: label,
+                                )
+                            }
+                            if (items.isEmpty()) return@async null
+                            val catTitle = normalizeCatalogTitle(addon.id, cat)
+                            cat.copy(
+                                addonId = addon.id,
+                                addonName = label,
+                                groupName = label,
+                                sourceType = "stremio",
+                                baseUrl = base,
+                                name = catTitle,
+                                items = items,
+                                genres = cat.safeGenres,
+                                extraRequired = cat.safeExtraRequired,
+                                cacheMaxAge = effectiveMaxAge,
                             )
                         }
-                        if (items.isEmpty()) return@async null
-                        val catTitle = cat.name.takeIf { it.isNotBlank() }
-                            ?: "${cat.id.replaceFirstChar { c -> c.uppercase() }} (${cat.type})"
-                        cat.copy(
-                            addonId = addon.id,
-                            addonName = label,
-                            groupName = label,
-                            sourceType = "stremio",
-                            baseUrl = base,
-                            name = catTitle,
-                            items = items,
-                            genres = cat.safeGenres,
-                            extraRequired = cat.safeExtraRequired,
-                            cacheMaxAge = effectiveMaxAge,
-                        )
-                    }
-                }.awaitAll().filterNotNull()
+                    }.awaitAll().filterNotNull()
+                }.orEmpty()
             }
         }.awaitAll().flatten()
-        AppLogger.addon("fetchAddonHomeCatalogs -> enabledAddons=${enabled.size}, rows=${rows.size}")
+        AppLogger.addon("fetchAddonHomeCatalogs -> eligibleAddons=${ordered.size}, rows=${rows.size}")
         rows
     }
 
@@ -368,6 +410,8 @@ class StremioAddonClient {
                                     addonName = m.addonName ?: label,
                                 )
                             }
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (_: Exception) {
                             emptyList()
                         }
@@ -399,6 +443,8 @@ class StremioAddonClient {
                         name = title,
                         items = metas,
                     )
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     null
                 }
@@ -416,6 +462,8 @@ class StremioAddonClient {
                     )?.metas.orEmpty().map { m ->
                         if (m.type.isBlank()) m.copy(type = type) else m
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     emptyList()
                 }
@@ -776,5 +824,27 @@ class StremioAddonClient {
         private const val MANIFEST_TTL_MS = 24L * 60L * 60L * 1000L
         private const val HEALTH_TTL_MS = 30L * 60L * 1000L
         const val META_PER_ADDON_TIMEOUT_MS = 6_000L
+
+        private val SUBTITLE_ONLY_ADDON_IDS = setOf(
+            "opensubtitles-v3",
+            "subdl",
+            "anysubs",
+            "subsource",
+            "community-subtitles",
+            "gtsubs-translate",
+        )
+
+        private val ADULT_ADDON_KEYWORDS = listOf(
+            "roxxy",
+            "porn-tube",
+            "onlyporn",
+            "tb-adult",
+            "cxxx",
+            "hentai",
+            "onlyfans",
+            "nsfw",
+            "adult",
+            "porn",
+        )
     }
 }

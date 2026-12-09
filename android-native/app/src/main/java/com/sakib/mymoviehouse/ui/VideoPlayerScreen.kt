@@ -239,7 +239,7 @@ fun VideoPlayerScreen(
     headersJson: String = "",
     subtitlesJson: String = "",
     allStreams: List<ResolvedStream> = emptyList(),
-    title: String = "My Movie House",
+    title: String = "MyMovieHouse",
     preferLibVlcInitially: Boolean = false,
     isEmbedStream: Boolean = false,
     isLiveTv: Boolean = false,
@@ -914,6 +914,21 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Pre-open inspection for offline local files (verify container & duration before attempting playback)
+    LaunchedEffect(activeStreamUrl, reloadNonce, isOfflineLocal) {
+        if (isOfflineLocal && activeStreamUrl.isNotBlank()) {
+            val check = withContext(Dispatchers.IO) {
+                MediaFileInspector.inspectPreOpenUriOrPath(context, activeStreamUrl)
+            }
+            if (!check.valid) {
+                val reason = check.failureReason ?: "Offline file is not a valid video"
+                playbackError = "$reason (Detected: ${check.container.formatLabel})"
+                isBuffering = false
+                isPlaying = false
+            }
+        }
+    }
+
     // Open Servers drawer ONLY on entry when no playable stream was provided yet
     LaunchedEffect(mediaId, isLiveTv) {
         if (!isLiveTv && activeStreamUrl == DUMMY_VIDEO_URL && !activeIsEmbed) {
@@ -1242,14 +1257,25 @@ fun VideoPlayerScreen(
     }
 
     val launchExternalPlayer: () -> Unit = {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(activeRawUrl.ifBlank { activeStreamUrl }), "video/*")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val rawTarget = activeRawUrl.ifBlank { activeStreamUrl }
+        val sharePair = if (isOfflineLocal) {
+            MediaFileInspector.buildShareableContentUriAndMime(context, rawTarget)
+        } else {
+            runCatching { Uri.parse(rawTarget) to "video/*" }.getOrNull()
         }
-        val launched = runCatching {
-            context.startActivity(Intent.createChooser(intent, "Open in VLC / MX / External Player"))
-        }.isSuccess
-        showOsd(if (launched) "Opening External Player..." else "No external player found")
+        if (sharePair == null) {
+            showOsd("Offline file unavailable for external app")
+        } else {
+            val (targetUri, mimeType) = sharePair
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(targetUri, mimeType)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val launched = runCatching {
+                context.startActivity(Intent.createChooser(intent, "Open in VLC / MX / External Player"))
+            }.isSuccess
+            showOsd(if (launched) "Opening External Player..." else "No external player found")
+        }
     }
 
     // Preset / EQ Helpers (Single Source of Truth -> VideoEqState + PrefsStore)

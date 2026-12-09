@@ -81,10 +81,21 @@ class RustDownloadAdapter(
         }
 
         if (currentUrl.contains(".m3u8", ignoreCase = true)) {
-            val reason = "HLS (.m3u8) playlists cannot be directly downloaded as MP4 yet."
-            AppLogger.dlWarn("rust download rejected id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
-            downloadDao.updateFailed(item.id, reason)
-            return@withContext false
+            return@withContext fallbackOnce(
+                reason = "HLS (.m3u8) handled by Kotlin segment remuxer",
+                item = item,
+                maxConnections = maxConnections,
+                onProgress = onProgress,
+                onReResolveUrl = onReResolveUrl,
+                onMirrorFallback = onMirrorFallback,
+                maxRetries = maxRetries,
+                stallTimeoutMs = stallTimeoutMs,
+                speedLimitKbps = speedLimitKbps,
+                useLegacySingleEngine = useLegacySingleEngine,
+                boundClients = boundClients,
+                onNetworkSpeed = onNetworkSpeed,
+                userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+            )
         }
 
         val preStagedFile = File(item.targetFilePath)
@@ -277,8 +288,11 @@ class RustDownloadAdapter(
                         val isImg = item.sourceName.contains("image", ignoreCase = true)
                         val check = MediaContainerDetector.validateCompletion(finalSize, item.totalBytes, detected, null, isImg)
                         if (!check.valid) {
-                            runCatching { outFile.delete() }
-                            downloadDao.updateFailed(item.id, check.failureReason ?: "Invalid media container")
+                            downloadDao.updateFailedWithKind(
+                                item.id,
+                                check.failureReason ?: "Invalid media container",
+                                detected.formatLabel,
+                            )
                             false
                         } else {
                             downloadDao.updateProgress(item.id, finalSize)

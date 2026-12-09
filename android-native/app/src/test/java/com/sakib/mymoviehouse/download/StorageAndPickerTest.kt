@@ -80,6 +80,40 @@ class StorageAndPickerTest {
             sync()
         }
 
+        override suspend fun updateFailedWithKind(
+            id: String,
+            errorMessage: String,
+            containerFormat: String,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    status = DownloadStatus.FAILED,
+                    errorMessage = errorMessage,
+                    containerFormat = containerFormat,
+                    mediaValidated = false,
+                    updatedAt = updatedAt,
+                )
+            }
+            sync()
+        }
+
+        override suspend fun updateRetrySource(
+            id: String,
+            streamUrl: String,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    streamUrl = streamUrl,
+                    errorMessage = null,
+                    status = DownloadStatus.QUEUED,
+                    updatedAt = updatedAt,
+                )
+            }
+            sync()
+        }
+
         override suspend fun clearError(id: String, updatedAt: Long) {
             items[id]?.let { items[id] = it.copy(errorMessage = null, updatedAt = updatedAt) }
             sync()

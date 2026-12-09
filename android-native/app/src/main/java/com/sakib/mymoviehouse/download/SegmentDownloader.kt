@@ -94,14 +94,7 @@ class SegmentDownloader(
         ) {
             val reason = "Source URL is not a direct HTTP/HTTPS media link."
             AppLogger.dlError("download rejected id=${item.id}: $reason")
-            downloadDao.updateFailed(item.id, reason)
-            return@withContext false
-        }
-
-        if (currentUrl.contains(".m3u8", ignoreCase = true)) {
-            val reason = "Streaming only - not downloadable"
-            AppLogger.dlWarn("download rejected id=${item.id} host=${AppLogger.maskUrl(currentUrl)}: $reason")
-            downloadDao.updateFailed(item.id, reason)
+            downloadDao.updateFailedWithKind(item.id, reason, MediaContainer.UNKNOWN.formatLabel)
             return@withContext false
         }
 
@@ -118,10 +111,26 @@ class SegmentDownloader(
                 currentUrl = resolvedProbeUrl
             }
 
+            // If HTML page returned, attempt to extract real media URL inside the page (max 2 hops)
+            var htmlHop = 0
+            while (HlsMediaDownloader.isHtmlUrlOrMime(probe.contentType) && htmlHop < 2) {
+                htmlHop++
+                val extractedMedia = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeOkHttp, currentUrl, headersMap)
+                if (!extractedMedia.isNullOrBlank() && !extractedMedia.equals(currentUrl, ignoreCase = true)) {
+                    AppLogger.dl("HTML media extracted hop=$htmlHop id=${item.id} nextHost=${AppLogger.maskUrl(extractedMedia)}")
+                    currentUrl = extractedMedia
+                    probe = DownloadEngine.probeUrl(currentUrl, headersMap)
+                    probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let {
+                        currentUrl = it
+                    }
+                } else {
+                    break
+                }
+            }
+
             val isBadProbe = probe.responseCode >= 400 ||
                 probe.responseCode <= 0 ||
                 probe.contentType?.contains("text/html", ignoreCase = true) == true ||
-                probe.contentType?.contains("mpegurl", ignoreCase = true) == true ||
                 (probe.contentLength <= 0 && !probe.acceptRanges && probe.responseCode !in 200..299)
 
             if (isBadProbe) {
@@ -136,19 +145,20 @@ class SegmentDownloader(
             }
 
             if (probe.contentType?.contains("text/html", ignoreCase = true) == true) {
-                val reason = "Could not find the video file on this page"
+                val reason = "Page, not a video file"
                 AppLogger.dlError("probe rejected HTML id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
-                downloadDao.updateFailed(item.id, reason)
+                downloadDao.updateFailedWithKind(item.id, reason, MediaContainer.HTML.formatLabel)
                 return@withContext false
             }
 
-            if (probe.contentType?.contains("mpegurl", ignoreCase = true) == true ||
-                currentUrl.contains(".m3u8", ignoreCase = true)
-            ) {
-                val reason = "Streaming only - not downloadable"
-                AppLogger.dlError("probe rejected HLS id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
-                downloadDao.updateFailed(item.id, reason)
-                return@withContext false
+            if (HlsMediaDownloader.isHlsUrlOrMime(currentUrl, probe.contentType)) {
+                return@withContext handleHlsDownload(
+                    item = item,
+                    hlsUrl = currentUrl,
+                    headersMap = headersMap,
+                    client = activeOkHttp,
+                    onProgress = onProgress,
+                )
             }
 
             // Hard-fail only on definitive 404/410 missing resource; ambiguous 403/405/416/5xx/-1 can still succeed via direct GET
@@ -437,10 +447,9 @@ class SegmentDownloader(
                         isImage = isImg,
                     )
                     if (!validation.valid) {
-                        runCatching { targetFile.delete() }
                         val errMsg = validation.failureReason ?: "Downloaded file is corrupted or unsupported"
-                        AppLogger.dlError("multi-connection validation failed id=${item.id}: $errMsg")
-                        downloadDao.updateFailed(item.id, errMsg)
+                        AppLogger.dlError("multi-connection validation failed id=${item.id} kind=${detected.formatLabel}: $errMsg")
+                        downloadDao.updateFailedWithKind(item.id, errMsg, detected.formatLabel)
                         return@withContext false
                     }
                     downloadDao.updateProgress(item.id, finalSize)
@@ -657,12 +666,12 @@ class SegmentDownloader(
                             if (!checkedHeadBytes && bytesRead > 0) {
                                 checkedHeadBytes = true
                                 if (MediaContainerDetector.isHtmlPrefix(buffer, bytesRead)) {
-                                    lastFailureReason.set("Could not find the video file on this page")
+                                    lastFailureReason.set("Page, not a video file")
                                     fatalHtmlError.set(true)
                                     break
                                 }
                                 if (MediaContainerDetector.isHlsPrefix(buffer, bytesRead)) {
-                                    lastFailureReason.set("Streaming only - not downloadable")
+                                    lastFailureReason.set("HLS playlist detected during binary fetch")
                                     fatalHtmlError.set(true)
                                     break
                                 }
@@ -759,6 +768,36 @@ class SegmentDownloader(
                     }
                     if (targetFile.exists()) targetFile.delete()
                     if (partFile.renameTo(targetFile)) {
+                        if (onFinalizeStage != null) {
+                            return onFinalizeStage.invoke(item, targetFile, totalSize)
+                        }
+                        val sniffHead = ByteArray(minOf(totalSize, 64L * 1024L).toInt().coerceAtLeast(0))
+                        if (sniffHead.isNotEmpty()) {
+                            runCatching {
+                                targetFile.inputStream().use { input ->
+                                    var readTotal = 0
+                                    while (readTotal < sniffHead.size) {
+                                        val r = input.read(sniffHead, readTotal, sniffHead.size - readTotal)
+                                        if (r <= 0) break
+                                        readTotal += r
+                                    }
+                                }
+                            }
+                        }
+                        val detected = MediaContainerDetector.detectFromBytes(sniffHead)
+                        val isImg = item.sourceName.contains("image", ignoreCase = true) || detected.isImage
+                        val validation = MediaContainerDetector.validateCompletion(
+                            actualBytes = totalSize,
+                            expectedTotalBytes = totalSize,
+                            detected = detected,
+                            durationMs = null,
+                            isImage = isImg,
+                        )
+                        if (!validation.valid) {
+                            val errMsg = validation.failureReason ?: "Downloaded file is corrupted or unsupported"
+                            downloadDao.updateFailedWithKind(item.id, errMsg, detected.formatLabel)
+                            return false
+                        }
                         downloadDao.updateProgress(item.id, totalSize)
                         downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
                         runCatching { onProgress?.invoke(totalSize, totalSize, 0L) }
@@ -794,9 +833,11 @@ class SegmentDownloader(
                 }
 
                 if (response.code == 416 && existingBytes > 0L) {
-                    // Existing .part is likely complete or range invalid -> reset and retry full GET
+                    // Existing .part is likely complete or range invalid -> reset offset and retry full GET
                     response.close()
-                    runCatching { partFile.delete() }
+                    runCatching {
+                        RandomAccessFile(partFile, "rw").use { it.setLength(0L) }
+                    }
                     attempt++
                     continue
                 }
@@ -825,15 +866,43 @@ class SegmentDownloader(
                 }
 
                 val cType = response.header("Content-Type").orEmpty()
-                if (cType.contains("text/html", ignoreCase = true) || cType.contains("mpegurl", ignoreCase = true)) {
-                    val reason = if (cType.contains("mpegurl", ignoreCase = true)) {
-                        "Streaming only - not downloadable"
-                    } else {
-                        "Could not find the video file on this page"
-                    }
-                    AppLogger.dlError("single-connection rejected id=${item.id}: $reason")
+                if (cType.contains("mpegurl", ignoreCase = true)) {
                     response.close()
-                    downloadDao.updateFailed(item.id, reason)
+                    return handleHlsDownload(
+                        item = item,
+                        hlsUrl = item.streamUrl,
+                        headersMap = headersMap,
+                        client = activeClient,
+                        onProgress = onProgress,
+                    )
+                }
+                if (cType.contains("text/html", ignoreCase = true)) {
+                    response.close()
+                    val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, item.streamUrl, headersMap)
+                    if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
+                        AppLogger.dl("single-connection extracted media URL from HTML id=${item.id} nextHost=${AppLogger.maskUrl(extracted)}")
+                        downloadDao.updateProbeMetadata(
+                            id = item.id,
+                            totalBytes = -1L,
+                            acceptRanges = false,
+                            etag = null,
+                            lastModified = null,
+                            streamUrl = extracted,
+                        )
+                        return download(
+                            item = item.copy(streamUrl = extracted, totalBytes = -1L),
+                            maxConnections = 1,
+                            onProgress = onProgress,
+                            maxRetries = maxRetries,
+                            useLegacySingleEngine = useLegacySingleEngine,
+                            boundClients = boundClients,
+                            onNetworkSpeed = onNetworkSpeed,
+                            userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                        )
+                    }
+                    val reason = "Page, not a video file"
+                    AppLogger.dlError("single-connection rejected HTML id=${item.id}: $reason")
+                    downloadDao.updateFailedWithKind(item.id, reason, MediaContainer.HTML.formatLabel)
                     return false
                 }
 
@@ -866,6 +935,7 @@ class SegmentDownloader(
 
                 var downloaded = if (isResuming206) existingBytes else 0L
                 var badBodyReason: String? = null
+                var badBodyContainer: MediaContainer = MediaContainer.UNKNOWN
                 body.byteStream().use { inputStream ->
                     RandomAccessFile(partFile, "rw").use { raf ->
                         if (isResuming206) {
@@ -885,11 +955,13 @@ class SegmentDownloader(
                             if (!checkedHeadBytes && bytesRead > 0) {
                                 checkedHeadBytes = true
                                 if (MediaContainerDetector.isHtmlPrefix(buffer, bytesRead)) {
-                                    badBodyReason = "Could not find the video file on this page"
+                                    badBodyReason = "Page, not a video file"
+                                    badBodyContainer = MediaContainer.HTML
                                     break
                                 }
                                 if (MediaContainerDetector.isHlsPrefix(buffer, bytesRead)) {
-                                    badBodyReason = "Streaming only - not downloadable"
+                                    badBodyReason = "HLS_PLAYLIST_DETECTED"
+                                    badBodyContainer = MediaContainer.HLS
                                     break
                                 }
                             }
@@ -921,10 +993,34 @@ class SegmentDownloader(
                 }
                 response.close()
 
+                if (badBodyReason == "HLS_PLAYLIST_DETECTED") {
+                    return handleHlsDownload(
+                        item = item,
+                        hlsUrl = item.streamUrl,
+                        headersMap = headersMap,
+                        client = activeClient,
+                        onProgress = onProgress,
+                    )
+                }
                 if (badBodyReason != null) {
-                    runCatching { partFile.delete() }
-                    AppLogger.dlError("single-connection body rejected id=${item.id}: $badBodyReason")
-                    downloadDao.updateFailed(item.id, badBodyReason!!)
+                    if (badBodyContainer == MediaContainer.HTML) {
+                        val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, item.streamUrl, headersMap)
+                        if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
+                            downloadDao.updateProbeMetadata(item.id, -1L, false, null, null, extracted)
+                            return download(
+                                item = item.copy(streamUrl = extracted, totalBytes = -1L),
+                                maxConnections = 1,
+                                onProgress = onProgress,
+                                maxRetries = maxRetries,
+                                useLegacySingleEngine = useLegacySingleEngine,
+                                boundClients = boundClients,
+                                onNetworkSpeed = onNetworkSpeed,
+                                userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                            )
+                        }
+                    }
+                    AppLogger.dlError("single-connection body rejected id=${item.id} kind=${badBodyContainer.formatLabel}: $badBodyReason")
+                    downloadDao.updateFailedWithKind(item.id, badBodyReason!!, badBodyContainer.formatLabel)
                     return false
                 }
 
@@ -989,10 +1085,9 @@ class SegmentDownloader(
                         isImage = isImg,
                     )
                     if (!validation.valid) {
-                        runCatching { targetFile.delete() }
                         val errMsg = validation.failureReason ?: "Downloaded file is corrupted or unsupported"
-                        AppLogger.dlError("single-connection validation failed id=${item.id}: $errMsg")
-                        downloadDao.updateFailed(item.id, errMsg)
+                        AppLogger.dlError("single-connection validation failed id=${item.id} kind=${detected.formatLabel}: $errMsg")
+                        downloadDao.updateFailedWithKind(item.id, errMsg, detected.formatLabel)
                         return false
                     }
                     downloadDao.updateProgress(item.id, downloaded)
@@ -1043,6 +1138,74 @@ class SegmentDownloader(
                 builder.addHeader(k, v)
             }
         }
+    }
+
+    private suspend fun handleHlsDownload(
+        item: DownloadItemEntity,
+        hlsUrl: String,
+        headersMap: Map<String, String>,
+        client: OkHttpClient,
+        onProgress: ((downloaded: Long, total: Long, speedBps: Long) -> Unit)?,
+    ): Boolean {
+        downloadDao.updateStatus(item.id, DownloadStatus.DOWNLOADING)
+        downloadDao.updateProbeMetadata(
+            id = item.id,
+            totalBytes = -1L,
+            acceptRanges = false,
+            etag = null,
+            lastModified = null,
+            streamUrl = hlsUrl,
+        )
+        val targetFile = File(item.targetFilePath)
+        val result = HlsMediaDownloader.downloadHlsToMp4(
+            client = client,
+            playlistUrl = hlsUrl,
+            headers = headersMap,
+            targetFile = targetFile,
+            isPaused = { isPaused.get() },
+            isCancelled = { isCancelled.get() },
+            onProgress = { downloaded, total, speed ->
+                runCatching { onProgress?.invoke(downloaded, total, speed) }
+            },
+        )
+        if (!result.success || result.outputFile == null) {
+            when {
+                isPaused.get() -> {
+                    downloadDao.updateStatus(item.id, DownloadStatus.PAUSED)
+                }
+                isCancelled.get() -> {
+                    downloadDao.updateFailedWithKind(item.id, "Cancelled by user", result.detectedContainer.formatLabel)
+                }
+                else -> {
+                    downloadDao.updateFailedWithKind(
+                        item.id,
+                        result.errorMessage ?: "HLS download failed",
+                        result.detectedContainer.formatLabel,
+                    )
+                }
+            }
+            return false
+        }
+
+        val outFile = result.outputFile
+        val finalSize = outFile.length().coerceAtLeast(1L)
+        downloadDao.updateProgress(item.id, finalSize)
+        if (onFinalizeStage != null) {
+            return onFinalizeStage.invoke(item.copy(totalBytes = finalSize, targetFilePath = outFile.absolutePath), outFile, finalSize)
+        }
+        downloadDao.updateMediaMetadata(
+            id = item.id,
+            targetFilePath = outFile.absolutePath,
+            containerFormat = result.detectedContainer.formatLabel,
+            videoCodec = if (result.detectedContainer == MediaContainer.MP4) "H.264" else null,
+            audioCodec = if (result.detectedContainer == MediaContainer.MP4) "AAC" else null,
+            resolutionLabel = item.resolutionLabel,
+            mediaDurationMs = item.mediaDurationMs,
+            mediaValidated = true,
+        )
+        downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
+        runCatching { onProgress?.invoke(finalSize, finalSize, 0L) }
+        return true
     }
 
     override fun pause() {

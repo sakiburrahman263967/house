@@ -63,6 +63,7 @@ sealed interface HomeUiState {
 data class PlatformShelfState(
     val category: String = "all",
     val selectedPlatform: PlatformPreset = PRESET_STREAMING_PLATFORMS.first(),
+    val hasUserSelectedPlatform: Boolean = false,
     val items: List<Meta> = emptyList(),
     val isLoading: Boolean = false,
     val showModal: Boolean = false,
@@ -150,13 +151,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     init {
         load()
         viewModelScope.launch {
-            AppStartupCoordinator.awaitCoreStorageReady()
-            AppStartupCoordinator.awaitFirstHomeFrame()
-            if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                loadPlatformContent(PRESET_STREAMING_PLATFORMS.first())
-            }
-        }
-        viewModelScope.launch {
             combine(
                 LocalSourcesStore.addonsFlow,
                 LocalSourcesStore.sourcesVersionFlow,
@@ -238,7 +232,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     PersistentApiCache.invalidateNamespace("tmdb_catalog")
                     PersistentApiCache.invalidateNamespace("tmdb_platform")
                 }
-                if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+                if (_platformState.value.hasUserSelectedPlatform) {
                     loadPlatformContent(_platformState.value.selectedPlatform)
                 }
             }
@@ -246,23 +240,35 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             val networkForce = forceRefresh || (cachedSnapshot?.isStale == true)
             try {
                 cloudStreamDefs = emptyList()
-                val (homeRows, catalogDefs, iptvCount) = coroutineScope {
+                val cachedIptvCount = withContext(Dispatchers.IO) {
+                    LocalSourcesStore.getCachedIptvChannels().size
+                }
+                liveTvCount = cachedIptvCount
+
+                val (homeRows, catalogDefs) = coroutineScope {
                     val homeDeferred = async { repository.fetchCatalogRows(forceRefresh = networkForce) }
                     val defsDeferred = async {
                         runCatching { repository.fetchAllCatalogDefinitions(forceRefresh = networkForce) }.getOrDefault(emptyList())
                     }
-                    val iptvDeferred = async {
-                        runCatching { repository.fetchIptvChannels().total }.getOrDefault(0)
+                    val loadedRows = homeDeferred.await()
+                    if (loadedRows.isNotEmpty() || cachedHomeRows.isEmpty()) {
+                        cachedHomeRows = loadedRows
+                        applyCategoryFilter(_categoryFilter.value, isUpdatingRows = true)
+                        AppStartupCoordinator.markHomeDataReady(
+                            fromCache = false,
+                            rowCount = cachedHomeRows.size + allCatalogDefs.size,
+                        )
                     }
-                    Triple(homeDeferred.await(), defsDeferred.await(), iptvDeferred.await())
+                    val loadedDefs = defsDeferred.await()
+                    loadedRows to loadedDefs
                 }
                 val filteredDefs = catalogDefs.filterNot { it.isSearchRequired }
                 if (homeRows.isNotEmpty() || filteredDefs.isNotEmpty() || cachedHomeRows.isEmpty()) {
                     cachedHomeRows = homeRows
                     allCatalogDefs = filteredDefs
-                    liveTvCount = iptvCount
+                    liveTvCount = cachedIptvCount
                     withContext(Dispatchers.IO) {
-                        repository.saveHomeSnapshot(homeRows, filteredDefs, iptvCount)
+                        repository.saveHomeSnapshot(homeRows, filteredDefs, cachedIptvCount)
                     }
                     AppLogger.addon("HomeViewModel rows reloaded -> homeRows=${cachedHomeRows.size}, defs=${allCatalogDefs.size}")
                     applyCategoryFilter(_categoryFilter.value, isUpdatingRows = false)
@@ -369,9 +375,9 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                             val targetDefs = matchingSavedKeys.mapNotNull { defMap[it] }
                                 .filterNot { isAdultCatalog(it) }
                             if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
-                            else cachedHomeRows.filterNot { isAdultCatalog(it) }
+                            else sortDefaultAllRows(cachedHomeRows)
                         }
-                        else -> cachedHomeRows.filterNot { isAdultCatalog(it) }
+                        else -> sortDefaultAllRows(cachedHomeRows)
                     }
                 }
                 HomeCategoryFilter.MOVIES -> {
@@ -394,7 +400,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     val targetDefs = if (_showAllAdultCatalogs.value) {
                         sortFilm1kAzNudePinnedFirst(allAdultDefs)
                     } else {
-                        curateTop12Adult(allAdultDefs)
+                        featuredAdultCatalogs(allAdultDefs)
                     }
                     if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
                     else sortFilm1kAzNudePinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
@@ -447,8 +453,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         return (film1k + aznude + rest).distinctBy { it.catalogKey }
     }
 
-    private fun curateTop12Adult(defs: List<Catalog>): List<Catalog> {
-        return sortFilm1kAzNudePinnedFirst(defs).take(12)
+    private fun featuredAdultCatalogs(defs: List<Catalog>): List<Catalog> {
+        return sortFilm1kAzNudePinnedFirst(defs).take(10)
     }
 
     private suspend fun hydrateCatalogDefs(
@@ -477,12 +483,18 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         val combined = allPlatforms.value
         val filtered = if (category == "all") combined else combined.filter { it.category == category }
         val first = filtered.firstOrNull() ?: combined.first()
+        val wasSelected = _platformState.value.hasUserSelectedPlatform
         _platformState.value = _platformState.value.copy(category = category, selectedPlatform = first)
-        loadPlatformContent(first)
+        if (wasSelected) {
+            loadPlatformContent(first)
+        }
     }
 
     fun selectPlatform(platform: PlatformPreset) {
-        _platformState.value = _platformState.value.copy(selectedPlatform = platform)
+        _platformState.value = _platformState.value.copy(
+            selectedPlatform = platform,
+            hasUserSelectedPlatform = true,
+        )
         loadPlatformContent(platform)
     }
 
@@ -520,6 +532,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             showAddModal = false,
             category = category,
             selectedPlatform = created,
+            hasUserSelectedPlatform = true,
         )
         loadPlatformContent(created)
     }
@@ -528,8 +541,11 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         PrefsStore.removeCustomPlatform(id)
         if (_platformState.value.selectedPlatform.id == id) {
             val fallback = PRESET_STREAMING_PLATFORMS.first()
+            val wasSelected = _platformState.value.hasUserSelectedPlatform
             _platformState.value = _platformState.value.copy(selectedPlatform = fallback)
-            loadPlatformContent(fallback)
+            if (wasSelected) {
+                loadPlatformContent(fallback)
+            }
         }
     }
 
@@ -647,6 +663,51 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     fun removeContinueWatching(id: String) {
         PrefsStore.removeWatchProgress(id)
     }
+
+    private fun sortDefaultAllRows(rows: List<Catalog>): List<Catalog> {
+        val nonAdult = rows.filterNot { isAdultCatalog(it) }
+        val sorted = nonAdult.sortedWith(
+            compareByDescending<Catalog> { isPrioritySource(it) }
+                .thenByDescending { rowPriorityScore(it) }
+        )
+        val regularMovies = sorted.filter {
+            it.type.equals("movie", ignoreCase = true) && !isCloudStreamCatalog(it)
+        }
+        val regularSeries = sorted.filter {
+            (it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true)) && !isCloudStreamCatalog(it)
+        }
+
+        val leadRows = buildList {
+            regularMovies.firstOrNull()?.let { add(it) }
+            regularSeries.firstOrNull()?.let { add(it) }
+        }
+        val tailMovies = regularMovies.drop(1)
+        val tailSeries = regularSeries.drop(1)
+        val usedKeys = (regularMovies + regularSeries).map { it.catalogKey }.toSet()
+        val extraMix = sorted.filter { it.catalogKey !in usedKeys }
+
+        return (leadRows + tailMovies + tailSeries + extraMix)
+            .distinctBy { it.catalogKey }
+    }
+
+    private fun isPrioritySource(cat: Catalog): Boolean {
+        val id = cat.addonId.orEmpty()
+        return id.startsWith("tmdb", ignoreCase = true) || id.equals("cinemeta", ignoreCase = true)
+    }
+
+    private fun rowPriorityScore(cat: Catalog): Int {
+        val name = "${cat.name} ${cat.id}".lowercase()
+        return when {
+            name.contains("latest") -> 3
+            name.contains("trending") || name.contains("new") || cat.id.equals("year", ignoreCase = true) -> 2
+            name.contains("popular") || name.contains("top") -> 1
+            else -> 0
+        }
+    }
+
+    private fun isCloudStreamCatalog(cat: Catalog): Boolean =
+        cat.addonId?.startsWith("cloudstream", ignoreCase = true) == true ||
+            cat.sourceType.equals("cloudstream", ignoreCase = true)
 
     private fun isAdultCatalog(cat: Catalog): Boolean = cat.isAdult
 }

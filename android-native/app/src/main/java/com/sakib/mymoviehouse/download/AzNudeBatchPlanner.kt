@@ -22,11 +22,14 @@ object AzNudeBatchPlanner {
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
             return false
         }
-        if (stream.isEmbed || stream.isHls || url.contains(".m3u8", ignoreCase = true)) {
+        if (stream.isEmbed) {
             return false
         }
         return true
     }
+
+    fun isDirectNonHlsVideo(stream: ResolvedStream): Boolean =
+        isDirectDownloadableVideo(stream) && !stream.isHls && !stream.playableUrl.contains(".m3u8", ignoreCase = true)
 
     fun sourceFamilyKey(stream: ResolvedStream): String {
         val host = FastStartPicker.extractHost(stream.playableUrl)
@@ -39,40 +42,47 @@ object AzNudeBatchPlanner {
         resolvedStreams: List<ResolvedStream>,
         preferredQuality: String = "1080p",
     ): AzNudeClipPlan {
-        val downloadable = resolvedStreams.filter { isDirectDownloadableVideo(it) }
-        if (downloadable.isNotEmpty()) {
+        val directMp4 = resolvedStreams.filter { isDirectNonHlsVideo(it) }
+        val hlsFallbacks = resolvedStreams.filter {
+            isDirectDownloadableVideo(it) && (it.isHls || it.playableUrl.contains(".m3u8", ignoreCase = true))
+        }
+        if (directMp4.isNotEmpty()) {
             val chosen = DownloadEngine.pickBestSourceDetailed(
-                streams = downloadable,
+                streams = directMp4,
                 targetQuality = SizeRangeReducer.canonicalQualityKey(preferredQuality),
                 targetLanguage = "English",
                 isSeries = false,
-            )?.stream ?: downloadable.first()
+            )?.stream ?: directMp4.first()
             return AzNudeClipPlan(
                 clip = clip,
                 availableStreams = resolvedStreams,
-                downloadableStreams = downloadable,
+                downloadableStreams = directMp4 + hlsFallbacks,
                 chosenStream = chosen,
                 statusNote = "${chosen.qualityBadge} MP4 • ${FastStartPicker.extractHost(chosen.playableUrl)}",
                 isDownloadable = true,
                 isHlsOnly = false,
             )
         }
-        val hasHls = resolvedStreams.any {
-            it.isHls || it.playableUrl.contains(".m3u8", ignoreCase = true)
-        }
-        val reason = if (hasHls) {
-            "Streaming only - not downloadable"
-        } else {
-            "Could not find the video file on this page"
+        if (hlsFallbacks.isNotEmpty()) {
+            val chosen = hlsFallbacks.first()
+            return AzNudeClipPlan(
+                clip = clip,
+                availableStreams = resolvedStreams,
+                downloadableStreams = hlsFallbacks,
+                chosenStream = chosen,
+                statusNote = "${chosen.qualityBadge} HLS -> MP4 • ${FastStartPicker.extractHost(chosen.playableUrl)}",
+                isDownloadable = true,
+                isHlsOnly = true,
+            )
         }
         return AzNudeClipPlan(
             clip = clip,
             availableStreams = resolvedStreams,
             downloadableStreams = emptyList(),
             chosenStream = null,
-            statusNote = reason,
+            statusNote = "Page, not a video file",
             isDownloadable = false,
-            isHlsOnly = hasHls,
+            isHlsOnly = false,
         )
     }
 

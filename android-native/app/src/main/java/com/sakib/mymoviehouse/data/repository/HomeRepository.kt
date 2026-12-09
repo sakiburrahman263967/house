@@ -46,6 +46,7 @@ import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.data.remote.TmdbClient
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -54,6 +55,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class SearchSourceState {
+    LOADING,
+    OK,
+    EMPTY,
+    TIMED_OUT,
+    ERROR,
+}
+
+data class SearchSourceStatus(
+    val sourceId: String,
+    val label: String,
+    val state: SearchSourceState,
+    val count: Int = 0,
+    val error: String? = null,
+)
 
 /**
  * 100% standalone on-device repository orchestrating TMDB, Stremio/Nuvio Addons,
@@ -146,6 +164,12 @@ open class HomeRepository {
     }
 
     suspend fun fetchCatalogRows(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
+        val tmdbJob = async {
+            if (PrefsStore.getTmdbApiKey().isBlank()) return@async emptyList()
+            withTimeoutOrNull(5_000L) {
+                runCatching { tmdbClient.fetchHomeCatalogs(forceRefresh = forceRefresh) }.getOrDefault(emptyList())
+            }.orEmpty().filter { it.safeItems.isNotEmpty() }
+        }
         val stremioJob = async {
             runCatching { StremioAddonManager.fetchAddonHomeCatalogs(forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
@@ -153,24 +177,34 @@ open class HomeRepository {
         }
         val customCsJob = async {
             if (!LocalSourcesStore.isCloudStreamMasterEnabled()) return@async emptyList()
-            val repos = runCatching { fetchCloudStreamRepos().repos }.getOrDefault(emptyList())
+            val repos = withTimeoutOrNull(4_500L) {
+                runCatching { fetchCloudStreamRepos().repos }.getOrDefault(emptyList())
+            }.orEmpty()
             val userRepoDefs = repos.filter { it.enabled && !it.builtin }
                 .flatMap { buildCatalogDefsForRepo(it) }
                 .filterNot { it.isAdult }
                 .take(8)
             userRepoDefs.map { def ->
                 async {
-                    val items = runCatching {
-                        fetchCatalogItems(def.addonId.orEmpty(), def.type, def.id, forceRefresh = forceRefresh)
-                    }.getOrDefault(emptyList())
+                    val items = withTimeoutOrNull(4_000L) {
+                        runCatching {
+                            fetchCatalogItems(def.addonId.orEmpty(), def.type, def.id, forceRefresh = forceRefresh)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
                     def.copy(items = items)
                 }
             }.awaitAll().filter { it.safeItems.isNotEmpty() }
         }
-        (stremioJob.await() + customCsJob.await()).distinctBy { it.catalogKey }
+        val tmdbRows = tmdbJob.await()
+        val stremioRows = stremioJob.await()
+        val customCsRows = customCsJob.await()
+        (tmdbRows + stremioRows + customCsRows).distinctBy { it.catalogKey }
     }
 
     suspend fun fetchAllCatalogDefinitions(forceRefresh: Boolean = false): List<Catalog> = coroutineScope {
+        val tmdbDefs = if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+            tmdbClient.getCatalogDefinitions()
+        } else emptyList()
         val stremioJob = async {
             runCatching { StremioAddonManager.fetchCatalogDefinitions(forceRefresh = forceRefresh) }
                 .getOrDefault(emptyList())
@@ -178,7 +212,7 @@ open class HomeRepository {
         val csJob = async {
             runCatching { fetchCloudStreamCatalogDefinitions() }.getOrDefault(emptyList())
         }
-        (stremioJob.await() + csJob.await()).distinctBy { it.catalogKey }
+        (tmdbDefs + stremioJob.await() + csJob.await()).distinctBy { it.catalogKey }
     }
 
     suspend fun fetchCloudStreamCatalogDefinitions(): List<Catalog> = coroutineScope {
@@ -346,16 +380,23 @@ open class HomeRepository {
         category: String? = null,
         platformId: String? = null,
     ): List<Meta> {
-        if (PrefsStore.getTmdbApiKey().isBlank()) return emptyList()
-        return tmdbClient.fetchPlatformContent(
-            platformName = platformName,
-            category = category,
-            platformId = platformId,
-        )
+        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+            val tmdbItems = runCatching {
+                tmdbClient.fetchPlatformContent(
+                    platformName = platformName,
+                    category = category,
+                    platformId = platformId,
+                )
+            }.getOrDefault(emptyList())
+            if (tmdbItems.isNotEmpty()) return tmdbItems
+        }
+        return withTimeoutOrNull(5_000L) {
+            runCatching { StremioAddonManager.searchEnabledAddons(platformName) }.getOrDefault(emptyList())
+        }.orEmpty()
     }
 
     // ─── Search, Meta, Episodes, Credits, Similar ───
-    suspend fun search(query: String): List<Meta> = coroutineScope {
+    open suspend fun search(query: String): List<Meta> = coroutineScope {
         val q = query.trim()
         if (q.isBlank()) return@coroutineScope emptyList()
         val searchKey = "search|${q.lowercase()}|${LocalSourcesStore.computeSourcesSignature()}"
@@ -369,24 +410,24 @@ open class HomeRepository {
             ttl = ttl,
             addonId = "search",
             fetcher = { _ ->
-                val addonSearchDef = async { runCatching { StremioAddonManager.searchEnabledAddons(q) }.getOrDefault(emptyList()) }
+                val addonSearchDef = async { cancellableOrDefault(emptyList()) { StremioAddonManager.searchEnabledAddons(q) } }
                 val tmdbDef = async {
                     if (PrefsStore.getTmdbApiKey().isNotBlank()) {
-                        runCatching { tmdbClient.search(q) }.getOrDefault(emptyList())
+                        cancellableOrDefault(emptyList()) { tmdbClient.search(q) }
                     } else emptyList()
                 }
                 val mbDef = async {
                     if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
-                        runCatching { MovieBoxDramachiClient.searchMovieBox(q) }.getOrDefault(emptyList())
+                        cancellableOrDefault(emptyList()) { MovieBoxDramachiClient.searchMovieBox(q) }
                     } else emptyList()
                 }
                 val drDef = async {
                     if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
-                        runCatching { MovieBoxDramachiClient.searchDramachi(q) }.getOrDefault(emptyList())
+                        cancellableOrDefault(emptyList()) { MovieBoxDramachiClient.searchDramachi(q) }
                     } else emptyList()
                 }
                 val combined = (addonSearchDef.await() + tmdbDef.await() + mbDef.await() + drDef.await())
-                    .distinctBy { it.imdbId ?: it.id.ifBlank { "${it.type}:${it.displayTitle}" } }
+                    .distinctBy { searchMetaKey(it) }
                 HttpCacheEngine.RawFetchPayload(
                     body = HttpClients.gson.toJson(combined),
                     isEmptyPayload = combined.isEmpty(),
@@ -394,6 +435,240 @@ open class HomeRepository {
             },
         )
         cached?.value.orEmpty()
+    }
+
+    open suspend fun suggestMedia(query: String, limit: Int = 8): List<Meta> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val lowerQ = q.lowercase()
+
+        val localCandidates = mutableListOf<Meta>()
+        localCandidates.addAll(PrefsStore.watchlist.value)
+        PrefsStore.continueWatching.value.forEach { wp ->
+            if (wp.title.isNotBlank()) {
+                localCandidates.add(
+                    Meta(
+                        id = wp.id,
+                        type = wp.type.ifBlank { "movie" },
+                        name = wp.title,
+                        title = wp.title,
+                        poster = wp.poster,
+                        background = wp.backdrop,
+                    )
+                )
+            }
+        }
+        val homeSnap = try {
+            getCachedHomeSnapshot(allowStale = true)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+        homeSnap?.value?.homeRows?.forEach { row ->
+            localCandidates.addAll(row.safeItems)
+        }
+
+        val localMatches = localCandidates
+            .asSequence()
+            .filter { it.displayTitle.contains(lowerQ, ignoreCase = true) }
+            .distinctBy { searchMetaKey(it) }
+            .sortedByDescending { it.displayTitle.startsWith(q, ignoreCase = true) }
+            .take(limit)
+            .toList()
+
+        if (localMatches.size >= limit || PrefsStore.getTmdbApiKey().isBlank()) {
+            return localMatches.take(limit)
+        }
+
+        val remoteTmdb = try {
+            withTimeoutOrNull(2_200L) { tmdbClient.search(q) }.orEmpty()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        return (localMatches + remoteTmdb)
+            .distinctBy { searchMetaKey(it) }
+            .sortedByDescending { it.displayTitle.startsWith(q, ignoreCase = true) }
+            .take(limit)
+    }
+
+    open suspend fun searchProgressive(
+        query: String,
+        onSourceStatus: suspend (SearchSourceStatus) -> Unit,
+        onSourceBatch: suspend (sourceId: String, items: List<Meta>) -> Unit,
+    ): List<Meta> = coroutineScope {
+        val q = query.trim()
+        if (q.isBlank()) return@coroutineScope emptyList()
+
+        val descriptors = buildSearchSourceDescriptors()
+        if (descriptors.isEmpty()) return@coroutineScope emptyList()
+
+        descriptors.forEach { src ->
+            onSourceStatus(
+                SearchSourceStatus(
+                    sourceId = src.sourceId,
+                    label = src.label,
+                    state = SearchSourceState.LOADING,
+                )
+            )
+        }
+
+        val resultsLock = Mutex()
+        val accumulated = linkedMapOf<String, Meta>()
+
+        val jobs = descriptors.map { src ->
+            async {
+                val items = executeSingleSearchSource(
+                    descriptor = src,
+                    query = q,
+                    onSourceStatus = onSourceStatus,
+                )
+                if (items.isNotEmpty()) {
+                    resultsLock.withLock {
+                        items.forEach { m -> accumulated.putIfAbsent(searchMetaKey(m), m) }
+                    }
+                    onSourceBatch(src.sourceId, items)
+                }
+                items
+            }
+        }
+        jobs.awaitAll()
+        resultsLock.withLock { accumulated.values.toList() }
+    }
+
+    open suspend fun retrySingleSearchSource(
+        sourceId: String,
+        query: String,
+        onSourceStatus: suspend (SearchSourceStatus) -> Unit,
+    ): List<Meta> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val descriptor = buildSearchSourceDescriptors(includeAllIfDisabled = true)
+            .firstOrNull { it.sourceId == sourceId }
+            ?: return emptyList()
+        onSourceStatus(
+            SearchSourceStatus(
+                sourceId = descriptor.sourceId,
+                label = descriptor.label,
+                state = SearchSourceState.LOADING,
+            )
+        )
+        return executeSingleSearchSource(descriptor, q, onSourceStatus)
+    }
+
+    private data class SearchSourceDescriptor(
+        val sourceId: String,
+        val label: String,
+        val timeoutMs: Long,
+        val block: suspend (String) -> List<Meta>,
+    )
+
+    private fun buildSearchSourceDescriptors(includeAllIfDisabled: Boolean = false): List<SearchSourceDescriptor> {
+        val list = mutableListOf<SearchSourceDescriptor>()
+        if (PrefsStore.getTmdbApiKey().isNotBlank()) {
+            list.add(
+                SearchSourceDescriptor(
+                    sourceId = "tmdb",
+                    label = "TMDB",
+                    timeoutMs = 7_500L,
+                    block = { q -> tmdbClient.search(q) },
+                )
+            )
+        }
+        if (includeAllIfDisabled || StremioAddonManager.getInstalledAddons().any { it.enabled }) {
+            list.add(
+                SearchSourceDescriptor(
+                    sourceId = "stremio",
+                    label = "Addons",
+                    timeoutMs = 11_000L,
+                    block = { q -> StremioAddonManager.searchEnabledAddons(q) },
+                )
+            )
+        }
+        if (includeAllIfDisabled || LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX)) {
+            list.add(
+                SearchSourceDescriptor(
+                    sourceId = "moviebox",
+                    label = "MovieBox",
+                    timeoutMs = 9_500L,
+                    block = { q -> MovieBoxDramachiClient.searchMovieBox(q) },
+                )
+            )
+        }
+        if (includeAllIfDisabled || LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI)) {
+            list.add(
+                SearchSourceDescriptor(
+                    sourceId = "dramachi",
+                    label = "Dramachi",
+                    timeoutMs = 9_500L,
+                    block = { q -> MovieBoxDramachiClient.searchDramachi(q) },
+                )
+            )
+        }
+        return list
+    }
+
+    private suspend fun executeSingleSearchSource(
+        descriptor: SearchSourceDescriptor,
+        query: String,
+        onSourceStatus: suspend (SearchSourceStatus) -> Unit,
+    ): List<Meta> {
+        return try {
+            val raw = withTimeout(descriptor.timeoutMs) {
+                descriptor.block(query)
+            }
+            val deduped = raw.distinctBy { searchMetaKey(it) }
+            onSourceStatus(
+                SearchSourceStatus(
+                    sourceId = descriptor.sourceId,
+                    label = descriptor.label,
+                    state = if (deduped.isNotEmpty()) SearchSourceState.OK else SearchSourceState.EMPTY,
+                    count = deduped.size,
+                )
+            )
+            deduped
+        } catch (_: TimeoutCancellationException) {
+            onSourceStatus(
+                SearchSourceStatus(
+                    sourceId = descriptor.sourceId,
+                    label = descriptor.label,
+                    state = SearchSourceState.TIMED_OUT,
+                    count = 0,
+                    error = "Timed out",
+                )
+            )
+            emptyList()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            onSourceStatus(
+                SearchSourceStatus(
+                    sourceId = descriptor.sourceId,
+                    label = descriptor.label,
+                    state = SearchSourceState.ERROR,
+                    count = 0,
+                    error = ApiErrorParser.format(e, null),
+                )
+            )
+            emptyList()
+        }
+    }
+
+    private fun searchMetaKey(meta: Meta): String =
+        meta.imdbId?.takeIf { it.isNotBlank() }
+            ?: meta.id.ifBlank { "${meta.type}:${meta.displayTitle.lowercase()}" }
+
+    private suspend inline fun <T> cancellableOrDefault(defaultValue: T, block: () -> T): T {
+        return try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            defaultValue
+        }
     }
 
     open suspend fun fetchMeta(type: String, id: String): Meta =
@@ -1400,6 +1675,8 @@ open class HomeRepository {
                 )
             )
             emptyList()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             val ms = System.currentTimeMillis() - t0
             AppLogger.streamsError("source=$id failed", e)

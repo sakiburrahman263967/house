@@ -1,5 +1,7 @@
 package com.sakib.mymoviehouse.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,16 +11,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -30,14 +37,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.sakib.mymoviehouse.data.model.Meta
+import com.sakib.mymoviehouse.data.repository.SearchSourceState
+import com.sakib.mymoviehouse.data.repository.SearchSourceStatus
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
@@ -58,27 +71,25 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
 
-    val filteredResults = when (state.typeFilter) {
-        "movie" -> state.results.filter { it.type == "movie" }
-        "series" -> state.results.filter { it.type == "series" || it.type == "tv" }
-        else -> state.results
-    }
+    val filteredResults = filterByMediaType(state.results, state.typeFilter)
+    val filteredSuggestions = filterByMediaType(state.liveSuggestions, state.typeFilter)
+    val trendingMovies = filterByMediaType(
+        state.suggestedTrending.filter { it.displayTitle.isNotBlank() },
+        state.typeFilter,
+    )
 
-    val trendingMovies = state.suggestedTrending.filter { it.displayTitle.isNotBlank() }
+    val allCount = state.results.size
+    val movieCount = state.results.count { it.type.equals("movie", ignoreCase = true) }
+    val seriesCount = state.results.count { it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true) }
 
-    val quickSuggestions = listOf("Action", "Marvel", "Sci-Fi", "Series", "Thriller", "Horror", "Animation", "Bangla", "Anime")
-    val matchingSuggestions = if (state.query.isNotBlank()) {
-        quickSuggestions.filter { it.contains(state.query, true) } + recentSearches.filter { it.contains(state.query, true) }
-    } else {
-        emptyList()
-    }
+    val anySourceLoading = state.sourceStatuses.any { it.state == SearchSourceState.LOADING }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = "Search & Discover",
@@ -132,38 +143,20 @@ fun SearchScreen(
             )
         }
 
-        // Live Search Suggestions Strip when typing
-        if (matchingSuggestions.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Search Suggestions", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    matchingSuggestions.distinct().take(6).forEach { suggestion ->
-                        GlassPillButton(onClick = { viewModel.submitSearch(suggestion) }) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.Search, null, tint = GlassColors.AccentHover, modifier = Modifier.size(12.dp))
-                                Text(suggestion, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Type Filter Pills
+        // Client-side Type Filter Pills (no network restart)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("all" to "All", "movie" to "Movies", "series" to "TV Series").forEach { (key, label) ->
+            val pills = listOf(
+                Triple("all", "All", allCount),
+                Triple("movie", "Movies", movieCount),
+                Triple("series", "TV Series", seriesCount),
+            )
+            pills.forEach { (key, label, count) ->
                 val selected = state.typeFilter == key
+                val displayLabel = if (state.results.isNotEmpty()) "$label ($count)" else label
                 if (selected) {
                     AccentPillButton(onClick = { viewModel.setTypeFilter(key) }) {
                         Text(
-                            text = label,
+                            text = displayLabel,
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -173,7 +166,7 @@ fun SearchScreen(
                 } else {
                     GlassPillButton(onClick = { viewModel.setTypeFilter(key) }) {
                         Text(
-                            text = label,
+                            text = displayLabel,
                             color = GlassColors.TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -184,7 +177,22 @@ fun SearchScreen(
             }
         }
 
-        if (state.isSearching) {
+        // Per-Source Progressive Status & Retry Chips
+        if (state.query.trim().length >= 2 && state.sourceStatuses.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                state.sourceStatuses.forEach { status ->
+                    SearchSourceStatusChip(
+                        status = status,
+                        onRetry = { viewModel.retrySource(status.sourceId) },
+                    )
+                }
+            }
+        }
+
+        if (state.isSearching && filteredResults.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -197,13 +205,13 @@ fun SearchScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Searching TMDB & Stremio/Nuvio addons...",
+                            text = "Searching enabled sources...",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Querying catalogs directly from your device...",
+                            text = "Results will appear progressively as each source responds.",
                             color = GlassColors.TextSecondary,
                             fontSize = 11.sp,
                         )
@@ -220,8 +228,25 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(bottom = 110.dp),
             ) {
+                if (!state.error.isNullOrBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 12.dp,
+                            borderColor = GlassColors.Rose.copy(alpha = 0.5f),
+                        ) {
+                            Text(
+                                text = state.error.orEmpty(),
+                                color = GlassColors.Rose,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
                 if (recentSearches.isNotEmpty()) {
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -242,7 +267,7 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                recentSearches.forEach { term ->
+                                recentSearches.take(10).forEach { term ->
                                     GlassPillButton(onClick = { viewModel.submitSearch(term) }) {
                                         Text(
                                             text = term,
@@ -258,11 +283,17 @@ fun SearchScreen(
                 }
 
                 if (trendingMovies.isNotEmpty()) {
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        Text("Suggested Movies & Series", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Suggested Movies & Series",
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                     itemsIndexed(
-                        items = state.suggestedTrending,
+                        items = trendingMovies,
                         key = { idx, it -> "trend_${idx}_${it.id}_${it.displayTitle}" },
                     ) { _, movie ->
                         PosterGlassCard(
@@ -273,40 +304,263 @@ fun SearchScreen(
                     }
                 }
             }
-        } else if (!state.error.isNullOrBlank()) {
+        } else if (!state.error.isNullOrBlank() && filteredResults.isEmpty() && filteredSuggestions.isEmpty()) {
             BackendErrorCard(
-                title = "Search Connection Issue",
+                title = "Search Issue",
                 message = state.error.orEmpty(),
                 onRetry = { viewModel.submitSearch() },
                 onOpenSettings = onOpenSettings,
             )
-        } else if (!state.isSearching && filteredResults.isEmpty()) {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "No results found for \"${state.query}\". Try another keyword or category.",
-                    color = GlassColors.TextSecondary,
-                    fontSize = 13.sp,
-                )
-            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 110.dp),
             ) {
-                itemsIndexed(
-                    items = filteredResults,
-                    key = { idx, it -> "sr_${idx}_${it.id}_${it.displayTitle}" },
-                ) { _, movie ->
-                    PosterGlassCard(
-                        meta = movie,
-                        cardWidth = null,
-                        onClick = { onMovieClick(movie) },
+                if (state.query.trim().length < 2) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                            Text(
+                                text = "Type at least 2 characters for live suggestions and search.",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+
+                // Live Media Suggestions (up to 8, thumbnail + title + year + type; tap opens Details)
+                if (filteredSuggestions.isNotEmpty() && (!state.hasSubmittedSearch || filteredResults.isEmpty())) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Live Suggestions (${filteredSuggestions.size})",
+                                color = GlassColors.AccentCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                contentPadding = 8.dp,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    filteredSuggestions.take(8).forEach { suggestion ->
+                                        LiveSuggestionRow(
+                                            meta = suggestion,
+                                            onClick = { onMovieClick(suggestion) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (filteredResults.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = "Results (${filteredResults.size})",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    itemsIndexed(
+                        items = filteredResults,
+                        key = { idx, it -> "sr_${idx}_${it.id}_${it.displayTitle}" },
+                    ) { _, movie ->
+                        PosterGlassCard(
+                            meta = movie,
+                            cardWidth = null,
+                            onClick = { onMovieClick(movie) },
+                        )
+                    }
+                } else if (
+                    state.query.trim().length >= 2 &&
+                    !state.isSearching &&
+                    !anySourceLoading &&
+                    !state.isSuggesting &&
+                    filteredSuggestions.isEmpty()
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                            val msg = if (state.results.isNotEmpty()) {
+                                "No ${if (state.typeFilter == "movie") "Movies" else "TV Series"} matched \"${state.query}\" — tap All to view ${state.results.size} results."
+                            } else {
+                                "No results found for \"${state.query}\". Try another keyword or retry timed-out sources."
+                            }
+                            Text(
+                                text = msg,
+                                color = GlassColors.TextSecondary,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveSuggestionRow(
+    meta: Meta,
+    onClick: () -> Unit,
+) {
+    val typeLabel = if (meta.type.equals("series", true) || meta.type.equals("tv", true)) "TV Series" else "Movie"
+    val yearLabel = meta.displayYear.takeIf { it.isNotBlank() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(42.dp)
+                .height(60.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF151E2E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!meta.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = meta.poster,
+                    contentDescription = meta.displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = GlassColors.TextTertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = meta.displayTitle,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(GlassColors.Accent.copy(alpha = 0.22f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = typeLabel,
+                        color = GlassColors.AccentCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (yearLabel != null) {
+                    Text(
+                        text = yearLabel,
+                        color = GlassColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SearchSourceStatusChip(
+    status: SearchSourceStatus,
+    onRetry: () -> Unit,
+) {
+    val canRetry = status.state == SearchSourceState.TIMED_OUT || status.state == SearchSourceState.ERROR
+    val borderColor = when (status.state) {
+        SearchSourceState.LOADING -> GlassColors.AccentCyan.copy(alpha = 0.5f)
+        SearchSourceState.OK -> GlassColors.Emerald.copy(alpha = 0.55f)
+        SearchSourceState.EMPTY -> GlassColors.GlassBorder
+        SearchSourceState.TIMED_OUT -> Color(0xFFF59E0B).copy(alpha = 0.65f)
+        SearchSourceState.ERROR -> GlassColors.Rose.copy(alpha = 0.65f)
+    }
+    val textColor = when (status.state) {
+        SearchSourceState.LOADING -> GlassColors.AccentCyan
+        SearchSourceState.OK -> GlassColors.Emerald
+        SearchSourceState.EMPTY -> GlassColors.TextTertiary
+        SearchSourceState.TIMED_OUT -> Color(0xFFFBBF24)
+        SearchSourceState.ERROR -> GlassColors.Rose
+    }
+    val statusText = when (status.state) {
+        SearchSourceState.LOADING -> "${status.label}: ..."
+        SearchSourceState.OK -> "${status.label}: ${status.count}"
+        SearchSourceState.EMPTY -> "${status.label}: 0"
+        SearchSourceState.TIMED_OUT -> "${status.label}: timed out"
+        SearchSourceState.ERROR -> "${status.label}: failed"
+    }
+
+    GlassPillButton(
+        onClick = { if (canRetry) onRetry() },
+        borderColor = borderColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (status.state == SearchSourceState.LOADING) {
+                CircularProgressIndicator(
+                    color = GlassColors.AccentCyan,
+                    modifier = Modifier.size(10.dp),
+                    strokeWidth = 1.5.dp,
+                )
+            }
+            Text(
+                text = statusText,
+                color = textColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (canRetry) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Retry ${status.label}",
+                    tint = textColor,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = "Retry",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+private fun filterByMediaType(items: List<Meta>, typeFilter: String): List<Meta> = when (typeFilter) {
+    "movie" -> items.filter { it.type.equals("movie", ignoreCase = true) }
+    "series" -> items.filter { it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true) }
+    else -> items
 }

@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.core.content.FileProvider
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.util.AppLogger
 import java.io.File
@@ -58,18 +59,24 @@ object MediaFileInspector {
         }
 
         val head = ByteArray(minOf(size, SNIFF_BUFFER_BYTES.toLong()).toInt())
+        var readLen = 0
         runCatching {
             file.inputStream().use { input ->
-                var total = 0
-                while (total < head.size) {
-                    val read = input.read(head, total, head.size - total)
+                while (readLen < head.size) {
+                    val read = input.read(head, readLen, head.size - readLen)
                     if (read <= 0) break
-                    total += read
+                    readLen += read
                 }
             }
         }
-        val container = MediaContainerDetector.detectFromBytes(head)
-        if (container.isImage || isImage) {
+        val debugSummary = MediaContainerDetector.classifyWithDebugSummary(head, readLen)
+        val container = debugSummary.container
+        AppLogger.dl(
+            "DEBUG magic-inspect file=${file.name} size=$size expected=$expectedBytes " +
+                "kind=${container.formatLabel} hex=[${debugSummary.hexPreview}] text=[${debugSummary.textPreview}]",
+        )
+
+        if (container.isImage || (isImage && container.isPlayableMedia)) {
             val check = MediaContainerDetector.validateCompletion(size, expectedBytes, container, null, isImage = true)
             return MediaInspectionResult(
                 container = container,
@@ -87,7 +94,7 @@ object MediaFileInspector {
             expectedTotalBytes = expectedBytes,
             detected = container,
             durationMs = if (container.isVideo) meta.durationMs else null,
-            isImage = false,
+            isImage = isImage && container.isImage,
         )
         return MediaInspectionResult(
             container = container,
@@ -142,8 +149,14 @@ object MediaFileInspector {
             )
         }
 
-        val container = MediaContainerDetector.detectFromBytes(head, readCount)
-        if (container.isImage || isImage) {
+        val debugSummary = MediaContainerDetector.classifyWithDebugSummary(head, readCount)
+        val container = debugSummary.container
+        AppLogger.dl(
+            "DEBUG magic-inspect uri=$uri size=$size expected=$expectedBytes " +
+                "kind=${container.formatLabel} hex=[${debugSummary.hexPreview}] text=[${debugSummary.textPreview}]",
+        )
+
+        if (container.isImage || (isImage && container.isPlayableMedia)) {
             val check = MediaContainerDetector.validateCompletion(size.coerceAtLeast(readCount.toLong()), expectedBytes, container, null, isImage = true)
             return MediaInspectionResult(
                 container = container,
@@ -162,7 +175,7 @@ object MediaFileInspector {
             expectedTotalBytes = expectedBytes,
             detected = container,
             durationMs = if (container.isVideo) meta.durationMs else null,
-            isImage = false,
+            isImage = isImage && container.isImage,
         )
         return MediaInspectionResult(
             container = container,
@@ -196,6 +209,71 @@ object MediaFileInspector {
             item.targetFilePath.takeIf { it.isNotBlank() }?.let { File(it) },
         ).firstOrNull { it.exists() } ?: File(item.targetFilePath)
         return inspectFile(context, directFile, expectedBytes = item.totalBytes, isImage = isImg)
+    }
+
+    fun inspectPreOpenUriOrPath(context: Context, pathOrUri: String, isImageHint: Boolean = false): MediaInspectionResult {
+        return when {
+            pathOrUri.startsWith("content://", ignoreCase = true) -> {
+                val parsed = runCatching { Uri.parse(pathOrUri) }.getOrNull()
+                if (parsed != null) inspectUri(context, parsed, expectedBytes = -1L, isImage = isImageHint)
+                else MediaInspectionResult(
+                    container = MediaContainer.UNKNOWN,
+                    mimeType = "application/octet-stream",
+                    fileSizeBytes = 0L,
+                    valid = false,
+                    failureReason = "Invalid offline URI",
+                    sourcePathOrUri = pathOrUri,
+                )
+            }
+            pathOrUri.startsWith("file://", ignoreCase = true) -> {
+                val path = runCatching { Uri.parse(pathOrUri).path }.getOrNull().orEmpty()
+                inspectFile(context, File(path), expectedBytes = -1L, isImage = isImageHint)
+            }
+            else -> inspectFile(context, File(pathOrUri), expectedBytes = -1L, isImage = isImageHint)
+        }
+    }
+
+    fun buildShareableContentUriAndMime(
+        context: Context,
+        targetPathOrUri: String,
+        containerFormatHint: String? = null,
+    ): Pair<Uri, String>? {
+        val trimmed = targetPathOrUri.trim()
+        if (trimmed.isBlank()) return null
+
+        val guessedMime = containerFormatHint
+            ?.let { hint ->
+                MediaContainer.entries.firstOrNull { it.formatLabel.equals(hint, ignoreCase = true) }?.mimeType
+            }
+            ?: MediaContainerDetector.mimeTypeForFileName(trimmed)
+
+        if (trimmed.startsWith("content://", ignoreCase = true)) {
+            val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+            val detected = runCatching { inspectUri(context, uri).container }.getOrNull()
+            val mime = detected?.takeIf { it.isPlayableMedia }?.mimeType ?: guessedMime
+            return uri to mime
+        }
+
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+            return uri to guessedMime
+        }
+
+        val localPath = if (trimmed.startsWith("file://", ignoreCase = true)) {
+            runCatching { Uri.parse(trimmed).path }.getOrNull().orEmpty()
+        } else {
+            trimmed
+        }
+        val file = File(localPath)
+        if (!file.exists()) return null
+
+        val detected = runCatching { inspectFile(context, file).container }.getOrNull()
+        val mime = detected?.takeIf { it.isPlayableMedia }?.mimeType
+            ?: MediaContainerDetector.mimeTypeForFileName(file.name)
+        val contentUri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull() ?: return null
+        return contentUri to mime
     }
 
     fun userFacingPlaybackDiagnostic(

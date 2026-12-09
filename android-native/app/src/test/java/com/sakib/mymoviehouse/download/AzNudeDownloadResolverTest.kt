@@ -45,11 +45,11 @@ class AzNudeDownloadResolverTest {
         assertFalse(plan.isDownloadable)
         assertFalse(plan.isHlsOnly)
         assertNull(plan.chosenStream)
-        assertEquals("Could not find the video file on this page", plan.statusNote)
+        assertEquals("Page, not a video file", plan.statusNote)
     }
 
     @Test
-    fun `hls only clip marks streaming only and rejects direct download`() {
+    fun `hls only clip marks HLS to MP4 and allows download`() {
         val hlsOnly = videoStream(
             url = "https://cdn.aznude.com/stream/master.m3u8",
             quality = "1080p",
@@ -61,10 +61,10 @@ class AzNudeDownloadResolverTest {
             resolvedStreams = listOf(hlsOnly),
         )
 
-        assertFalse(plan.isDownloadable)
+        assertTrue(plan.isDownloadable)
         assertTrue(plan.isHlsOnly)
-        assertNull(plan.chosenStream)
-        assertEquals("Streaming only - not downloadable", plan.statusNote)
+        assertEquals(hlsOnly.playableUrl, plan.chosenStream?.playableUrl)
+        assertEquals("HLS -> MP4", plan.statusNote)
     }
 
     @Test

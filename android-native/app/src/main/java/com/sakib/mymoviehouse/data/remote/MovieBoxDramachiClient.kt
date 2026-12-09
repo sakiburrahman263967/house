@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.model.Video
 import com.sakib.mymoviehouse.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -166,6 +167,8 @@ object MovieBoxDramachiClient {
             val items = parseMbSearchItems(payload)
             if (items.isNotEmpty()) mbSearchCache[q.lowercase()] = items
             items
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -421,6 +424,8 @@ object MovieBoxDramachiClient {
             }
             if (results.isNotEmpty()) drSearchCache[q.lowercase()] = results
             results
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -945,6 +950,8 @@ object MovieBoxDramachiClient {
                     val data = parsed.obj("data") ?: parsed
                     return@withContext data
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 AppLogger.streams("moviebox host=${AppLogger.maskUrl(fullUrl)} err=${e.javaClass.simpleName}")
                 activeHostIdx = (idx + 1) % HOST_POOL.size

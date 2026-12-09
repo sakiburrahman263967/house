@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -129,7 +129,6 @@ import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ResourceStreamsBox
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
-import com.sakib.mymoviehouse.ui.components.SpatialBrandingFooter
 import com.sakib.mymoviehouse.ui.components.YouTubeTrailerBackdrop
 import com.sakib.mymoviehouse.ui.components.azNudeHubItems
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
@@ -276,12 +275,15 @@ fun DetailScreen(
             enqueueVerified(chosen)
         }
     }
-    val seasonsItemIndex = 1 +
+    val trailerSectionItemIndex = 1 +
         (if (trailerDebugEnabled && !isAzNudeItem) 1 else 0) +
         (if (state.isMetaLoading && meta == null) 1 else 0) +
         (if (!state.metaError.isNullOrBlank()) 1 else 0) +
         1 + // metadata_card
         (if (meta != null && meta.safeCast.isNotEmpty()) 1 else 0)
+
+    val seasonsItemIndex = trailerSectionItemIndex +
+        (if (!isAzNudeItem && state.isTrailerSectionOpen) 1 else 0)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -316,36 +318,21 @@ fun DetailScreen(
                         )
                     }
 
-                    // Auto Trailer Inline Backdrop Overlay (kept mounted across pause/resume)
-                    if (!isAzNudeItem && !state.hasTrailerEnded && (!state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank())) {
-                        YouTubeTrailerBackdrop(
-                            ytId = state.trailerYtId,
-                            directUrl = state.trailerDirectUrl,
-                            isMuted = state.isTrailerMuted,
-                            isActive = state.isTrailerPlaying,
-                            onEnded = { viewModel.onTrailerEnded() },
-                            onFailed = { viewModel.onTrailerError() },
-                            modifier = Modifier.fillMaxSize(),
-                            onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
-                            onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
-                        )
-                    }
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0xFF070A12).copy(alpha = 0.40f),
-                                        Color(0xFF070A12).copy(alpha = 0.58f),
+                                        Color(0xFF070A12).copy(alpha = 0.45f),
+                                        Color(0xFF070A12).copy(alpha = 0.65f),
                                         Color(0xFF070A12),
                                     )
                                 )
                             )
                     )
 
-                    // Top Navigation Bar
+                    // Calm Top Navigation Bar (Back + IMDb rating + Watchlist only)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -374,17 +361,6 @@ fun DetailScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!isAzNudeItem && !state.hasTrailerEnded && (state.isTrailerPlaying || !state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank())) {
-                                GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
-                                    Icon(
-                                        imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                        contentDescription = if (state.isTrailerMuted) "Unmute trailer" else "Mute trailer",
-                                        tint = if (state.isTrailerMuted) GlassColors.TextSecondary else GlassColors.AccentCyan,
-                                        modifier = Modifier.padding(9.dp).size(18.dp),
-                                    )
-                                }
-                            }
-
                             val rating = meta?.displayRating
                             if (!rating.isNullOrBlank()) {
                                 GlassPillButton(onClick = {}) {
@@ -410,7 +386,7 @@ fun DetailScreen(
                         }
                     }
 
-                    // Poster + Headline + Curated Badge + Play CTA floating at bottom of banner
+                    // Poster + Headline + Play CTA floating at bottom of banner
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -455,26 +431,6 @@ fun DetailScreen(
                                 .padding(bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(PillShape)
-                                    .background(GlassColors.Accent.copy(alpha = 0.22f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(Icons.Filled.AutoAwesome, null, tint = GlassColors.AccentHover, modifier = Modifier.size(12.dp))
-                                    Text(
-                                        "Curated by Sakibur Rahman",
-                                        color = GlassColors.AccentHover,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-
                             Text(
                                 text = meta?.displayTitle ?: "Loading...",
                                 color = Color.White,
@@ -647,24 +603,24 @@ fun DetailScreen(
                                     }
                                 }
 
-                                val extTrailerUrl = state.trailerFallbackUrl
-                                if (!isAzNudeItem && !state.isTrailerPlaying && !extTrailerUrl.isNullOrBlank()) {
+                                if (!isAzNudeItem) {
                                     GlassPillButton(
                                         onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(extTrailerUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
+                                            viewModel.openAndPlayTrailerSection()
+                                            coroutineScope.launch {
+                                                listState.animateScrollToItem(trailerSectionItemIndex)
                                             }
-                                        }
+                                        },
+                                        containerColor = if (state.isTrailerSectionOpen) GlassColors.AccentCyan.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                                        borderColor = if (state.isTrailerSectionOpen) GlassColors.AccentCyan else GlassColors.GlassBorder,
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
-                                            Text("Watch Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
+                                            Text("Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -849,6 +805,184 @@ fun DetailScreen(
                                     actor = actor,
                                     onClick = { viewModel.openActorCredits(actor) },
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Dedicated 16:9 TRAILER Card (only shown and autoplayed when user taps Trailer)
+            if (!isAzNudeItem && state.isTrailerSectionOpen) {
+                item(key = "trailer_section") {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = 12.dp,
+                        borderColor = GlassColors.AccentCyan.copy(alpha = 0.45f),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "TRAILER",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.sp,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (!state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank()) {
+                                        GlassPillButton(onClick = { viewModel.toggleTrailerPlayPause() }) {
+                                            Icon(
+                                                imageVector = if (state.isTrailerPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                contentDescription = if (state.isTrailerPlaying) "Pause trailer" else "Play trailer",
+                                                tint = Color.White,
+                                                modifier = Modifier.padding(6.dp).size(16.dp),
+                                            )
+                                        }
+                                        GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
+                                            Icon(
+                                                imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                                contentDescription = if (state.isTrailerMuted) "Unmute trailer" else "Mute trailer",
+                                                tint = if (state.isTrailerMuted) GlassColors.TextSecondary else GlassColors.AccentCyan,
+                                                modifier = Modifier.padding(6.dp).size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    GlassPillButton(onClick = { viewModel.collapseTrailerSection() }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = "Close trailer",
+                                            tint = GlassColors.TextSecondary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF05070E)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val cardBackdrop = meta?.bestBackdrop
+                                if (!cardBackdrop.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(cardBackdrop)
+                                            .size(640, 360)
+                                            .allowRgb565(true)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .build(),
+                                        contentDescription = meta?.displayTitle,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+
+                                val hasTrailerSource = !state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank()
+                                if (hasTrailerSource && !state.hasTrailerEnded) {
+                                    YouTubeTrailerBackdrop(
+                                        ytId = state.trailerYtId,
+                                        directUrl = state.trailerDirectUrl,
+                                        isMuted = state.isTrailerMuted,
+                                        isActive = state.isTrailerPlaying,
+                                        onEnded = { viewModel.onTrailerEnded() },
+                                        onFailed = { viewModel.onTrailerError() },
+                                        modifier = Modifier.fillMaxSize(),
+                                        onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
+                                        onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
+                                    )
+                                }
+
+                                if (state.isTrailerLoading) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            CircularProgressIndicator(color = GlassColors.AccentCyan, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                            Text("Loading trailer...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                } else if (state.hasTrailerEnded) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        AccentPillButton(onClick = { viewModel.openAndPlayTrailerSection() }) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                                Text("Replay Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                } else if (!hasTrailerSource) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.68f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        ) {
+                                            Text(
+                                                text = "No playable inline trailer found for this title.",
+                                                color = GlassColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                GlassPillButton(onClick = { viewModel.openAndPlayTrailerSection(forceRefetch = true) }) {
+                                                    Text("Retry", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                }
+                                                val fallbackUrl = state.trailerFallbackUrl
+                                                if (!fallbackUrl.isNullOrBlank()) {
+                                                    AccentPillButton(
+                                                        onClick = {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                )
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Text("Open on YouTube", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1142,9 +1276,6 @@ fun DetailScreen(
                 }
             }
 
-            item(key = "detail_footer") {
-                SpatialBrandingFooter(modifier = Modifier.padding(horizontal = 20.dp))
-            }
         }
     }
 
@@ -1757,7 +1888,7 @@ private fun sortSeasonsSpecialsLast(seasons: List<Season>): List<Season> =
     )
 
 private fun buildPlayTitle(baseTitle: String?, episodeLabel: String?): String {
-    val cleanBase = baseTitle?.takeIf { it.isNotBlank() } ?: "My Movie House"
+    val cleanBase = baseTitle?.takeIf { it.isNotBlank() } ?: "MyMovieHouse"
     return if (episodeLabel.isNullOrBlank()) cleanBase else "$cleanBase • $episodeLabel"
 }
 

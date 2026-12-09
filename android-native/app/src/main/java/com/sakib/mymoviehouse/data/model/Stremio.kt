@@ -732,7 +732,7 @@ val PRESET_ADDONS = listOf(
     AddonPreset(
         id = "cyberflix-preset",
         name = "CyberFlix Catalog",
-        description = "Curated catalogs across Netflix, Disney+, Apple TV+, HBO Max & Prime.",
+        description = "Streaming catalogs across Netflix, Disney+, Apple TV+ & Prime.",
         url = "https://cyberflix.elfhosted.com/manifest.json",
         badge = "Catalogs",
     ),
@@ -783,5 +783,17 @@ val PRESET_CLOUDSTREAM_REPOS = listOf(
         description = "Film1K, AZNude, AllClassicPorn, FapGoat, WatchPorn & adult streaming providers.",
         url = "https://raw.githubusercontent.com/Kraptor123/Cs-GizliKeyif/builds/repo.json",
         badge = "Film1K & Adult",
+    ),
+    CloudStreamPreset(
+        name = "re-3arabi (Arabic Extensions)",
+        description = "Egydead, CimaClub, FaselHD, Akwam, Shabakaty Cinemana & Arabic streaming providers.",
+        url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
+        badge = "Arabic",
+    ),
+    CloudStreamPreset(
+        name = "Kekik-cloudstream (Turkish)",
+        description = "Turkish movies, series, and anime providers from KekikAkademi repository.",
+        url = "https://raw.githubusercontent.com/keyiflerolsun/Kekik-cloudstream/master/repo.json",
+        badge = "Turkish",
     ),
 )

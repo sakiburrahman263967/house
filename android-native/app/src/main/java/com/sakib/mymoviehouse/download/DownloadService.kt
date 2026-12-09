@@ -312,9 +312,7 @@ class DownloadService : Service() {
                         "dl-validate FAILED id=${dlItem.id} file=${rawStageFile.name} container=${inspection.container.formatLabel} " +
                             "size=${inspection.fileSizeBytes}/${dlItem.totalBytes} dur=${inspection.durationMs}: $failMsg",
                     )
-                    runCatching { rawStageFile.delete() }
-                    runCatching { File(dlItem.partFilePath).takeIf { it.exists() }?.delete() }
-                    dao.updateFailed(dlItem.id, failMsg)
+                    dao.updateFailedWithKind(dlItem.id, failMsg, inspection.container.formatLabel)
                     false
                 } else {
                     val stageFile = StorageVolumeHelper.renameStagingFileForContainer(rawStageFile, inspection.container)

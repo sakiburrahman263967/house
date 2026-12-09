@@ -218,8 +218,6 @@ object DownloadManager {
                     !cleanUrl.startsWith("http://", ignoreCase = true) &&
                         !cleanUrl.startsWith("https://", ignoreCase = true) ->
                         "Not a direct HTTP/HTTPS media link"
-                    cleanUrl.contains(".m3u8", ignoreCase = true) ->
-                        "HLS (.m3u8) streams cannot be directly downloaded as MP4 yet"
                     else -> null
                 }
                 if (invalidReason != null) {
@@ -228,6 +226,7 @@ object DownloadManager {
                         item.copy(
                             status = DownloadStatus.FAILED,
                             errorMessage = invalidReason,
+                            containerFormat = item.containerFormat.ifBlank { MediaContainer.UNKNOWN.formatLabel },
                             updatedAt = System.currentTimeMillis(),
                         )
                     )
@@ -611,6 +610,73 @@ object DownloadManager {
         }
     }
 
+    /**
+     * Explicit Retry action for FAILED items:
+     * Re-resolves expired/HTML/AzNude page URLs if needed, clears stale corrupted part files
+     * ONLY after invalidation so fresh download starts cleanly without deleting the Room row,
+     * and re-queues in DownloadService.
+     */
+    fun retryDownloadItem(context: Context, item: DownloadItemEntity) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+            val currentItem = dao.getDownloadById(item.id) ?: item
+            val failedFormat = currentItem.containerFormat.uppercase(Locale.US)
+            val errLower = currentItem.errorMessage.orEmpty().lowercase(Locale.US)
+            val shouldResetPart = failedFormat in setOf("HTML", "JSON", "TEXT", "HLS", "DASH", "UNKNOWN") ||
+                errLower.contains("not a valid video") ||
+                errLower.contains("page, not a video")
+
+            if (shouldResetPart) {
+                runCatching {
+                    val part = File(currentItem.partFilePath)
+                    if (part.exists()) {
+                        java.io.RandomAccessFile(part, "rw").use { it.setLength(0L) }
+                    }
+                }
+                runCatching { dao.deleteSegmentsForDownload(currentItem.id) }
+                runCatching { dao.updateProgress(currentItem.id, 0L) }
+            }
+
+            var updatedUrl = currentItem.streamUrl
+            val origUrl = currentItem.originalUrl.trim()
+            if (origUrl.contains("aznude.com", ignoreCase = true) &&
+                origUrl.contains(".html", ignoreCase = true)
+            ) {
+                emitSnackbar("Re-resolving source link for ${currentItem.title}...")
+                val fresh = runCatching {
+                    HomeRepository().resolveAzNudeClipStreams(origUrl)
+                        .mapNotNull { StreamUrlResolver.resolve(it) }
+                        .filter { it.isPlayable && !it.isEmbed }
+                        .sortedByDescending { if (!it.isHls) 1 else 0 }
+                        .firstOrNull()
+                }.getOrNull()
+                if (fresh != null) {
+                    updatedUrl = fresh.playableUrl
+                }
+            } else if (failedFormat == "HTML" || errLower.contains("page, not a video") || errLower.contains("403") || errLower.contains("410")) {
+                val headers = runCatching {
+                    val t = object : com.google.gson.reflect.TypeToken<Map<String, String>>() {}.type
+                    com.google.gson.Gson().fromJson<Map<String, String>>(currentItem.headersJson, t) ?: emptyMap()
+                }.getOrDefault(emptyMap())
+                val extracted = runCatching {
+                    HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(
+                        com.sakib.mymoviehouse.data.remote.HttpClients.streamClient,
+                        origUrl.ifBlank { currentItem.streamUrl },
+                        headers,
+                    )
+                }.getOrNull()
+                if (!extracted.isNullOrBlank()) {
+                    updatedUrl = extracted
+                }
+            }
+
+            dao.updateRetrySource(currentItem.id, updatedUrl)
+            DownloadService.resumeDownload(appCtx, currentItem.id)
+            emitSnackbar("Retrying ${currentItem.title}")
+        }
+    }
+
     fun cancelDownload(context: Context, downloadId: String, deleteFiles: Boolean = true) {
         val appCtx = context.applicationContext
         scope.launch {
@@ -669,7 +735,12 @@ object DownloadManager {
     fun retryFailed(context: Context) {
         val appCtx = context.applicationContext
         scope.launch {
-            DownloadService.retryFailed(appCtx)
+            val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+            val failedItems = (dao.getAllDownloads().firstOrNull() ?: emptyList())
+                .filter { it.status == DownloadStatus.FAILED }
+            failedItems.forEach { item ->
+                retryDownloadItem(appCtx, item)
+            }
         }
     }
 
@@ -734,6 +805,8 @@ object DownloadManager {
         episodeLabel: String? = null,
         extraExistingPaths: Set<String> = emptySet(),
         resolvedLoc: ResolvedSaveLocation.Available? = null,
+        forceUniqueFilename: Boolean = false,
+        originalPageUrl: String? = null,
     ): DownloadItemEntity {
         val activeLoc = resolvedLoc ?: when (val r = StorageVolumeHelper.resolveCurrentLocation(context)) {
             is ResolvedSaveLocation.Available -> r
@@ -749,9 +822,12 @@ object DownloadManager {
         val cleanHost = DownloadEngine.maskHostName(stream.playableUrl)
         val itemId = UUID.randomUUID().toString()
         val shortId = itemId.take(6)
+        val urlHash = shortUrlHash(stream.playableUrl)
 
         val fileBaseName = if (normalizedType == "series" && seasonNumber != null && episodeNumber != null) {
             "${cleanTitle}_S${seasonNumber}E${episodeNumber}_${cleanQuality}"
+        } else if (forceUniqueFilename) {
+            "${cleanTitle}_${cleanQuality}_$urlHash"
         } else {
             "${cleanTitle}_${cleanQuality}"
         }
@@ -800,7 +876,8 @@ object DownloadManager {
             episodeLabel = episodeLabel,
             posterUrl = posterUrl,
             streamUrl = stream.playableUrl,
-            originalUrl = stream.rawUrl.ifBlank { stream.playableUrl },
+            originalUrl = originalPageUrl?.takeIf { it.isNotBlank() }
+                ?: stream.rawUrl.ifBlank { stream.playableUrl },
             quality = stream.qualityBadge,
             language = stream.languageLabel,
             headersJson = stream.headersJson,
@@ -819,6 +896,16 @@ object DownloadManager {
             saveTreeUri = treeUri,
             containerFormat = initialFormat,
         )
+    }
+
+    private fun shortUrlHash(url: String): String {
+        return runCatching {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(url.trim().toByteArray(Charsets.UTF_8))
+            digest.take(4).joinToString("") { "%02x".format(it) }
+        }.getOrElse {
+            Integer.toHexString(url.hashCode())
+        }
     }
 
     data class InvalidDownloadEntry(

@@ -102,7 +102,6 @@ import com.sakib.mymoviehouse.download.StorageVolumeHelper
 import com.sakib.mymoviehouse.ui.components.AboutDeveloperCard
 import com.sakib.mymoviehouse.ui.components.QualitySizeLangPicker
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
-import com.sakib.mymoviehouse.ui.components.SpatialBrandingFooter
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
@@ -1747,10 +1746,6 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-
-        item(key = "settings_footer") {
-            SpatialBrandingFooter()
         }
 
         item(key = "settings_about_credits") {

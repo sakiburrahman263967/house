@@ -36,6 +36,7 @@ object LocalSourcesStore {
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
     private const val KEY_BUILTIN_ADDONS_V4 = "builtin_addons_user_v4"
     private const val KEY_CS_REPOS_MIGRATED_V3 = "cs_repos_cxxx_migrated_v3"
+    private const val KEY_CS_REPOS_MIGRATED_V4 = "cs_repos_re3arabi_kekik_migrated_v4"
     const val YOUTUBIO_MANIFEST_URL = "https://youtubio.elfhosted.com/%7B%7D/manifest.json"
 
     val DEFAULT_ADDONS = listOf(
@@ -393,6 +394,28 @@ object LocalSourcesStore {
             }
         }
 
+        // 4. Migration for re-3arabi & Kekik-cloudstream repos + Redowan prioritization
+        if (!sp.getBoolean(KEY_CS_REPOS_MIGRATED_V4, false)) {
+            val rawRepos = getCloudStreamRepos().toMutableList()
+            var reposChanged = false
+            for (defRepo in DEFAULT_CLOUDSTREAM_REPOS) {
+                val exists = rawRepos.any {
+                    it.url.equals(defRepo.url, ignoreCase = true) ||
+                        it.id.equals(defRepo.id, ignoreCase = true)
+                }
+                if (!exists) {
+                    rawRepos.add(defRepo)
+                    reposChanged = true
+                }
+            }
+            val prioritized = prioritizeRepos(rawRepos)
+            if (reposChanged || prioritized != rawRepos || !sp.contains(KEY_CS_REPOS)) {
+                sp.edit().putString(KEY_CS_REPOS, gson.toJson(prioritized)).putBoolean(KEY_CS_REPOS_MIGRATED_V4, true).apply()
+            } else {
+                sp.edit().putBoolean(KEY_CS_REPOS_MIGRATED_V4, true).apply()
+            }
+        }
+
         _addonsFlow.value = getAddons()
         // Ensure default IPTV playlists are seeded once without overwriting user customization or deletions
         getIptvPlaylists()
@@ -624,18 +647,29 @@ object LocalSourcesStore {
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
     }
 
+    fun prioritizeRepos(repos: List<CloudStreamRepo>): List<CloudStreamRepo> {
+        val (redowan, rest) = repos.partition {
+            it.id.equals("cs-repo-redowan", ignoreCase = true) ||
+                it.name.contains("redowan", ignoreCase = true) ||
+                it.url.contains("redowan", ignoreCase = true)
+        }
+        return redowan + rest
+    }
+
     fun getCloudStreamRepos(): List<CloudStreamRepo> {
-        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return DEFAULT_CLOUDSTREAM_REPOS
+        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
         return try {
             val type = object : TypeToken<List<CloudStreamRepo>>() {}.type
-            gson.fromJson<List<CloudStreamRepo>>(raw, type) ?: DEFAULT_CLOUDSTREAM_REPOS
+            val parsed = gson.fromJson<List<CloudStreamRepo>>(raw, type) ?: DEFAULT_CLOUDSTREAM_REPOS
+            prioritizeRepos(parsed)
         } catch (_: Exception) {
-            DEFAULT_CLOUDSTREAM_REPOS
+            prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
         }
     }
 
     fun saveCloudStreamRepos(repos: List<CloudStreamRepo>) {
-        prefs?.edit()?.putString(KEY_CS_REPOS, gson.toJson(repos))?.apply()
+        val prioritized = prioritizeRepos(repos)
+        prefs?.edit()?.putString(KEY_CS_REPOS, gson.toJson(prioritized))?.apply()
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
     }
 
@@ -918,6 +952,24 @@ object LocalSourcesStore {
             url = "https://raw.githubusercontent.com/Kraptor123/Cs-GizliKeyif/builds/repo.json",
             rawUrl = "https://raw.githubusercontent.com/Kraptor123/Cs-GizliKeyif/builds/repo.json",
             description = "Film1K, AZNude, AllClassicPorn, FapGoat, WatchPorn & adult streaming providers",
+            enabled = true,
+            builtin = true,
+        ),
+        CloudStreamRepo(
+            id = "cs-repo-re3arabi",
+            name = "re-3arabi (Arabic Extensions)",
+            url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
+            rawUrl = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
+            description = "Arabic movies, TV series, anime & live streaming providers",
+            enabled = true,
+            builtin = true,
+        ),
+        CloudStreamRepo(
+            id = "cs-repo-kekik",
+            name = "Kekik-cloudstream (Turkish)",
+            url = "https://raw.githubusercontent.com/keyiflerolsun/Kekik-cloudstream/master/repo.json",
+            rawUrl = "https://raw.githubusercontent.com/keyiflerolsun/Kekik-cloudstream/master/repo.json",
+            description = "Turkish & international movies, series, anime & live providers",
             enabled = true,
             builtin = true,
         ),

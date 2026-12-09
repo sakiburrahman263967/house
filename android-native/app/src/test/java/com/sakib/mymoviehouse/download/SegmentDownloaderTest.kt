@@ -74,6 +74,38 @@ class SegmentDownloaderTest {
             }
         }
 
+        override suspend fun updateFailedWithKind(
+            id: String,
+            errorMessage: String,
+            containerFormat: String,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    status = DownloadStatus.FAILED,
+                    errorMessage = errorMessage,
+                    containerFormat = containerFormat,
+                    mediaValidated = false,
+                    updatedAt = updatedAt,
+                )
+            }
+        }
+
+        override suspend fun updateRetrySource(
+            id: String,
+            streamUrl: String,
+            updatedAt: Long,
+        ) {
+            items[id]?.let {
+                items[id] = it.copy(
+                    streamUrl = streamUrl,
+                    errorMessage = null,
+                    status = DownloadStatus.QUEUED,
+                    updatedAt = updatedAt,
+                )
+            }
+        }
+
         override suspend fun clearError(id: String, updatedAt: Long) {
             items[id]?.let { items[id] = it.copy(errorMessage = null, updatedAt = updatedAt) }
         }
@@ -552,7 +584,8 @@ class SegmentDownloaderTest {
         assertFalse(success)
         val stored = fakeDao.items[item.id]
         assertEquals(DownloadStatus.FAILED, stored?.status)
-        assertEquals("Could not find the video file on this page", stored?.errorMessage)
+        assertEquals("HTML", stored?.containerFormat)
+        assertEquals("Page, not a video file", stored?.errorMessage)
     }
 
     @Test

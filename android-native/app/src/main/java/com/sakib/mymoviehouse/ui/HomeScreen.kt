@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,7 +81,6 @@ import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.LandscapePlatformCard
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
-import com.sakib.mymoviehouse.ui.components.SpatialBrandingFooter
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
@@ -106,7 +103,7 @@ private val HeroScrimBrush = Brush.verticalGradient(
     )
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
@@ -138,96 +135,49 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        // VisionOS Header + Curated Badge + Search & Sync
-        Column(
+        // Header + Search & Sync
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = "My-Movie-House",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
+            Text(
+                text = "MyMovieHouse",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.weight(1f),
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPillButton(onClick = onOpenSearch) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search",
+                        tint = GlassColors.AccentHover,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(GlassColors.Accent.copy(alpha = 0.22f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                }
+                GlassPillButton(onClick = { viewModel.load(keepExistingRows = state is HomeUiState.Success, forceRefresh = true) }) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
-                            text = "Curated by Sakibur Rahman",
-                            color = GlassColors.AccentCyan,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassPillButton(onClick = onOpenSearch) {
                         Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = "Search",
-                            tint = GlassColors.AccentHover,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Sync",
+                            tint = GlassColors.TextSecondary,
+                            modifier = Modifier.size(16.dp),
                         )
-                    }
-                    GlassPillButton(onClick = { viewModel.load(keepExistingRows = state is HomeUiState.Success, forceRefresh = true) }) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Sync",
-                                tint = GlassColors.TextSecondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Sync",
-                                color = GlassColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Category Filter Pills
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(HomeCategoryFilter.entries) { filter ->
-                    val selected = categoryFilter == filter
-                    if (selected) {
-                        AccentPillButton(onClick = { viewModel.selectCategory(filter) }) {
-                            Text(
-                                text = filter.label,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
-                        }
-                    } else {
-                        GlassPillButton(onClick = { viewModel.selectCategory(filter) }) {
-                            Text(
-                                text = filter.label,
-                                color = GlassColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            )
-                        }
+                        Text(
+                            text = "Sync",
+                            color = GlassColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
@@ -301,7 +251,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Featured Hero Carousel
+                    // 1. Featured Auto-Sliding Hero Carousel (Trending)
                     if (s.featured.isNotEmpty()) {
                         item(key = "hero_carousel") {
                             FeaturedHeroCarousel(
@@ -311,73 +261,21 @@ fun HomeScreen(
                         }
                     }
 
-                    // Adult (18+) Curated Top 12 / Show All Toggle Banner
-                    if (categoryFilter == HomeCategoryFilter.ADULT) {
-                        item(key = "adult_curation_banner") {
-                            GlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                contentPadding = 12.dp,
-                                borderColor = GlassColors.Rose.copy(alpha = 0.45f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = if (showAllAdult) {
-                                                "Showing All ${s.totalAdultCatalogCount} Adult Channels"
-                                            } else {
-                                                "Curated Top 12 Adult (18+) Channels"
-                                            },
-                                            color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            text = "Includes Film1K, AzNude, XNXX, Xvideos, JavGuru & Eporner",
-                                            color = GlassColors.TextTertiary,
-                                            fontSize = 10.sp,
-                                        )
-                                    }
-                                    GlassPillButton(
-                                        onClick = { viewModel.toggleShowAllAdultCatalogs() },
-                                        borderColor = GlassColors.Rose.copy(alpha = 0.6f),
-                                    ) {
-                                        Text(
-                                            text = if (showAllAdult) "Switch to Top 12 Curated" else "Show All Channels",
-                                            color = GlassColors.Rose,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    // 2. Streaming Platforms Shelf (loads only when user clicks a platform)
+                    item(key = "streaming_platforms") {
+                        StreamingPlatformsSection(
+                            state = platformState,
+                            allPlatforms = allPlatforms,
+                            onSelectCategory = { viewModel.selectPlatformCategory(it) },
+                            onSelectPlatform = { viewModel.selectPlatform(it) },
+                            onRemoveCustom = { viewModel.removeCustomPlatform(it) },
+                            onOpenAddModal = { viewModel.openAddPlatformDialog() },
+                            onOpenFullModal = { viewModel.openPlatformModal() },
+                            onMovieClick = onMovieClick,
+                        )
                     }
 
-                    // Streaming Platforms Shelf (shown only when TMDB is configured and returns platform items)
-                    if (platformState.isLoading || platformState.items.isNotEmpty()) {
-                        item(key = "streaming_platforms") {
-                            StreamingPlatformsSection(
-                                state = platformState,
-                                allPlatforms = allPlatforms,
-                                onSelectCategory = { viewModel.selectPlatformCategory(it) },
-                                onSelectPlatform = { viewModel.selectPlatform(it) },
-                                onRemoveCustom = { viewModel.removeCustomPlatform(it) },
-                                onOpenAddModal = { viewModel.openAddPlatformDialog() },
-                                onOpenFullModal = { viewModel.openPlatformModal() },
-                                onMovieClick = onMovieClick,
-                            )
-                        }
-                    }
-
-                    // Live TV Promo Banner
+                    // 3. Live TV Quick Card
                     item(key = "live_tv_quick_bar") {
                         LiveTvQuickCard(
                             channelCount = s.liveTvChannelCount,
@@ -385,7 +283,7 @@ fun HomeScreen(
                         )
                     }
 
-                    // Continue Watching
+                    // 4. Continue Watching
                     if (continueWatching.isNotEmpty()) {
                         item(key = "continue_watching") {
                             ContinueWatchingRow(
@@ -413,6 +311,89 @@ fun HomeScreen(
                                 ) {
                                     itemsIndexed(watchlist, key = { idx, it -> "wl_${idx}_${it.id}" }) { _, meta ->
                                         PosterGlassCard(meta = meta, onClick = { onMovieClick(meta) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Category Filter Pills (placed above Catalog Rows matching web Home.jsx)
+                    item(key = "category_pills") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(HomeCategoryFilter.entries) { filter ->
+                                val selected = categoryFilter == filter
+                                if (selected) {
+                                    AccentPillButton(onClick = { viewModel.selectCategory(filter) }) {
+                                        Text(
+                                            text = filter.label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                } else {
+                                    GlassPillButton(onClick = { viewModel.selectCategory(filter) }) {
+                                        Text(
+                                            text = filter.label,
+                                            color = GlassColors.TextSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Adult (18+) Featured / Show All Toggle Banner
+                    if (categoryFilter == HomeCategoryFilter.ADULT) {
+                        item(key = "adult_curation_banner") {
+                            GlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                contentPadding = 12.dp,
+                                borderColor = GlassColors.Rose.copy(alpha = 0.45f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = if (showAllAdult) {
+                                                "Showing All ${s.totalAdultCatalogCount} Adult Channels"
+                                            } else {
+                                                "Featured Adult (18+) Channels"
+                                            },
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "Includes Film1K, AzNude, XNXX, Xvideos, JavGuru & Eporner",
+                                            color = GlassColors.TextTertiary,
+                                            fontSize = 10.sp,
+                                        )
+                                    }
+                                    GlassPillButton(
+                                        onClick = { viewModel.toggleShowAllAdultCatalogs() },
+                                        borderColor = GlassColors.Rose.copy(alpha = 0.6f),
+                                    ) {
+                                        Text(
+                                            text = if (showAllAdult) "Show Featured Only" else "Show All Channels",
+                                            color = GlassColors.Rose,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
                                     }
                                 }
                             }
@@ -476,11 +457,6 @@ fun HomeScreen(
                                 onSeeMore = { viewModel.openCatalogExplorer(catalog) },
                             )
                         }
-                    }
-
-                    // Spatial Footer
-                    item(key = "spatial_footer") {
-                        SpatialBrandingFooter(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                     }
                 }
             }
@@ -1104,7 +1080,7 @@ private fun StreamingPlatformsSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             itemsIndexed(visiblePlatforms, key = { idx, it -> "pl_${idx}_${it.id}" }) { _, platform ->
-                val active = state.selectedPlatform.id == platform.id
+                val active = state.hasUserSelectedPlatform && state.selectedPlatform.id == platform.id
                 val accent = Color(platform.accentHex)
                 GlassCard(
                     modifier = Modifier.width(148.dp),
@@ -1153,65 +1129,81 @@ private fun StreamingPlatformsSection(
             }
         }
 
-        // Subheader: Popular on <Platform> • Landscape Cinema Mode + See More →
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Popular on ${state.selectedPlatform.name}",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Landscape Cinema Mode",
-                    color = GlassColors.TextTertiary,
-                    fontSize = 10.sp,
-                )
-            }
-            if (state.items.isNotEmpty()) {
-                GlassPillButton(onClick = onOpenFullModal) {
+        if (!state.hasUserSelectedPlatform) {
+            Text(
+                text = "Tap any platform above to browse its catalog",
+                color = GlassColors.TextTertiary,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        } else {
+            // Subheader: Popular on <Platform> • Landscape Cinema Mode + See More →
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "See More →",
-                        color = GlassColors.AccentHover,
-                        fontSize = 11.sp,
+                        text = "Popular on ${state.selectedPlatform.name}",
+                        color = Color.White,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        text = "Landscape Cinema Mode",
+                        color = GlassColors.TextTertiary,
+                        fontSize = 10.sp,
                     )
                 }
+                if (state.items.isNotEmpty()) {
+                    GlassPillButton(onClick = onOpenFullModal) {
+                        Text(
+                            text = "See More →",
+                            color = GlassColors.AccentHover,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
-        }
 
-        if (state.isLoading) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CircularProgressIndicator(
-                    color = GlassColors.Accent,
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                )
+            if (state.isLoading) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = GlassColors.Accent,
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = "Loading ${state.selectedPlatform.name} catalog...",
+                        color = GlassColors.TextTertiary,
+                        fontSize = 12.sp,
+                    )
+                }
+            } else if (state.items.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(state.items, key = { idx, it -> "plat_${state.selectedPlatform.id}_${idx}_${it.id}" }) { _, item ->
+                        LandscapePlatformCard(meta = item, onClick = { onMovieClick(item) })
+                    }
+                }
+            } else {
                 Text(
-                    text = "Loading ${state.selectedPlatform.name} catalog...",
+                    text = "No titles found for ${state.selectedPlatform.name}.",
                     color = GlassColors.TextTertiary,
                     fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp),
                 )
-            }
-        } else if (state.items.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                itemsIndexed(state.items, key = { idx, it -> "plat_${state.selectedPlatform.id}_${idx}_${it.id}" }) { _, item ->
-                    LandscapePlatformCard(meta = item, onClick = { onMovieClick(item) })
-                }
             }
         }
     }
@@ -1412,7 +1404,7 @@ private fun PlatformFullModalSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogExplorerModalSheet(
     catalog: Catalog,

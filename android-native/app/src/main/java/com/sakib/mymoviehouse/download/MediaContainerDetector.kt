@@ -26,6 +26,8 @@ enum class MediaContainer(
     HTML("HTML", ".html", "text/html", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     JSON("JSON", ".json", "application/json", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     HLS("HLS", ".m3u8", "application/vnd.apple.mpegurl", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
+    DASH("DASH", ".mpd", "application/dash+xml", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
+    TEXT("TEXT", ".txt", "text/plain", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = true),
     UNKNOWN("UNKNOWN", ".mp4", "application/octet-stream", isVideo = false, isImage = false, isPlayableMedia = false, isErrorPage = false);
 }
 
@@ -34,17 +36,52 @@ data class CompletionValidationResult(
     val failureReason: String? = null,
 )
 
+data class MagicDebugClassification(
+    val container: MediaContainer,
+    val hexPreview: String,
+    val textPreview: String,
+)
+
 object MediaContainerDetector {
 
     private val KNOWN_EXTENSIONS = setOf(
         ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".ts", ".m2ts", ".avi", ".flv", ".ogg", ".ogv",
-        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".html", ".htm", ".json", ".m3u8",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".html", ".htm", ".json", ".m3u8", ".mpd", ".txt",
     )
+
+    fun classifyWithDebugSummary(bytes: ByteArray, length: Int = bytes.size): MagicDebugClassification {
+        val len = minOf(length, bytes.size).coerceAtLeast(0)
+        val container = detectFromBytes(bytes, len)
+        val hexCount = minOf(len, 24)
+        val hexPreview = buildString {
+            for (i in 0 until hexCount) {
+                if (i > 0) append(' ')
+                append(String.format(Locale.US, "%02X", bytes[i].toInt() and 0xFF))
+            }
+        }
+        val previewLen = minOf(len, 96)
+        val textPreview = buildString {
+            for (i in 0 until previewLen) {
+                val b = bytes[i].toInt() and 0xFF
+                when {
+                    b in 32..126 -> append(b.toChar())
+                    b == 9 || b == 10 || b == 13 -> append(' ')
+                    else -> append('.')
+                }
+            }
+        }.trim()
+        return MagicDebugClassification(
+            container = container,
+            hexPreview = hexPreview,
+            textPreview = textPreview,
+        )
+    }
 
     fun detectFromBytes(bytes: ByteArray, length: Int = bytes.size): MediaContainer {
         val len = minOf(length, bytes.size)
         if (len <= 0) return MediaContainer.UNKNOWN
 
+        if (isDashPrefix(bytes, len)) return MediaContainer.DASH
         if (isHtmlPrefix(bytes, len)) return MediaContainer.HTML
         if (isHlsPrefix(bytes, len)) return MediaContainer.HLS
         if (isJsonPrefix(bytes, len)) return MediaContainer.JSON
@@ -136,17 +173,29 @@ object MediaContainerDetector {
             return MediaContainer.TS
         }
 
+        // Other plain printable text response (error text, token error, etc.)
+        if (isPlainTextPayload(bytes, len)) {
+            return MediaContainer.TEXT
+        }
+
         return MediaContainer.UNKNOWN
     }
 
     fun isHtmlPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
         val sample = trimmedLowerPrefix(bytes, length, 512) ?: return false
+        if (sample.contains("<mpd")) return false
         return sample.startsWith("<!doctype") ||
             sample.startsWith("<html") ||
             sample.startsWith("<head") ||
             sample.startsWith("<body") ||
             sample.startsWith("<?xml") ||
             sample.startsWith("<script")
+    }
+
+    fun isDashPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
+        val sample = trimmedLowerPrefix(bytes, length, 1024) ?: return false
+        return sample.startsWith("<mpd") ||
+            (sample.startsWith("<?xml") && sample.contains("<mpd"))
     }
 
     fun isHlsPrefix(bytes: ByteArray, length: Int = bytes.size): Boolean {
@@ -158,6 +207,31 @@ object MediaContainerDetector {
         val sample = trimmedLowerPrefix(bytes, length, 256) ?: return false
         if (!(sample.startsWith("{") || sample.startsWith("["))) return false
         return sample.contains("\"") && (sample.contains(":") || sample.startsWith("[]"))
+    }
+
+    private fun isPlainTextPayload(bytes: ByteArray, len: Int): Boolean {
+        val checkLen = minOf(len, 512)
+        if (checkLen < 4) return false
+        var start = 0
+        if (checkLen >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        ) {
+            start = 3
+        }
+        var printable = 0
+        val count = checkLen - start
+        if (count <= 0) return false
+        for (i in start until checkLen) {
+            val b = bytes[i].toInt() and 0xFF
+            val ok = (b in 32..126) || b == 9 || b == 10 || b == 13 || b >= 0xC0
+            if (b == 0 || b < 9 || (b in 14..31 && b != 27)) {
+                return false
+            }
+            if (ok) printable++
+        }
+        return printable >= (count * 9) / 10
     }
 
     private fun detectMpegTsSync(bytes: ByteArray, len: Int): Boolean {
@@ -240,20 +314,26 @@ object MediaContainerDetector {
         if (expectedTotalBytes > 0L && actualBytes != expectedTotalBytes) {
             return CompletionValidationResult(
                 false,
-                "Incomplete download ($actualBytes of $expectedTotalBytes bytes)",
+                "Incomplete ($actualBytes of $expectedTotalBytes bytes)",
             )
         }
         if (detected == MediaContainer.HTML) {
-            return CompletionValidationResult(false, "Could not find the video file on this page")
+            return CompletionValidationResult(false, "Page, not a video file")
         }
         if (detected == MediaContainer.HLS) {
             return CompletionValidationResult(false, "Streaming only - not downloadable")
         }
+        if (detected == MediaContainer.DASH) {
+            return CompletionValidationResult(false, "DASH manifest (.mpd) - not directly playable")
+        }
         if (detected == MediaContainer.JSON) {
             return CompletionValidationResult(false, "Server returned JSON instead of media")
         }
+        if (detected == MediaContainer.TEXT) {
+            return CompletionValidationResult(false, "Server returned plain text instead of video")
+        }
         if (!detected.isPlayableMedia) {
-            return CompletionValidationResult(false, "File is not a valid video or image container")
+            return CompletionValidationResult(false, "Encrypted or unknown format (not a valid video/image)")
         }
         if (!isImage && detected.isImage) {
             return CompletionValidationResult(false, "Downloaded file is an image, not a video")

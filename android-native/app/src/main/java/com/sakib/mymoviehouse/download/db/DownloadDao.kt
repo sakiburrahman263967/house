@@ -50,6 +50,21 @@ interface DownloadDao {
     @Query("UPDATE download_items SET status = 'FAILED', errorMessage = :errorMessage, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateFailed(id: String, errorMessage: String, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE download_items SET status = 'FAILED', errorMessage = :errorMessage, containerFormat = :containerFormat, mediaValidated = 0, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateFailedWithKind(
+        id: String,
+        errorMessage: String,
+        containerFormat: String,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    @Query("UPDATE download_items SET streamUrl = :streamUrl, errorMessage = NULL, status = 'QUEUED', updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateRetrySource(
+        id: String,
+        streamUrl: String,
+        updatedAt: Long = System.currentTimeMillis(),
+    )
+
     @Query("UPDATE download_items SET errorMessage = NULL, updatedAt = :updatedAt WHERE id = :id")
     suspend fun clearError(id: String, updatedAt: Long = System.currentTimeMillis())
 

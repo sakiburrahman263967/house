@@ -72,7 +72,7 @@ class MediaContainerDetectorTest {
             isImage = false,
         )
         assertFalse(htmlRes.valid)
-        assertEquals("Could not find the video file on this page", htmlRes.failureReason)
+        assertEquals("Page, not a video file", htmlRes.failureReason)
 
         val hlsRes = MediaContainerDetector.validateCompletion(
             actualBytes = 512L,
@@ -119,5 +119,11 @@ class MediaContainerDetectorTest {
             isImage = true,
         )
         assertTrue(validImg.valid)
+
+        val dashBytes = """<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>""".toByteArray()
+        assertEquals(MediaContainer.DASH, MediaContainerDetector.detectFromBytes(dashBytes))
+
+        val plainTextBytes = "Service temporarily unavailable or access denied by CDN".toByteArray()
+        assertEquals(MediaContainer.TEXT, MediaContainerDetector.detectFromBytes(plainTextBytes))
     }
 }

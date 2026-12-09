@@ -104,16 +104,24 @@ enum class DownloadTab(val label: String) {
     COMPLETED("Completed"),
 }
 
+enum class CompletedMediaFilter(val label: String) {
+    ALL("All"),
+    VIDEOS("Videos"),
+    IMAGES("Images"),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     onPlayOffline: (DownloadItemEntity) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenImageGallery: (DownloadItemEntity) -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(DownloadTab.DOWNLOADING) }
+    var completedFilter by remember { mutableStateOf(CompletedMediaFilter.ALL) }
 
     val activeDownloads by DownloadManager.observeActiveDownloads(context).collectAsStateWithLifecycle(emptyList())
     val completedDownloads by DownloadManager.observeCompletedDownloads(context).collectAsStateWithLifecycle(emptyList())
@@ -546,8 +554,52 @@ fun DownloadsScreen(
             }
         }
 
+        val completedImageCount = remember(completedDownloads) { completedDownloads.count { isImageDownloadItem(it) } }
+        val completedVideoCount = completedDownloads.size - completedImageCount
+
+        if (selectedTab == DownloadTab.COMPLETED && completedDownloads.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CompletedMediaFilter.entries.forEach { filter ->
+                    val count = when (filter) {
+                        CompletedMediaFilter.ALL -> completedDownloads.size
+                        CompletedMediaFilter.VIDEOS -> completedVideoCount
+                        CompletedMediaFilter.IMAGES -> completedImageCount
+                    }
+                    val selected = completedFilter == filter
+                    Surface(
+                        onClick = { completedFilter = filter },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selected) GlassColors.AccentCyan.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                        border = BorderStroke(1.dp, if (selected) GlassColors.AccentCyan else GlassColors.GlassBorder),
+                    ) {
+                        Text(
+                            text = "${filter.label} ($count)",
+                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Main List Content
-        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) activeDownloads else completedDownloads
+        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) {
+            activeDownloads.filter { it.status != DownloadStatus.COMPLETED }
+        } else {
+            val completedOnly = completedDownloads.filter { it.status == DownloadStatus.COMPLETED }
+            when (completedFilter) {
+                CompletedMediaFilter.ALL -> completedOnly
+                CompletedMediaFilter.VIDEOS -> completedOnly.filter { !isImageDownloadItem(it) }
+                CompletedMediaFilter.IMAGES -> completedOnly.filter { isImageDownloadItem(it) }
+            }
+        }
 
         if (currentItems.isEmpty()) {
             Box(
@@ -576,7 +628,7 @@ fun DownloadsScreen(
                         text = if (selectedTab == DownloadTab.DOWNLOADING)
                             "Tap the download button on any movie or series stream to start."
                         else
-                            "Downloaded videos will appear here and can be played 100% offline.",
+                            "Downloaded videos and images will appear here for 100% offline viewing.",
                         color = GlassColors.TextTertiary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 40.dp),
@@ -596,11 +648,12 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Movies Section
+                // Movies & Images Section
                 items(movieItems, key = { "dl_${it.id}" }) { item ->
                     val hostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
                     val isUserMarkedWifi = hostKey.isNotBlank() && wifiOnlyHosts.contains(hostKey)
                     val isAutoFallbackWifi = NetworkBinder.isHostAutoFallbackWifiOnly(item.streamUrl)
+                    val isImg = isImageDownloadItem(item)
                     DownloadItemCard(
                         item = item,
                         speedBps = speedMap[item.id] ?: 0L,
@@ -612,11 +665,25 @@ fun DownloadsScreen(
                         isAutoFallbackWifiOnly = isAutoFallbackWifi,
                         onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
                         connections = connectionsMap[item.id] ?: item.connectionCount,
-                        onOpenDetails = { detailSheetItem = item },
+                        onOpenDetails = {
+                            if (item.status == DownloadStatus.COMPLETED && isImg) {
+                                onOpenImageGallery(item)
+                            } else {
+                                detailSheetItem = item
+                            }
+                        },
                         onOpenFileInfo = { fileInfoTarget = item },
-                        onPlayOffline = { onPlayOffline(item) },
+                        onPlayOffline = {
+                            if (isImg) onOpenImageGallery(item) else onPlayOffline(item)
+                        },
                         onPause = { DownloadManager.pauseDownload(context, item.id) },
-                        onResume = { DownloadManager.resumeDownload(context, item.id) },
+                        onResume = {
+                            if (item.status == DownloadStatus.FAILED) {
+                                DownloadManager.retryDownloadItem(context, item)
+                            } else {
+                                DownloadManager.resumeDownload(context, item.id)
+                            }
+                        },
                         onCancel = { DownloadManager.cancelDownload(context, item.id, deleteFiles = true) },
                     )
                 }
@@ -644,6 +711,7 @@ fun DownloadsScreen(
                             val epHostKey = NetworkBinder.extractNormalizedHost(epItem.streamUrl)
                             val epUserWifi = epHostKey.isNotBlank() && wifiOnlyHosts.contains(epHostKey)
                             val epAutoWifi = NetworkBinder.isHostAutoFallbackWifiOnly(epItem.streamUrl)
+                            val isEpImg = isImageDownloadItem(epItem)
                             Box(modifier = Modifier.padding(start = 12.dp)) {
                                 DownloadItemCard(
                                     item = epItem,
@@ -658,9 +726,17 @@ fun DownloadsScreen(
                                     connections = connectionsMap[epItem.id] ?: epItem.connectionCount,
                                     onOpenDetails = { detailSheetItem = epItem },
                                     onOpenFileInfo = { fileInfoTarget = epItem },
-                                    onPlayOffline = { onPlayOffline(epItem) },
+                                    onPlayOffline = {
+                                        if (isEpImg) onOpenImageGallery(epItem) else onPlayOffline(epItem)
+                                    },
                                     onPause = { DownloadManager.pauseDownload(context, epItem.id) },
-                                    onResume = { DownloadManager.resumeDownload(context, epItem.id) },
+                                    onResume = {
+                                        if (epItem.status == DownloadStatus.FAILED) {
+                                            DownloadManager.retryDownloadItem(context, epItem)
+                                        } else {
+                                            DownloadManager.resumeDownload(context, epItem.id)
+                                        }
+                                    },
                                     onCancel = { DownloadManager.cancelDownload(context, epItem.id, deleteFiles = true) },
                                 )
                             }
@@ -699,7 +775,11 @@ fun DownloadsScreen(
                 detailSheetItem = null
             },
             onResume = {
-                DownloadManager.resumeDownload(context, item.id)
+                if (item.status == DownloadStatus.FAILED) {
+                    DownloadManager.retryDownloadItem(context, item)
+                } else {
+                    DownloadManager.resumeDownload(context, item.id)
+                }
                 detailSheetItem = null
             },
             onDelete = {
@@ -707,7 +787,7 @@ fun DownloadsScreen(
                 detailSheetItem = null
             },
             onPlay = {
-                onPlayOffline(item)
+                if (isImageDownloadItem(item)) onOpenImageGallery(item) else onPlayOffline(item)
                 detailSheetItem = null
             },
         )
@@ -867,11 +947,17 @@ private fun DownloadItemCard(
                         .background(GlassColors.GlassFillStrong),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val posterUrl = item.posterUrl
-                    if (!posterUrl.isNullOrBlank()) {
-                        val posterReq = remember(context, posterUrl) {
+                    val isImgItem = isImageDownloadItem(item)
+                    val thumbModel: Any? = item.posterUrl?.takeIf { it.isNotBlank() }
+                        ?: if (isImgItem && item.status == DownloadStatus.COMPLETED) {
+                            item.finalUri?.takeIf { it.isNotBlank() }
+                                ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                                ?: File(item.targetFilePath)
+                        } else null
+                    if (thumbModel != null) {
+                        val posterReq = remember(context, thumbModel) {
                             ImageRequest.Builder(context)
-                                .data(posterUrl)
+                                .data(thumbModel)
                                 .size(160, 225)
                                 .allowRgb565(true)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
@@ -1044,8 +1130,9 @@ private fun DownloadItemCard(
                         }
                         DownloadStatus.FAILED -> {
                             val errText = item.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed"
+                            val kindLabel = item.containerFormat.ifBlank { "UNKNOWN" }
                             Text(
-                                text = "Failed: $errText",
+                                text = "Failed: $errText • Detected: $kindLabel",
                                 color = PlayerDesignTokens.Danger,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1104,6 +1191,7 @@ private fun DownloadItemCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (item.status == DownloadStatus.COMPLETED) {
+                        val isCompletedImage = isImageDownloadItem(item)
                         AccentPillButton(onClick = onPlayOffline) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1111,7 +1199,7 @@ private fun DownloadItemCard(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(if (isCompletedImage) "View" else "Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         GlassPillButton(onClick = onOpenFileInfo) {
@@ -1124,6 +1212,31 @@ private fun DownloadItemCard(
                                 Text("File info", color = GlassColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    } else if (item.status == DownloadStatus.FAILED) {
+                        GlassPillButton(
+                            onClick = onResume,
+                            borderColor = PlayerDesignTokens.Amber,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Refresh, "Retry", tint = PlayerDesignTokens.Amber, modifier = Modifier.size(14.dp))
+                                Text("Retry", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        GlassPillButton(onClick = onCancel) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                                Text("Delete", color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     } else {
                         val isActiveState = item.status == DownloadStatus.DOWNLOADING ||
                             item.status == DownloadStatus.QUEUED ||
@@ -1131,19 +1244,15 @@ private fun DownloadItemCard(
                             item.status == DownloadStatus.MOVING
                         GlassPillButton(onClick = if (isActiveState) onPause else onResume) {
                             Icon(
-                                imageVector = when {
-                                    isActiveState -> Icons.Filled.Pause
-                                    item.status == DownloadStatus.FAILED -> Icons.Filled.Refresh
-                                    else -> Icons.Filled.PlayArrow
-                                },
+                                imageVector = if (isActiveState) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (isActiveState) "Pause" else "Resume",
-                                tint = if (item.status == DownloadStatus.FAILED) PlayerDesignTokens.Amber else GlassColors.AccentHover,
+                                tint = GlassColors.AccentHover,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
 
                         GlassPillButton(onClick = onCancel) {
-                            Icon(Icons.Filled.Delete, "Cancel", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
                         }
                     }
                 }

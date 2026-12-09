@@ -710,7 +710,8 @@ private fun AzNudeMovieCategoryCard(
                         }
                         GlassPillButton(
                             onClick = {
-                                group.images.forEach { img ->
+                                val images = group.images
+                                images.forEach { img ->
                                     val stream = ResolvedStream(
                                         playableUrl = img.fullUrl,
                                         rawUrl = img.fullUrl,
@@ -725,9 +726,16 @@ private fun AzNudeMovieCategoryCard(
                                         title = img.title.ifBlank { group.title },
                                         type = "movie",
                                         posterUrl = img.thumbUrl,
+                                        forceUniqueFilename = true,
+                                        originalPageUrl = img.fullUrl,
                                     )
                                     DownloadManager.enqueueDownload(context, dlItem)
                                 }
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (images.isNotEmpty()) "Queued ${images.size} images for download" else "No images to download",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
                             },
                             containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
                         ) {
