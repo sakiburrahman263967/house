@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 
-let activeTmdbApiKey = process.env.TMDB_API_KEY || '1cf50e6248dc270629e802686245c2c8';
+let activeTmdbApiKey = process.env.TMDB_API_KEY || '';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
 export function setTmdbApiKey(key) {
