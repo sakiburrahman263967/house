@@ -226,7 +226,7 @@ object PrefsStore {
         prefs = sp
 
         val savedTmdb = sp.getString(KEY_TMDB_API_KEY, "") ?: ""
-        _tmdbApiKey.value = if (savedTmdb.isNotBlank()) savedTmdb else "1cf50e6248dc270629e802686245c2c8"
+        _tmdbApiKey.value = savedTmdb
         _watchlist.value = loadWatchlist(sp)
         _continueWatching.value = loadProgress(sp)
         _recentSearches.value = loadRecentSearches(sp)
