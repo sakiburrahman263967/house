@@ -206,6 +206,15 @@ fun DetailScreen(
         meta?.type.equals("tv", true) ||
         type.equals("series", true) ||
         type.equals("tv", true)
+    val seasons = remember(meta?.safeSeasons) {
+        sortSeasonsSpecialsLast(
+            (meta?.safeSeasons.orEmpty())
+                .filter { it.episodeCount > 0 || !it.name.isNullOrBlank() || it.seasonNumber > 0 }
+                .ifEmpty {
+                    listOf(Season(seasonNumber = 1, name = "Season 1"))
+                }
+        )
+    }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val startPlaybackGuarded: (ResolvedStream) -> Unit = { chosen ->
@@ -1008,16 +1017,6 @@ fun DetailScreen(
 
             // Series Seasons & Episodes Selector (all seasons, Specials last)
             if (isSeriesContent) {
-                val seasons = remember(meta?.safeSeasons) {
-                    sortSeasonsSpecialsLast(
-                        (meta?.safeSeasons.orEmpty())
-                            .filter { it.episodeCount > 0 || !it.name.isNullOrBlank() || it.seasonNumber > 0 }
-                            .ifEmpty {
-                                listOf(Season(seasonNumber = 1, name = "Season 1"))
-                            }
-                    )
-                }
-
                 item(key = "series_seasons", contentType = "series_seasons") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(

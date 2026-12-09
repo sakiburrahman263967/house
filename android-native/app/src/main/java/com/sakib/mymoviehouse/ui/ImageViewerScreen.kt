@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,6 +100,7 @@ private fun localImageModel(item: DownloadItemEntity): Any {
     return File(path)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewerScreen(
     startDownloadId: String,

@@ -32,6 +32,7 @@ import com.sakib.mymoviehouse.data.model.SaveConfigResponse
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
+import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.remote.CloudStreamClient
 import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
 import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers

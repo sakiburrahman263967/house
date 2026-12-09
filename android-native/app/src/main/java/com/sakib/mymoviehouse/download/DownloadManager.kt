@@ -661,7 +661,7 @@ object DownloadManager {
                 }.getOrDefault(emptyMap())
                 val extracted = runCatching {
                     HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(
-                        com.sakib.mymoviehouse.data.remote.HttpClients.streamClient,
+                        com.sakib.mymoviehouse.data.remote.HttpClients.standardClient,
                         origUrl.ifBlank { currentItem.streamUrl },
                         headers,
                     )
