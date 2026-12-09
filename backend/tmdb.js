@@ -4,7 +4,7 @@ let activeTmdbApiKey = process.env.TMDB_API_KEY || '';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
 export function setTmdbApiKey(key) {
-  if (key && typeof key === 'string' && key.trim()) {
+  if (typeof key === 'string') {
     activeTmdbApiKey = key.trim();
     cache.clear();
   }
@@ -47,6 +47,7 @@ export const TMDB_CATALOG_DEFINITIONS = [
 ];
 
 export async function fetchTmdbCatalog(type, catalogId, page = 1) {
+  if (!activeTmdbApiKey) return [];
   const def = TMDB_CATALOG_DEFINITIONS.find((c) => c.id === catalogId);
   if (!def) return [];
 
@@ -97,6 +98,7 @@ export async function fetchTmdbCatalog(type, catalogId, page = 1) {
 
 // Fetch single TMDB metadata (cast, director, backdrop, genres)
 export async function fetchTmdbMeta(type, tmdbId) {
+  if (!activeTmdbApiKey) return null;
   const normId = String(tmdbId).replace(/^tmdb:/, '');
   const isTv = type === 'series' || type === 'tv';
   const tmdbType = isTv ? 'tv' : 'movie';
@@ -162,6 +164,7 @@ export async function fetchTmdbMeta(type, tmdbId) {
 export async function fetchTmdbSeasonEpisodes(tmdbId, seasonNumber = 1) {
   let normId = String(tmdbId).replace(/^tmdb:/, '');
   const apiKey = getTmdbApiKey();
+  if (!apiKey) return [];
 
   // If ID is an IMDb ID (e.g. tt0401916 for CID)
   if (normId.startsWith('tt')) {
@@ -304,6 +307,7 @@ const PLATFORM_CONFIGS = {
 };
 
 export async function fetchPlatformContent(platformName, options = {}) {
+  if (!activeTmdbApiKey) return [];
   const normKey = (platformName || '').toLowerCase().trim();
   const optId = (options.id || '').toLowerCase().trim();
   const category = (options.category || '').toLowerCase().trim();
@@ -464,6 +468,7 @@ export async function fetchPlatformContent(platformName, options = {}) {
 }
 
 export async function resolveImdbId(type, tmdbId) {
+  if (!activeTmdbApiKey) return null;
   const normId = String(tmdbId).replace(/^tmdb:/, '').split(':')[0];
   const cacheKey = `imdb:${type}:${normId}:${activeTmdbApiKey}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
@@ -482,7 +487,7 @@ export async function resolveImdbId(type, tmdbId) {
 }
 
 export async function searchTmdbId(title, type = 'movie') {
-  if (!title || typeof title !== 'string') return null;
+  if (!activeTmdbApiKey || !title || typeof title !== 'string') return null;
   const clean = title.trim();
   const isTv = type === 'series' || type === 'tv';
   const endpoint = isTv ? `${TMDB_BASE}/search/tv` : `${TMDB_BASE}/search/movie`;
@@ -506,7 +511,7 @@ export async function searchTmdbId(title, type = 'movie') {
 }
 
 export async function fetchTmdbSimilar(type = 'movie', id) {
-  if (!id) return [];
+  if (!activeTmdbApiKey || !id) return [];
   const isTv = type === 'series' || type === 'tv';
   const tmdbType = isTv ? 'tv' : 'movie';
   const cleanId = String(id).replace(/^(tmdb:|imdb:)/i, '').split(':')[0].trim();
@@ -578,7 +583,7 @@ export async function fetchTmdbSimilar(type = 'movie', id) {
 }
 
 export async function fetchPersonCredits(nameOrId) {
-  if (!nameOrId) return { person: null, cast: [] };
+  if (!activeTmdbApiKey || !nameOrId) return { person: null, cast: [] };
 
   let personId = null;
   const isNumeric = /^\d+$/.test(String(nameOrId).trim());

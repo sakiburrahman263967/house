@@ -31,4 +31,15 @@ class YouTubioClientTest {
         val picked = YouTubioClient.pickBestTrailerMatch(items, title = "Interstellar", year = "2014")
         assertNull(picked)
     }
+
+    @Test
+    fun `pickBestTrailerMatch rejects unrelated video when no exact title match exists`() {
+        val items = listOf(
+            YouTubioMetaItem(id = "yt_id:wrong1", name = "Woman in a Diner Funny Clip"),
+            YouTubioMetaItem(id = "yt_id:wrong2", name = "Alice Diner Official Trailer (2018)"),
+        )
+
+        val picked = YouTubioClient.pickBestTrailerMatch(items, title = "Surface", year = "2022")
+        assertNull(picked)
+    }
 }

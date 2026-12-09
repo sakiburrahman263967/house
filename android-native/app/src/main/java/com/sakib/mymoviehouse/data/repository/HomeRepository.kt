@@ -902,7 +902,7 @@ open class HomeRepository {
         else PersonCreditsResponse()
 
     open suspend fun fetchSeasonEpisodes(id: String, seasonNumber: Int, imdbId: String? = null): List<Episode> {
-        val epCacheKey = "episodes|$id|$seasonNumber|${imdbId.orEmpty()}|${LocalSourcesStore.computeSourcesSignature()}"
+        val epCacheKey = "episodes_v2|$id|$seasonNumber|${imdbId.orEmpty()}|${LocalSourcesStore.computeSourcesSignature()}"
         val ttl = HttpCacheEngine.FetchTtl(
             freshMs = PrefsStore.getMetaFreshTtlMs(),
             staleMs = PrefsStore.getMetaStaleTtlMs(),
@@ -960,32 +960,70 @@ open class HomeRepository {
                 add(cleanImdb)
             }
         }
+        val ttIds = candidateIds
+            .map { it.substringBefore(":").trim() }
+            .filter { it.startsWith("tt", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
 
-        // Parallelize Stremio addons + Cinemeta + TMDB season lookup across candidate IDs
+        fun mapVideosToEpisodes(meta: Meta, fallbackBase: String): List<Episode> {
+            val validIds = buildList {
+                addAll(candidateIds)
+                add(meta.id.substringBefore(":"))
+                if (meta.id.contains(':')) add(meta.id.split(":").take(2).joinToString(":"))
+                meta.imdbId?.takeIf { it.isNotBlank() }?.let { add(it.substringBefore(":")) }
+                meta.tmdbId?.let { add("tmdb:$it") }
+            }.filter { it.isNotBlank() }.distinct()
+            val streamIdBase = meta.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                ?: ttIds.firstOrNull()
+                ?: fallbackBase
+            return meta.safeVideos
+                .filter { (it.season ?: 1) == seasonNumber }
+                .filter { videoBelongsToSeries(it.id, validIds) }
+                .mapIndexed { idx, v ->
+                    val epNum = v.episode ?: v.number ?: (idx + 1)
+                    Episode(
+                        id = v.id?.takeIf { it.isNotBlank() } ?: "$streamIdBase:$seasonNumber:$epNum",
+                        episodeNumber = epNum,
+                        seasonNumber = v.season ?: seasonNumber,
+                        name = v.title?.takeIf { it.isNotBlank() }
+                            ?: v.name?.takeIf { it.isNotBlank() }
+                            ?: "Episode $epNum",
+                        overview = v.overview ?: "",
+                        stillPath = v.thumbnail ?: meta.poster,
+                        airDate = v.released?.take(10) ?: "",
+                    )
+                }
+                .distinctBy { it.episodeNumber }
+                .sortedBy { it.episodeNumber }
+        }
+
+        // Parallelize direct Cinemeta meta + Stremio addons + optional TMDB season lookup
+        val cinemetaTasks = ttIds.map { ttId ->
+            async {
+                val cmMeta = runCatching {
+                    StremioAddonManager.fetchCinemetaMetaDirect("series", ttId)
+                }.getOrNull() ?: return@async emptyList()
+                mapVideosToEpisodes(cmMeta, ttId)
+            }
+        }
         val addonTasks = candidateIds.map { candidate ->
             async {
                 val addonMeta = runCatching { StremioAddonManager.fetchMetaFromAddons("series", candidate) }.getOrNull()
-                if (addonMeta != null && addonMeta.safeVideos.isNotEmpty()) {
-                    val validIds = (candidateIds + listOfNotNull(addonMeta.id.substringBefore(":"), addonMeta.imdbId))
-                        .filter { it.isNotBlank() }
-                    addonMeta.safeVideos
-                        .filter { (it.season ?: 1) == seasonNumber }
-                        .filter { videoBelongsToSeries(it.id, validIds) }
-                        .mapIndexed { idx, v ->
-                            val epNum = v.episode ?: v.number ?: (idx + 1)
-                            Episode(
-                                id = v.id ?: "$candidate:$seasonNumber:$epNum",
-                                episodeNumber = epNum,
-                                seasonNumber = v.season ?: seasonNumber,
-                                name = v.title ?: v.name ?: "Episode $epNum",
-                                overview = v.overview ?: "",
-                                stillPath = v.thumbnail ?: addonMeta.poster,
-                                airDate = v.released?.take(10) ?: "",
-                            )
-                        }
-                        .distinctBy { it.episodeNumber }
-                        .sortedBy { it.episodeNumber }
-                } else emptyList()
+                    ?: return@async emptyList()
+                val directEps = mapVideosToEpisodes(addonMeta, candidate)
+                if (directEps.isNotEmpty()) return@async directEps
+                val discoveredImdb = addonMeta.imdbId?.substringBefore(":")?.trim()
+                    ?.takeIf { it.startsWith("tt", ignoreCase = true) && ttIds.none { t -> t.equals(it, ignoreCase = true) } }
+                if (discoveredImdb != null) {
+                    val cmMeta = runCatching {
+                        StremioAddonManager.fetchCinemetaMetaDirect("series", discoveredImdb)
+                    }.getOrNull()
+                    if (cmMeta != null) {
+                        val cmEps = mapVideosToEpisodes(cmMeta, discoveredImdb)
+                        if (cmEps.isNotEmpty()) return@async cmEps
+                    }
+                }
+                emptyList()
             }
         }
         val tmdbTasks = if (PrefsStore.getTmdbApiKey().isNotBlank()) {
@@ -997,10 +1035,49 @@ open class HomeRepository {
             }
         } else emptyList()
 
+        val cinemetaEps = cinemetaTasks.awaitAll().firstOrNull { it.isNotEmpty() }
+        if (cinemetaEps != null) return@coroutineScope cinemetaEps
         val allAddonEps = addonTasks.awaitAll().firstOrNull { it.isNotEmpty() }
         if (allAddonEps != null) return@coroutineScope allAddonEps
         val allTmdbEps = tmdbTasks.awaitAll().firstOrNull { it.isNotEmpty() }
         if (allTmdbEps != null) return@coroutineScope allTmdbEps
+
+        // Fallback when ID wasn't an IMDb tt... ID (e.g. CyberFlix/CloudStream/tmdb without API key):
+        // resolve Meta title -> Cinemeta series search -> direct Cinemeta meta.
+        val resolvedMeta = runCatching { fetchMeta("series", id) }.getOrNull()
+        val resolvedImdb = resolvedMeta?.imdbId?.substringBefore(":")?.trim()
+            ?.takeIf { it.startsWith("tt", ignoreCase = true) }
+        if (resolvedImdb != null) {
+            val cmMeta = runCatching {
+                StremioAddonManager.fetchCinemetaMetaDirect("series", resolvedImdb)
+            }.getOrNull()
+            if (cmMeta != null) {
+                val cmEps = mapVideosToEpisodes(cmMeta, resolvedImdb)
+                if (cmEps.isNotEmpty()) return@coroutineScope cmEps
+            }
+        }
+        val titleQuery = resolvedMeta?.displayTitle?.takeIf { it.isNotBlank() && it != "Untitled" }
+        if (titleQuery != null) {
+            val searchHits = runCatching { StremioAddonManager.searchCinemeta(titleQuery) }.getOrDefault(emptyList())
+            val normQuery = titleQuery.lowercase().replace(Regex("[^a-z0-9]"), "")
+            val bestHit = searchHits.firstOrNull { hit ->
+                (hit.type.equals("series", ignoreCase = true) || hit.type.equals("tv", ignoreCase = true)) &&
+                    hit.id.startsWith("tt", ignoreCase = true) &&
+                    hit.displayTitle.lowercase().replace(Regex("[^a-z0-9]"), "") == normQuery
+            } ?: searchHits.firstOrNull { hit ->
+                (hit.type.equals("series", ignoreCase = true) || hit.type.equals("tv", ignoreCase = true)) &&
+                    hit.id.startsWith("tt", ignoreCase = true)
+            }
+            if (bestHit != null) {
+                val cmMeta = runCatching {
+                    StremioAddonManager.fetchCinemetaMetaDirect("series", bestHit.id.substringBefore(":"))
+                }.getOrNull()
+                if (cmMeta != null) {
+                    val cmEps = mapVideosToEpisodes(cmMeta, bestHit.id.substringBefore(":"))
+                    if (cmEps.isNotEmpty()) return@coroutineScope cmEps
+                }
+            }
+        }
         emptyList()
     }
 
@@ -2081,10 +2158,14 @@ private fun videoBelongsToSeries(videoId: String?, candidateBaseIds: List<String
     val v = videoId.trim()
     if (!v.contains(':')) return true
     val prefix = v.substringBefore(':')
-    return candidateBaseIds.any { cid ->
-        val cPrefix = cid.substringBefore(':')
-        prefix.equals(cPrefix, ignoreCase = true) ||
-            prefix.equals(cid, ignoreCase = true) ||
-            v.startsWith("$cid:", ignoreCase = true)
+    // Strictly reject if video belongs to a DIFFERENT IMDb tt-series ID
+    if (prefix.startsWith("tt", ignoreCase = true)) {
+        val validTtIds = candidateBaseIds
+            .map { it.substringBefore(':') }
+            .filter { it.startsWith("tt", ignoreCase = true) }
+        if (validTtIds.isNotEmpty() && validTtIds.none { it.equals(prefix, ignoreCase = true) }) {
+            return false
+        }
     }
+    return true
 }

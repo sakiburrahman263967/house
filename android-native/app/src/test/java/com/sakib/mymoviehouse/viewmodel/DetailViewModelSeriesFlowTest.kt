@@ -298,4 +298,41 @@ class DetailViewModelSeriesFlowTest {
         assertEquals("https://cdn.example.com/movie.mkv", state.streams.first().playableUrl)
         assertFalse(state.isStreamsLoading)
     }
+
+    @Test
+    fun `selecting season with partial local episodes upgrades via repository`() = runTest(testDispatcher) {
+        val partialMeta = Meta(
+            id = "tt5753856",
+            imdbId = "tt5753856",
+            type = "series",
+            name = "Dark",
+            seasons = listOf(
+                Season(seasonNumber = 1, name = "Season 1", episodeCount = 3),
+            ),
+            videos = listOf(
+                Video(id = "tt5753856:1:1", season = 1, episode = 1, title = "Secrets"),
+            ),
+        )
+        val fullSeason1 = listOf(
+            Episode(id = "tt5753856:1:1", episodeNumber = 1, seasonNumber = 1, name = "Secrets"),
+            Episode(id = "tt5753856:1:2", episodeNumber = 2, seasonNumber = 1, name = "Lies"),
+            Episode(id = "tt5753856:1:3", episodeNumber = 3, seasonNumber = 1, name = "Past and Present"),
+        )
+        val repo = FakeHomeRepository(
+            metaByKey = mapOf("series:tt5753856" to partialMeta),
+            seasonEpisodesByKey = mapOf(("tt5753856" to 1) to fullSeason1),
+        )
+        val vm = DetailViewModel(repo)
+
+        vm.load("series", "tt5753856", isDataSaver = true)
+        advanceUntilIdle()
+
+        vm.selectSeason(1)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(1, state.selectedSeason)
+        assertEquals(listOf(1, 2, 3), state.episodes.map { it.episodeNumber })
+        assertFalse(state.isEpisodesLoading)
+    }
 }

@@ -1763,11 +1763,11 @@
           ],
           "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CNC%20Verse/icon.png",
           "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/CNC Verse.cs3",
-          "version": 116,
+          "version": 117,
           "authors": [
             "NivinCNC"
           ],
-          "fileSize": 92749,
+          "fileSize": 95033,
           "enabled": true
         },
         {
@@ -1782,11 +1782,11 @@
           ],
           "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CNC%20Verse%20Mobile/logo.jpeg",
           "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/CNC Verse Mobile.cs3",
-          "version": 14,
+          "version": 15,
           "authors": [
             "NivinCNC"
           ],
-          "fileSize": 98282,
+          "fileSize": 100194,
           "enabled": true
         },
         {
@@ -2061,11 +2061,11 @@
           ],
           "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/MovieBoxProvider/icon.png",
           "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/MovieBoxProvider.cs3",
-          "version": 55,
+          "version": 56,
           "authors": [
             "NivinCNC"
           ],
-          "fileSize": 94906,
+          "fileSize": 96133,
           "enabled": true
         },
         {
@@ -2080,11 +2080,11 @@
           ],
           "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/MovieBoxProviderIN/icon.png",
           "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/MovieBoxProviderIN.cs3",
-          "version": 57,
+          "version": 58,
           "authors": [
             "NivinCNC"
           ],
-          "fileSize": 92436,
+          "fileSize": 93561,
           "enabled": true
         },
         {
@@ -2438,12 +2438,12 @@
           ],
           "iconUrl": "https://github.com/SaurabhKaperwan/CSX/raw/refs/heads/master/VegaMovies/icon.jpg",
           "url": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/VegaMoviesProvider.cs3",
-          "version": 2,
+          "version": 3,
           "authors": [
             "megix",
             "NivinCNC"
           ],
-          "fileSize": 62972,
+          "fileSize": 63242,
           "enabled": true
         },
         {
@@ -4115,13 +4115,13 @@
           "tvTypes": [
             "NSFW"
           ],
-          "iconUrl": "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://turkhub9k.lat&size=128",
+          "iconUrl": "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://turkhub9d.lat&size=128",
           "url": "https://raw.githubusercontent.com/Kraptor123/Cs-GizliKeyif/builds/TurkHub.cs3",
-          "version": 118,
+          "version": 119,
           "authors": [
             "kraptor"
           ],
-          "fileSize": 34470,
+          "fileSize": 34469,
           "enabled": true
         },
         {
@@ -4169,13 +4169,13 @@
           "tvTypes": [
             "NSFW"
           ],
-          "iconUrl": "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://turkporno78.lat&size=128",
+          "iconUrl": "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://turkporno79.lat&size=128",
           "url": "https://raw.githubusercontent.com/Kraptor123/Cs-GizliKeyif/builds/TurkPorno.cs3",
-          "version": 169,
+          "version": 170,
           "authors": [
             "Kraptor"
           ],
-          "fileSize": 37286,
+          "fileSize": 37292,
           "enabled": true
         },
         {
@@ -4823,5 +4823,5 @@
     }
   ],
   "cloudstreamMasterEnabled": true,
-  "updatedAt": "2026-12-05T11:08:06.995Z"
+  "updatedAt": "2026-12-09T13:50:19.578Z"
 }

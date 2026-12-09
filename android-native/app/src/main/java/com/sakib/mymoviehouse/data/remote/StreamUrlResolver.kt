@@ -134,15 +134,16 @@ object StreamUrlResolver {
 
     fun isEmbedUrl(url: String): Boolean {
         val lower = url.lowercase()
-        if (lower.contains(".mp4") ||
-            lower.contains(".m3u8") ||
-            lower.contains(".mkv") ||
-            lower.contains(".avi") ||
-            lower.contains(".webm") ||
+        val directExtRegex = Regex("\\.(mp4|m3u8|mkv|avi|webm)(?:$|\\?|#)", RegexOption.IGNORE_CASE)
+        if (directExtRegex.containsMatchIn(lower) ||
             lower.contains("/emby/Videos/", ignoreCase = true) ||
             lower.contains("hakunaymatata.com", ignoreCase = true)
         ) {
             return false
+        }
+        val cleanPath = lower.substringBefore('?').substringBefore('#')
+        if (cleanPath.endsWith(".html") || cleanPath.endsWith(".htm") || cleanPath.endsWith(".php")) {
+            return true
         }
         return embedHostHints.any { lower.contains(it) }
     }
@@ -181,11 +182,8 @@ object StreamUrlResolver {
 
         val isEmby = isEmbySource(stream)
         val isCustomFtp = isCustomFtpSource(stream) || isEmby || isFtpUrl
-        val isExplicitDirectMedia = copyableLink.contains(".mp4", ignoreCase = true) ||
-            copyableLink.contains(".m3u8", ignoreCase = true) ||
-            copyableLink.contains(".mkv", ignoreCase = true) ||
-            copyableLink.contains(".avi", ignoreCase = true) ||
-            copyableLink.contains(".webm", ignoreCase = true)
+        val isExplicitDirectMedia = Regex("\\.(mp4|m3u8|mkv|avi|webm)(?:$|\\?|#)", RegexOption.IGNORE_CASE)
+            .containsMatchIn(copyableLink)
         val hasEmbedTag = !isExplicitDirectMedia && (
             stream.serverName?.contains("Embed", ignoreCase = true) == true ||
                 stream.name?.contains("Embed", ignoreCase = true) == true ||

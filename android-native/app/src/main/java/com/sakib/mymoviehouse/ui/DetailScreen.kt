@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -307,11 +308,15 @@ fun DetailScreen(
         ) {
             // Backdrop Hero Banner
             item(key = "hero_banner", contentType = "hero_banner") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(334.dp),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(334.dp),
+                    ) {
                     val backdropUrl = state.azNudeDetail?.posterUrl ?: meta?.bestBackdrop
                     if (!backdropUrl.isNullOrBlank()) {
                         val backdropReq = remember(context, backdropUrl) {
@@ -447,7 +452,7 @@ fun DetailScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(bottom = 4.dp),
+                                .padding(bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
@@ -468,11 +473,18 @@ fun DetailScreen(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                        }
+                    }
+                }
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                                 val playbackModePref by PrefsStore.playbackMode.collectAsStateWithLifecycle()
                                 val prefPlayQuality by PrefsStore.preferredQuality.collectAsStateWithLifecycle()
                                 val prefPlayAudio by PrefsStore.preferredAudio.collectAsStateWithLifecycle()
@@ -643,10 +655,7 @@ fun DetailScreen(
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-
+                }
                 }
             }
 
@@ -982,7 +991,7 @@ fun DetailScreen(
                                             modifier = Modifier.padding(horizontal = 16.dp),
                                         ) {
                                             Text(
-                                                text = "No playable inline trailer found for this title.",
+                                                text = "Trailer not available",
                                                 color = GlassColors.TextSecondary,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,

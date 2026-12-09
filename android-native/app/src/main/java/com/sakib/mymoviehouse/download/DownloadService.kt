@@ -19,8 +19,15 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.sakib.mymoviehouse.MainActivity
 import com.sakib.mymoviehouse.data.local.PrefsStore
+import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
+import com.sakib.mymoviehouse.data.remote.Film1kExtractor
+import com.sakib.mymoviehouse.data.remote.HttpClients
+import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
+import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.download.db.DownloadDatabase
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
 import com.sakib.mymoviehouse.download.db.DownloadStatus
@@ -53,6 +60,8 @@ class DownloadService : Service() {
     private val rescanRequested = AtomicBoolean(false)
     private val lastNotificationUpdateMs = AtomicLong(0L)
     private val foregroundEntered = AtomicBoolean(false)
+    private val reResolveRepository by lazy { HomeRepository() }
+    private val gson = Gson()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -447,6 +456,8 @@ class DownloadService : Service() {
                                             val progressPct = if (total > 0) ((downloaded * 100) / total).coerceIn(0, 100).toInt() else 0
                                             updateProgressNotification(nextItem.title, progressPct, downloaded, speedBps)
                                         },
+                                        onReResolveUrl = { id -> reResolveDownloadSource(dao, id) },
+                                        onMirrorFallback = { id -> reResolveDownloadSource(dao, id) },
                                         maxRetries = PrefsStore.downloadRetryCount.value,
                                         stallTimeoutMs = PrefsStore.downloadStallTimeout.value * 1000L,
                                         speedLimitKbps = PrefsStore.downloadSpeedLimitKbps.value,
@@ -487,6 +498,166 @@ class DownloadService : Service() {
                 stopSelf()
             }
         }
+    }
+
+    /**
+     * Re-resolves expired / HTTP 428 / HTTP 403 CDN URLs (e.g. PenguPlay, AzNude, Film1K, MovieBox, Stremio addons)
+     * and persists refreshed URL + Referer/User-Agent headers to Room.
+     */
+    private suspend fun reResolveDownloadSource(
+        dao: com.sakib.mymoviehouse.download.db.DownloadDao,
+        itemId: String,
+    ): String? {
+        val item = dao.getDownloadById(itemId) ?: return null
+        val existingHeaders = runCatching {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            if (item.headersJson.isBlank()) emptyMap()
+            else gson.fromJson<Map<String, String>>(item.headersJson, type) ?: emptyMap()
+        }.getOrDefault(emptyMap()).toMutableMap()
+
+        if (existingHeaders.keys.none { it.equals("User-Agent", true) }) {
+            existingHeaders["User-Agent"] = Film1kExtractor.CHROME_UA
+        }
+        if (existingHeaders.keys.none { it.equals("Referer", true) } &&
+            item.originalUrl.startsWith("http", ignoreCase = true)
+        ) {
+            val origin = Film1kExtractor.originOf(item.originalUrl)
+            if (origin.isNotBlank()) existingHeaders["Referer"] = "$origin/"
+        }
+
+        // 1. AzNude page re-extraction
+        if (item.originalUrl.contains("aznude.com", ignoreCase = true) ||
+            item.sourceName.contains("aznude", ignoreCase = true)
+        ) {
+            val azId = DirectSiteScrapers.encodeAzNudeId(item.originalUrl)
+            val resolvedAz = runCatching {
+                DirectSiteScrapers.getCustomStreams(azId)
+                    .mapNotNull { StreamUrlResolver.resolve(it) }
+                    .filter { it.isPlayable && !it.isEmbed }
+            }.getOrDefault(emptyList())
+            val bestAz = resolvedAz.firstOrNull { !it.isHls && it.qualityBadge.equals(item.quality, true) }
+                ?: resolvedAz.firstOrNull { !it.isHls }
+                ?: resolvedAz.firstOrNull()
+            if (bestAz != null && !bestAz.playableUrl.equals(item.streamUrl, ignoreCase = true)) {
+                val mergedHeaders = (existingHeaders + bestAz.headers).toMutableMap()
+                dao.updateDownload(
+                    item.copy(
+                        streamUrl = bestAz.playableUrl,
+                        headersJson = gson.toJson(mergedHeaders),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                )
+                return bestAz.playableUrl
+            }
+        }
+
+        // 2. Film1K page re-extraction
+        if (item.originalUrl.contains("film1k", ignoreCase = true) ||
+            item.sourceName.contains("film1k", ignoreCase = true)
+        ) {
+            val f1kReport = runCatching { Film1kExtractor.extractForPage(item.originalUrl, item.title) }.getOrNull()
+            val resolvedF1k = f1kReport?.streams.orEmpty()
+                .mapNotNull { StreamUrlResolver.resolve(it) }
+                .filter { it.isPlayable && !it.isEmbed }
+            val bestF1k = resolvedF1k.firstOrNull { !it.isHls && it.qualityBadge.equals(item.quality, true) }
+                ?: resolvedF1k.firstOrNull { !it.isHls }
+                ?: resolvedF1k.firstOrNull()
+            if (bestF1k != null && !bestF1k.playableUrl.equals(item.streamUrl, ignoreCase = true)) {
+                val mergedHeaders = (existingHeaders + bestF1k.headers).toMutableMap()
+                dao.updateDownload(
+                    item.copy(
+                        streamUrl = bestF1k.playableUrl,
+                        headersJson = gson.toJson(mergedHeaders),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                )
+                return bestF1k.playableUrl
+            }
+        }
+
+        // 3. Direct HTML media extraction from originalUrl if distinct from streamUrl
+        if (item.originalUrl.startsWith("http", ignoreCase = true) &&
+            !item.originalUrl.equals(item.streamUrl, ignoreCase = true)
+        ) {
+            val extracted = runCatching {
+                HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(HttpClients.plainClient, item.originalUrl, existingHeaders)
+            }.getOrNull()
+            if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
+                dao.updateDownload(
+                    item.copy(
+                        streamUrl = extracted,
+                        headersJson = gson.toJson(existingHeaders),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                )
+                return extracted
+            }
+        }
+
+        // 4. Refresh streams by searching & re-querying providers (handles PenguPlay / expired signed tokens / HTTP 428)
+        val cleanTitle = item.title.trim()
+        if (cleanTitle.isNotBlank()) {
+            val isSeries = item.type.equals("series", ignoreCase = true) || item.type.equals("tv", ignoreCase = true)
+            val normTitle = cleanTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9 ]"), " ").trim()
+            val searchHits = runCatching { reResolveRepository.search(cleanTitle) }.getOrDefault(emptyList())
+            val matchedMeta = searchHits.firstOrNull { cand ->
+                val typeMatches = if (isSeries) cand.type.equals("series", true) || cand.type.equals("tv", true) else !cand.type.equals("series", true)
+                val candNorm = cand.displayTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9 ]"), " ").trim()
+                typeMatches && (candNorm == normTitle || candNorm.contains(normTitle))
+            } ?: searchHits.firstOrNull {
+                it.displayTitle.equals(cleanTitle, ignoreCase = true)
+            }
+
+            if (matchedMeta != null) {
+                val streamId = if (isSeries && item.seasonNumber != null && item.episodeNumber != null) {
+                    val base = matchedMeta.imdbId?.takeIf { it.startsWith("tt", true) } ?: matchedMeta.id.substringBefore(":")
+                    "$base:${item.seasonNumber}:${item.episodeNumber}"
+                } else {
+                    matchedMeta.imdbId?.takeIf { it.startsWith("tt", true) } ?: matchedMeta.id
+                }
+                val freshRaw = runCatching {
+                    reResolveRepository.refreshStreamsStreaming(
+                        type = if (isSeries) "series" else "movie",
+                        id = streamId,
+                        meta = matchedMeta,
+                        onStreamsBatch = null,
+                        onAddonStatus = {},
+                    )
+                }.getOrDefault(emptyList())
+
+                val resolvedPool = freshRaw
+                    .mapNotNull { StreamUrlResolver.resolve(it) }
+                    .filter { it.isPlayable && !it.isEmbed && !it.playableUrl.equals(item.streamUrl, ignoreCase = true) }
+
+                val picked = resolvedPool.firstOrNull {
+                    item.sourceName.isNotBlank() &&
+                        (it.addonLabel.contains(item.sourceName, true) || it.serverLabel.contains(item.sourceName, true)) &&
+                        it.qualityBadge.equals(item.quality, true)
+                }
+                    ?: resolvedPool.firstOrNull {
+                        item.hostName.isNotBlank() && it.playableUrl.contains(item.hostName, ignoreCase = true)
+                    }
+                    ?: resolvedPool.firstOrNull {
+                        !it.isHls && it.qualityBadge.equals(item.quality, true)
+                    }
+                    ?: resolvedPool.firstOrNull { !it.isHls }
+                    ?: resolvedPool.firstOrNull()
+
+                if (picked != null) {
+                    val mergedHeaders = (existingHeaders + picked.headers).toMutableMap()
+                    dao.updateDownload(
+                        item.copy(
+                            streamUrl = picked.playableUrl,
+                            headersJson = gson.toJson(mergedHeaders),
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                    )
+                    AppLogger.dl("series-dl: reResolved id=${itemId} from=${item.hostName} -> ${AppLogger.maskUrl(picked.playableUrl)}")
+                    return picked.playableUrl
+                }
+            }
+        }
+        return null
     }
 
     private fun updateMoveNotification(title: String, pct: Int, copiedBytes: Long, totalBytes: Long) {

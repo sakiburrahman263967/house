@@ -122,7 +122,7 @@ object YouTubioClient {
 
         val cacheKey = buildCacheKey(cleanTitle, year, seasonNumber)
         val cachedRoom = HttpCacheRepository.getCachedTyped<ResolvedTrailer>(
-            key = "youtubio|trailer|$cacheKey",
+            key = "youtubio|trailer_v2|$cacheKey",
             kind = CacheKind.OTHER,
             allowStale = true,
             addonId = "youtubio",
@@ -210,7 +210,7 @@ object YouTubioClient {
                 if (ok1) {
                     catSucceeded = true
                     if (manifestStatus == "failed") manifestStatus = "ok"
-                    bestMeta = pickBestTrailerMatch(metas1, cleanTitle, year)
+                    bestMeta = pickBestTrailerMatch(metas1, cleanTitle, year, isSeriesSeasonQuery = (seasonNumber != null && seasonNumber > 0))
                 }
 
                 // Fallback to general official trailer if season-specific search yielded no match
@@ -221,7 +221,7 @@ object YouTubioClient {
                     searchItemCount += metas2.size
                     if (ok2) {
                         catSucceeded = true
-                        bestMeta = pickBestTrailerMatch(metas2, cleanTitle, year)
+                        bestMeta = pickBestTrailerMatch(metas2, cleanTitle, year, isSeriesSeasonQuery = false)
                     }
                 }
 
@@ -316,7 +316,7 @@ object YouTubioClient {
                     streamUrl = directStreamUrl,
                 )
                 HttpCacheRepository.putCachedObject(
-                    key = "youtubio|trailer|$cacheKey",
+                    key = "youtubio|trailer_v2|$cacheKey",
                     kind = CacheKind.OTHER,
                     value = resolved,
                     ttl = HttpCacheEngine.FetchTtl(
@@ -401,11 +401,18 @@ object YouTubioClient {
         metas: List<YouTubioMetaItem>,
         title: String,
         year: String?,
+        isSeriesSeasonQuery: Boolean = false,
     ): YouTubioMetaItem? {
-        val titleWords = title.lowercase()
+        val rawTokens = title.lowercase()
             .replace(Regex("[^a-z0-9 ]"), " ")
             .split(Regex("\\s+"))
-            .filter { it.length > 2 }
+            .filter { it.isNotBlank() }
+
+        if (rawTokens.isEmpty()) return null
+
+        val stopWords = setOf("the", "a", "an", "of", "and", "in", "on", "to", "for", "at", "by")
+        val distinctiveTokens = rawTokens.filter { it !in stopWords }.ifEmpty { rawTokens }
+        val targetYearInt = year?.trim()?.take(4)?.toIntOrNull()
 
         val negativeKeywords = listOf(
             "reaction",
@@ -420,10 +427,23 @@ object YouTubioClient {
             "ending explained",
             "easter egg",
             "recap",
+            "deleted scene",
+            "movie scene",
+            "interview",
+            "behind the scenes",
+            "featurette",
+            "soundtrack",
+            "full movie",
+            "full episode",
+            "audition",
         )
 
+        val yearRegex = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
         val candidates = metas.filter { item ->
-            val name = item.name?.lowercase() ?: return@filter false
+            val rawName = item.name?.trim().orEmpty()
+            if (rawName.isBlank()) return@filter false
+            val name = rawName.lowercase()
 
             // Skip anything matching negative keywords
             if (negativeKeywords.any { neg -> name.contains(neg) }) return@filter false
@@ -432,35 +452,55 @@ object YouTubioClient {
             if (hasDurationOverSixMinutes(name, item.description.orEmpty())) return@filter false
 
             // Must contain trailer or teaser
-            val hasTrailerWord = name.contains("trailer") || name.contains("teaser") || name.contains("preview")
+            val hasTrailerWord = name.contains("trailer") || name.contains("teaser")
             if (!hasTrailerWord) return@filter false
 
-            // Must contain at least one major title word
-            if (titleWords.isNotEmpty() && !titleWords.any { word -> name.contains(word) }) return@filter false
+            // Strict whole-word title token match (prevents unrelated videos like a woman in a diner)
+            val candTokens = name
+                .replace(Regex("[^a-z0-9 ]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .toSet()
+
+            val matchedDistinctive = distinctiveTokens.count { tok -> tok in candTokens }
+            val requiredMatches = when {
+                distinctiveTokens.size <= 3 -> distinctiveTokens.size
+                else -> (distinctiveTokens.size - 1).coerceAtLeast(3)
+            }
+            if (matchedDistinctive < requiredMatches) return@filter false
+
+            // Also verify contiguous phrase containment for single-word short titles or ambiguous words
+            if (distinctiveTokens.size == 1 && rawTokens.size == 1) {
+                val single = distinctiveTokens.first()
+                if (!Regex("\\b${Regex.escape(single)}\\b").containsMatchIn(name)) return@filter false
+            }
+
+            // If target year is known and candidate title specifies a release year, enforce year proximity
+            if (targetYearInt != null) {
+                val candYears = yearRegex.findAll(name).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+                if (candYears.isNotEmpty()) {
+                    val maxAllowedYear = if (isSeriesSeasonQuery) targetYearInt + 10 else targetYearInt + 2
+                    val minAllowedYear = targetYearInt - 1
+                    val yearOk = candYears.any { y -> y in minAllowedYear..maxAllowedYear }
+                    if (!yearOk) return@filter false
+                }
+            }
 
             true
         }
 
-        if (candidates.isEmpty()) {
-            // Safe fallback: respect negative keywords & <= 6m duration guard
-            val safePool = metas.filter { item ->
-                val name = item.name?.lowercase() ?: return@filter false
-                !negativeKeywords.any { neg -> name.contains(neg) } &&
-                    !hasDurationOverSixMinutes(name, item.description.orEmpty())
-            }
-            return safePool.firstOrNull { it.name?.contains("trailer", ignoreCase = true) == true }
-                ?: safePool.firstOrNull()
-        }
+        // Strict guarantee: NEVER fall back to an unrelated video when candidates is empty
+        if (candidates.isEmpty()) return null
 
-        // Score candidates: prefer "official", trailer over teaser, matching year
+        // Score candidates: prefer "official trailer", matching year, trailer over teaser
         return candidates.maxByOrNull { item ->
             val name = item.name?.lowercase() ?: ""
             var score = 0
-            if (name.contains("official trailer")) score += 20
-            else if (name.contains("official")) score += 10
+            if (name.contains("official trailer")) score += 25
+            else if (name.contains("official")) score += 12
 
-            if (name.contains("trailer")) score += 5
-            if (!year.isNullOrBlank() && name.contains(year.take(4))) score += 8
+            if (name.contains("trailer")) score += 8
+            if (targetYearInt != null && name.contains(targetYearInt.toString())) score += 10
             if (name.contains("teaser")) score += 2
             score
         }
@@ -478,6 +518,6 @@ object YouTubioClient {
         val s = if (seasonNumber != null && seasonNumber > 0) "s$seasonNumber" else "mov"
         val y = year?.take(4) ?: "0000"
         val clean = title.lowercase().replace(Regex("[^a-z0-9]"), "")
-        return "${clean}_${y}_$s"
+        return "v2_${clean}_${y}_$s"
     }
 }

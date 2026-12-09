@@ -486,8 +486,9 @@ export class AddonManager {
   }
 
   updateConfig({ tmdbApiKey, homeCatalogSections }) {
-    if (typeof tmdbApiKey === 'string' && tmdbApiKey.trim()) {
-      setTmdbApiKey(tmdbApiKey.trim());
+    if (typeof tmdbApiKey === 'string') {
+      setTmdbApiKey(tmdbApiKey);
+      this.clearCaches();
     }
     if (Array.isArray(homeCatalogSections)) {
       this.homeCatalogSections = homeCatalogSections;
@@ -557,7 +558,7 @@ export class AddonManager {
         name: 'TMDB (Official Database)',
         resources: ['catalog', 'meta'],
         types: ['movie', 'series'],
-        catalogs: TMDB_CATALOG_DEFINITIONS.map(def => ({ ...def })),
+        catalogs: getTmdbApiKey() ? TMDB_CATALOG_DEFINITIONS.map(def => ({ ...def })) : [],
         baseUrl: 'local://tmdb',
       };
     }
@@ -609,9 +610,9 @@ export class AddonManager {
     const now = Date.now();
     const enabled = this.addons.filter((addon) => addon.enabled);
 
-    // 1. Native TMDB Catalogs if tmdb-builtin is enabled
+    // 1. Native TMDB Catalogs if tmdb-builtin is enabled and a TMDB key is configured
     const tmdbAddon = enabled.find((a) => a.id === 'tmdb-builtin');
-    const tmdbCatalogs = tmdbAddon
+    const tmdbCatalogs = (tmdbAddon && getTmdbApiKey())
       ? TMDB_CATALOG_DEFINITIONS.map((def) => ({
           addonId: 'tmdb-builtin',
           addonName: 'TMDB',

@@ -118,6 +118,20 @@ object DownloadEngine {
                 AppLogger.dl(
                     "probe HEAD host=${AppLogger.maskUrl(finalUrl)} code=$headCode len=$headLength acceptRanges=$headAcceptRanges type=$headContentType"
                 )
+                if (HlsMediaDownloader.isHtmlUrlOrMime(headContentType)) {
+                    AppLogger.dlWarn("probe HEAD detected HTML page host=${AppLogger.maskUrl(finalUrl)} type=$headContentType -> stopping early")
+                    return DownloadProbeResult(
+                        contentLength = headLength,
+                        acceptRanges = false,
+                        etag = headEtag,
+                        lastModified = headLastMod,
+                        suggestedFileName = headFileName,
+                        responseCode = headCode,
+                        contentType = headContentType,
+                        resolvedUrl = finalUrl,
+                        errorReason = "Page, not a video file",
+                    )
+                }
                 if (headLength > 0 && headAcceptRanges) {
                     return DownloadProbeResult(
                         contentLength = headLength,

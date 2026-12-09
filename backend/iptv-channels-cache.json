@@ -1,7 +1,7 @@
 {
   "channels": [
     {
-      "id": "iptv:a24ba5f0",
+      "id": "iptv:d8ea5ccf",
       "name": "BTV",
       "logo": "https://i.postimg.cc/0215t9fT/btv.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -12,7 +12,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:80c5ff35",
+      "id": "iptv:5a17b643",
       "name": "BTV News",
       "logo": "https://i.postimg.cc/28VMF8hx/btv-news.png?ref=skym3u.dev",
       "group": "News",
@@ -23,7 +23,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a4720d90",
+      "id": "iptv:53b0ad42",
       "name": "ATN Bangla",
       "logo": "https://raw.githubusercontent.com/ahan443/logo/refs/heads/main/atn%20bangla.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -34,7 +34,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6d749ffc",
+      "id": "iptv:d942796a",
       "name": "ATN News",
       "logo": "https://i.postimg.cc/W4SwWtd3/20240822-225840.png?ref=skym3u.dev",
       "group": "News",
@@ -45,7 +45,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:76493b25",
+      "id": "iptv:7a278f37",
       "name": "Boishakhi",
       "logo": "https://i.postimg.cc/5NFp4xR7/20240822-225600.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -56,7 +56,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5703021a",
+      "id": "iptv:b15a89a8",
       "name": "Ekushe TV",
       "logo": "https://i.postimg.cc/rsDjtcFp/20240822_225424.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -67,7 +67,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3d06c746",
+      "id": "iptv:6f84a83c",
       "name": "Channel i",
       "logo": "https://i.postimg.cc/k5WQ0nyw/channel-i.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -78,7 +78,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:b5e1166a",
+      "id": "iptv:3d5b0aef",
       "name": "N TV",
       "logo": "https://i.postimg.cc/3rqnQyn0/20240822-225501.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -89,7 +89,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6dfe6474",
+      "id": "iptv:efc22718",
       "name": "RTV",
       "logo": "https://i.postimg.cc/fy1KcFJf/20240822_225533.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -100,7 +100,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c2cebba4",
+      "id": "iptv:928c62af",
       "name": "Banglavision",
       "logo": "https://i.postimg.cc/CK2fPdmm/banglavision.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -111,7 +111,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cf58aaa6",
+      "id": "iptv:b539a3a5",
       "name": "Somoy Tv",
       "logo": "https://i.postimg.cc/QCKgdb09/20240822-230145.png?ref=skym3u.dev",
       "group": "News",
@@ -122,7 +122,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:0c463617",
+      "id": "iptv:c9e64dce",
       "name": "Independent",
       "logo": "https://i.postimg.cc/gr9VXZTM/20240822-230259.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -133,7 +133,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bf70bdff",
+      "id": "iptv:bc16c23b",
       "name": "Jamuna",
       "logo": "https://i.postimg.cc/G2V7K9fD/20240822-230750.png?ref=skym3u.dev",
       "group": "News",
@@ -144,7 +144,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c8d8fdae",
+      "id": "iptv:d2547948",
       "name": "Channel 1",
       "logo": "https://i.postimg.cc/Zqgx8hm1/20260430-184013.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -155,7 +155,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:381c9b78",
+      "id": "iptv:15c3801f",
       "name": "Star News",
       "logo": "https://static.wikia.nocookie.net/etv-gspn-bangla/images/4/45/Star_News_Bangladesh.png?ref=skym3u.dev",
       "group": "News",
@@ -166,7 +166,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bfe7a42f",
+      "id": "iptv:435bf2b5",
       "name": "Rajdhani (ALT)",
       "logo": "https://i.postimg.cc/k5hkVvSp/rajdhani.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -177,7 +177,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e6d973a0",
+      "id": "iptv:11ef68a0",
       "name": "JA TV",
       "logo": "https://i.postimg.cc/NGkpvww2/jatv.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -188,7 +188,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:b4e144ad",
+      "id": "iptv:e1314548",
       "name": "News 21 Bangla TV",
       "logo": "https://i.postimg.cc/PxzMwtp1/news21digital.png?ref=skym3u.dev",
       "group": "News",
@@ -199,7 +199,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6f9976e6",
+      "id": "iptv:19b1bcfc",
       "name": "Enter TV",
       "logo": "https://i.postimg.cc/g06jByt1/entertv.jpg?ref=skym3u.dev",
       "group": "Entertainment",
@@ -210,7 +210,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ff92c795",
+      "id": "iptv:0eeaca8b",
       "name": "Ekattor HD",
       "logo": "https://i.postimg.cc/BnBz3S8W/20240822-230603.png?ref=skym3u.dev",
       "group": "News",
@@ -221,7 +221,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3a350341",
+      "id": "iptv:3127762c",
       "name": "Channel 24",
       "logo": "https://i.postimg.cc/0ys4hMyd/20240822-230446.png?ref=skym3u.dev",
       "group": "News",
@@ -232,7 +232,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:758213db",
+      "id": "iptv:2610ff65",
       "name": "DBC News",
       "logo": "https://i.postimg.cc/hvmC5cF5/20240822_230837.png?ref=skym3u.dev",
       "group": "News",
@@ -243,7 +243,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7f3b6f72",
+      "id": "iptv:1a11a95f",
       "name": "Mohona Tv",
       "logo": "https://i.postimg.cc/PxxzBhDM/20240822-230101.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -254,7 +254,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:855979ad",
+      "id": "iptv:15917d10",
       "name": "Movie Bangla",
       "logo": "https://i.postimg.cc/mr68ZtBn/20240822-231053.png?ref=skym3u.dev",
       "group": "Movies",
@@ -265,7 +265,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7207c29c",
+      "id": "iptv:438f763e",
       "name": "News 24",
       "logo": "https://i.postimg.cc/wThf5qQt/20240822_230921.png?ref=skym3u.dev",
       "group": "News",
@@ -276,7 +276,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e19f3887",
+      "id": "iptv:f453abd3",
       "name": "Deepto",
       "logo": "https://i.postimg.cc/bYSFJHG9/20240822-230812.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -287,7 +287,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:f182f090",
+      "id": "iptv:e6fc13de",
       "name": "Maasranga",
       "logo": "https://i.postimg.cc/1R8bF1d6/20240822-230344.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -298,7 +298,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2f10152b",
+      "id": "iptv:06d5b654",
       "name": "Ekhon",
       "logo": "https://i.postimg.cc/1tkB62gc/20240822-231147.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -309,7 +309,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:233ac6e4",
+      "id": "iptv:8c3b928a",
       "name": "Ananda",
       "logo": "https://i.postimg.cc/SKKgpWF8/20240822-231026.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -320,7 +320,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8eeedc57",
+      "id": "iptv:db95aca1",
       "name": "Bangla Tv",
       "logo": "https://i.postimg.cc/kXrYt6K3/20240822-230901.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -331,7 +331,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e924cea6",
+      "id": "iptv:fa8f2cb0",
       "name": "Bijoy Tv",
       "logo": "https://i.postimg.cc/Tw4qxSqv/20240822-230126.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -342,7 +342,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:55cf388f",
+      "id": "iptv:5c31d5aa",
       "name": "Me Tv",
       "logo": "https://i.postimg.cc/9fq1Q4Hz/20240825_070144.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -353,7 +353,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:68fe12eb",
+      "id": "iptv:64618120",
       "name": "Jago News 24",
       "logo": "https://i.postimg.cc/zXb66hdC/jagonews.png?ref=skym3u.dev",
       "group": "News",
@@ -364,7 +364,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:40c209c1",
+      "id": "iptv:728712cc",
       "name": "Iqra Bangla",
       "logo": "https://i.postimg.cc/qqLNkFLg/20250531-104940.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -375,7 +375,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:837b0e06",
+      "id": "iptv:9f3fda8c",
       "name": "Duronto TV",
       "logo": "https://i.postimg.cc/0QRKCsfQ/20240823_020937.png?ref=skym3u.dev",
       "group": "Kids",
@@ -386,7 +386,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:70b5cd2b",
+      "id": "iptv:87ce9b5d",
       "name": "Nick Bangla",
       "logo": "https://i.postimg.cc/GtzBrs18/20240823_021125.png?ref=skym3u.dev",
       "group": "Kids",
@@ -397,7 +397,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bdde4591",
+      "id": "iptv:4ba8f7ae",
       "name": "Hungama",
       "logo": "https://i.postimg.cc/kGj5L3xW/20240823_021535.png?ref=skym3u.dev",
       "group": "Kids",
@@ -408,7 +408,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:26abc9c2",
+      "id": "iptv:e5ca2144",
       "name": "Disnep Hindi",
       "logo": "https://i.postimg.cc/BnPv7zt1/20240823_021725.png?ref=skym3u.dev",
       "group": "Kids",
@@ -419,7 +419,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1025ea1a",
+      "id": "iptv:1c26df0c",
       "name": "Sony YaY",
       "logo": "https://i.postimg.cc/jSBDsbBX/20240823_021324.png?ref=skym3u.dev",
       "group": "Kids",
@@ -430,7 +430,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:95c9cbff",
+      "id": "iptv:3b9879bc",
       "name": "Cartoon Network HD",
       "logo": "https://i.postimg.cc/k4mDbyJR/20240823_021424.png?ref=skym3u.dev",
       "group": "Kids",
@@ -441,7 +441,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:70021673",
+      "id": "iptv:efb3648b",
       "name": "Cartoon Network",
       "logo": "https://i.postimg.cc/k4mDbyJR/20240823_021424.png?ref=skym3u.dev",
       "group": "Kids",
@@ -452,7 +452,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6aa0c12e",
+      "id": "iptv:0f8c85ef",
       "name": "Discovery Kids",
       "logo": "https://i.postimg.cc/wTvMLMp2/20240823_021706.png?ref=skym3u.dev",
       "group": "Kids",
@@ -463,7 +463,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c0ecd7c4",
+      "id": "iptv:34002927",
       "name": "Pogo",
       "logo": "https://i.postimg.cc/SKXgPFXW/pogo.png?ref=skym3u.dev",
       "group": "Kids",
@@ -474,7 +474,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4d11f38c",
+      "id": "iptv:23b1a266",
       "name": "Star Jalsha HD",
       "logo": "https://i.postimg.cc/j5xkWsRS/star-jalsa.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -485,7 +485,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:045fd7f6",
+      "id": "iptv:cdb05d29",
       "name": "Colors Bangla HD",
       "logo": "https://i.postimg.cc/3w6F5VZ5/20240822-231514.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -496,7 +496,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:98984715",
+      "id": "iptv:42b65dab",
       "name": "Colors Bangla Cinema",
       "logo": "https://i.postimg.cc/PJbWDxnT/20240822-231631.png?ref=skym3u.dev",
       "group": "Movies",
@@ -507,7 +507,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7a8c2dc3",
+      "id": "iptv:d5be0b2a",
       "name": "Enter 10 Bangla",
       "logo": "https://i.postimg.cc/J0QXn2jh/20240823_020641.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -518,7 +518,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7b6f4f1f",
+      "id": "iptv:fe566aa6",
       "name": "Sony Aath",
       "logo": "https://i.postimg.cc/2yNd3WJ0/20240822-231606.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -529,7 +529,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d1499be4",
+      "id": "iptv:b1f27b1b",
       "name": "Zee Bangla Cinema",
       "logo": "https://i.postimg.cc/dtBRtL99/20240822_231732.png?ref=skym3u.dev",
       "group": "Movies",
@@ -540,7 +540,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:0ec75829",
+      "id": "iptv:049d8096",
       "name": "Sananda Tv",
       "logo": "https://i.postimg.cc/Kc7BJRCy/20240823-020704.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -551,7 +551,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2b846710",
+      "id": "iptv:9139bada",
       "name": "Colors HD",
       "logo": "https://i.postimg.cc/F1t6r1gv/20240823_023247.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -562,7 +562,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:986cc6fd",
+      "id": "iptv:323e4f6f",
       "name": "Star Plus HD",
       "logo": "https://i.postimg.cc/8k3QXzvt/20240823_022853.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -573,7 +573,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d87dbee7",
+      "id": "iptv:d1f66dbe",
       "name": "Star Gold",
       "logo": "https://i.postimg.cc/6pCXvxyz/20240823_022553.png?ref=skym3u.dev",
       "group": "Movies",
@@ -584,7 +584,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:09191f96",
+      "id": "iptv:d2ede236",
       "name": "& Tv",
       "logo": "https://i.postimg.cc/JhR9HDw4/20240823_023056.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -595,7 +595,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e8dc0ba3",
+      "id": "iptv:3b478eb0",
       "name": "& Picture HD",
       "logo": "https://i.postimg.cc/XJ1SbVzN/20240823_022738.png?ref=skym3u.dev",
       "group": "Movies",
@@ -606,7 +606,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2b931e60",
+      "id": "iptv:ec99478b",
       "name": "Zee Tv",
       "logo": "https://i.postimg.cc/x8BwX6QW/20240823_022929.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -617,7 +617,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1ab49673",
+      "id": "iptv:7cf31126",
       "name": "Zee Cinema HD",
       "logo": "https://i.postimg.cc/VN1c9Ztw/20240823_022636.png?ref=skym3u.dev",
       "group": "Movies",
@@ -628,7 +628,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:835cf282",
+      "id": "iptv:e897b030",
       "name": "Zee Bollywood",
       "logo": "https://i.postimg.cc/52SzwQF1/20251222_220548.png?ref=skym3u.dev",
       "group": "Movies",
@@ -639,7 +639,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:23403e9b",
+      "id": "iptv:a66b0f57",
       "name": "HUM TV",
       "logo": "https://i.postimg.cc/vT4DKmf3/20240925_075103.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -650,7 +650,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:15eb0591",
+      "id": "iptv:810507c0",
       "name": "Sony Television",
       "logo": "https://i.postimg.cc/XYfRvKzz/20240823_023036.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -661,7 +661,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4d2042ee",
+      "id": "iptv:f05bfa05",
       "name": "Sony Television HD",
       "logo": "https://i.postimg.cc/XYfRvKzz/20240823_023036.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -672,7 +672,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6244de9f",
+      "id": "iptv:770e5f0b",
       "name": "Sony Max",
       "logo": "https://i.postimg.cc/YS3BdNNW/20240823_022655.png?ref=skym3u.dev",
       "group": "Movies",
@@ -683,7 +683,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:10447290",
+      "id": "iptv:f0788b2f",
       "name": "Sony Max HD",
       "logo": "https://i.postimg.cc/YS3BdNNW/20240823_022655.png?ref=skym3u.dev",
       "group": "Movies",
@@ -694,7 +694,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c91fc330",
+      "id": "iptv:a1ca03ce",
       "name": "Sony Max 2",
       "logo": "https://i.postimg.cc/hP59QSrm/20240825_075205.png?ref=skym3u.dev",
       "group": "Movies",
@@ -705,7 +705,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:be5feae5",
+      "id": "iptv:5cf59fcc",
       "name": "Sony Sab HD",
       "logo": "https://i.postimg.cc/Gpz6FLrP/20240823_023114.png?ref=skym3u.dev",
       "group": "Entertainment",
@@ -716,7 +716,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:55e66769",
+      "id": "iptv:ada36e26",
       "name": "B4U Movie",
       "logo": "https://i.postimg.cc/13nLvxQx/20250630_050504.png?ref=skym3u.dev",
       "group": "Movies",
@@ -727,7 +727,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5fb46f08",
+      "id": "iptv:d2b1fe38",
       "name": "Gold Mines",
       "logo": "https://i.postimg.cc/7ZNqRywh/20240823-023440.png?ref=skym3u.dev",
       "group": "Movies",
@@ -738,7 +738,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a79435c3",
+      "id": "iptv:b64de35b",
       "name": "Gold Mines Movie",
       "logo": "https://i.postimg.cc/7ZNqRywh/20240823-023440.png?ref=skym3u.dev",
       "group": "Movies",
@@ -749,7 +749,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7cda66a8",
+      "id": "iptv:5dbcdd53",
       "name": "Gold Mines Bollywood",
       "logo": "https://i.postimg.cc/7ZNqRywh/20240823-023440.png?ref=skym3u.dev",
       "group": "Movies",
@@ -760,7 +760,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3e5e8204",
+      "id": "iptv:8119e514",
       "name": "ZB Cinema",
       "logo": "https://i.postimg.cc/L8xzTtQY/k-Ug6WSk.jpg?ref=skym3u.dev",
       "group": "Movies",
@@ -771,7 +771,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8eaabfad",
+      "id": "iptv:c9b9dc1b",
       "name": "Calcutta News",
       "logo": "https://i.postimg.cc/T3TrX75k/Calcutta-news.webp?ref=skym3u.dev",
       "group": "News",
@@ -782,7 +782,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c709e4f1",
+      "id": "iptv:804829c1",
       "name": "R Plus News",
       "logo": "https://i.postimg.cc/Bnh1fq0X/RPlus-News-logo-2017.webp?ref=skym3u.dev",
       "group": "News",
@@ -793,7 +793,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6c98f2c6",
+      "id": "iptv:d186fa00",
       "name": "Zee 24 Ghanta",
       "logo": "https://i.postimg.cc/D0KSP0qB/Zee-24-Ghanta-2025-Logo-2025.webp?ref=skym3u.dev",
       "group": "News",
@@ -804,7 +804,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:90b41db6",
+      "id": "iptv:15927178",
       "name": "Aaj Tak HD",
       "logo": "https://i.postimg.cc/ZnTTqdP5/Aaj-Tak-HD-v2.webp?ref=skym3u.dev",
       "group": "News",
@@ -815,7 +815,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:430c70db",
+      "id": "iptv:cf4cfabf",
       "name": "NDTV Hindi",
       "logo": "https://i.postimg.cc/26xDgSs9/NDTV.webp?ref=skym3u.dev",
       "group": "News",
@@ -826,7 +826,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c9e96051",
+      "id": "iptv:1c15a6c2",
       "name": "Sangeet Bangla",
       "logo": "https://i.postimg.cc/pdddb1bs/20250529_120025.png?ref=skym3u.dev",
       "group": "Music",
@@ -837,7 +837,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:38418f7e",
+      "id": "iptv:77bc838c",
       "name": "B4U Music",
       "logo": "https://i.postimg.cc/0N2VWksB/channels4-profile.jpg?ref=skym3u.dev",
       "group": "Music",
@@ -848,7 +848,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:44ca8f21",
+      "id": "iptv:dfbce2bf",
       "name": "PTC Music",
       "logo": "https://i.postimg.cc/NFKqPkBP/image.png?ref=skym3u.dev",
       "group": "Music",
@@ -859,7 +859,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:b77c1d0b",
+      "id": "iptv:779ffb5e",
       "name": "Epic Music",
       "logo": "https://i.postimg.cc/t47SV77h/image.png?ref=skym3u.dev",
       "group": "Music",
@@ -870,7 +870,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:587f39c6",
+      "id": "iptv:4d7b44c0",
       "name": "9XM",
       "logo": "https://i.postimg.cc/SRKS6TwR/20240823_022008.png?ref=skym3u.dev",
       "group": "Music",
@@ -881,7 +881,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:26f1df4f",
+      "id": "iptv:685cedf2",
       "name": "9X Jalwa",
       "logo": "https://i.postimg.cc/BnSQC8xm/unnamed.jpg?ref=skym3u.dev",
       "group": "Music",
@@ -892,7 +892,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ef77752f",
+      "id": "iptv:7b9101da",
       "name": "8XM",
       "logo": "https://i.postimg.cc/CLZqyhh3/8XMhd.png?ref=skym3u.dev",
       "group": "Music",
@@ -903,7 +903,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9028fa98",
+      "id": "iptv:ee5d7786",
       "name": "Music India",
       "logo": "https://i.postimg.cc/XNHzD5Zg/s143563-ld-h15-aa.png?ref=skym3u.dev",
       "group": "Music",
@@ -914,7 +914,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cb9cdd55",
+      "id": "iptv:e6ae32e2",
       "name": "yrf Music",
       "logo": "https://i.postimg.cc/hPFhzrTG/20250529_121624.png?ref=skym3u.dev",
       "group": "Music",
@@ -925,7 +925,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:429c6c9b",
+      "id": "iptv:f00557ed",
       "name": "Hindi Hits HD",
       "logo": "https://i.postimg.cc/ryC1Y2K4/Capture.png?ref=skym3u.dev",
       "group": "Music",
@@ -936,7 +936,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5e38b54b",
+      "id": "iptv:89b6ce04",
       "name": "Sangeet Bhojpuri",
       "logo": "https://i.postimg.cc/d1pkfnGy/s143757-ld-h15-aa.png?ref=skym3u.dev",
       "group": "Music",
@@ -947,7 +947,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9b4093af",
+      "id": "iptv:b2a9b8a6",
       "name": "PTV",
       "logo": "https://i.postimg.cc/rFKBNjwP/Ptvsportslogo2023.webp?ref=skym3u.dev",
       "group": "Entertainment",
@@ -958,7 +958,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:09bea6c4",
+      "id": "iptv:95d3e26c",
       "name": "Sky Sports Cricket",
       "logo": "https://i.postimg.cc/rFKBNjwP/Ptvsportslogo2023.webp?ref=skym3u.dev",
       "group": "Sports",
@@ -969,7 +969,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:749f28ac",
+      "id": "iptv:100c7a6e",
       "name": "Sky Sports Football",
       "logo": "https://i.postimg.cc/rFKBNjwP/Ptvsportslogo2023.webp?ref=skym3u.dev",
       "group": "Sports",
@@ -980,7 +980,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e30320a5",
+      "id": "iptv:4ba62d0d",
       "name": "A Sports HD",
       "logo": "https://i.postimg.cc/W1z5BGPZ/20240823_024712.png?ref=skym3u.dev",
       "group": "Sports",
@@ -991,7 +991,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:48c76351",
+      "id": "iptv:31acaf34",
       "name": "Willow HD",
       "logo": "https://i.postimg.cc/HntSg3xw/20240823_024624.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1002,7 +1002,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2fd5d11f",
+      "id": "iptv:ee401e48",
       "name": "Euro Sports HD",
       "logo": "https://i.postimg.cc/pXx765TQ/20240823_024350.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1013,7 +1013,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:eeed46fe",
+      "id": "iptv:c13a1a58",
       "name": "Star Sports 2",
       "logo": "https://i.postimg.cc/zBgM9nK7/20240823_024306.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1024,7 +1024,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2e9816c1",
+      "id": "iptv:8862077b",
       "name": "Sony Ten 1",
       "logo": "https://i.postimg.cc/65fsWLS1/20240823_024136.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1035,7 +1035,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:aa12a1f4",
+      "id": "iptv:c66d085e",
       "name": "Sony Ten 2",
       "logo": "https://i.postimg.cc/wjqC7RYx/20240823_024150.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1046,7 +1046,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2d1630a1",
+      "id": "iptv:e72d6ebe",
       "name": "Sony Ten 5",
       "logo": "https://i.postimg.cc/W4tx7R4Q/20240823_024232.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1057,7 +1057,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:024814c2",
+      "id": "iptv:4273e02e",
       "name": "Mundial",
       "logo": "https://i.imgur.com/jVBfQNj.png?ref=skym3u.dev",
       "group": "Sports",
@@ -1068,7 +1068,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4b58b802",
+      "id": "iptv:5a77a233",
       "name": "Animal Planet HD",
       "logo": "https://i.postimg.cc/43NXkFx5/20240823_023458.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1079,7 +1079,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a30fba00",
+      "id": "iptv:5e87f582",
       "name": "Discovery",
       "logo": "https://i.postimg.cc/cJ90sMKN/20240823_023541.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1090,7 +1090,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e87262f9",
+      "id": "iptv:71efa60a",
       "name": "National Geographic HD",
       "logo": "https://i.postimg.cc/VN6PHrKZ/20240823_023950.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1101,7 +1101,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:581b0f76",
+      "id": "iptv:1ee52ad1",
       "name": "Love Natural",
       "logo": "https://i.postimg.cc/MZR248Yw/20240823-024104.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1112,7 +1112,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1d49a56f",
+      "id": "iptv:71d3e3af",
       "name": "BBC Earth",
       "logo": "https://i.postimg.cc/mkzX5fKL/bbc-earth-logo-2023-1x1-removebg-preview.png?ref=skym3u.dev",
       "group": "News",
@@ -1123,7 +1123,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:decb4509",
+      "id": "iptv:535fc4c4",
       "name": "History TV18",
       "logo": "https://i.postimg.cc/L4xmdz7W/OIP-removebg-preview.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1134,7 +1134,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:44562516",
+      "id": "iptv:044fcc53",
       "name": "Travel XP HD",
       "logo": "https://i.postimg.cc/Wbsyc80c/610X380-2-removebg-preview.png?ref=skym3u.dev",
       "group": "Documentary",
@@ -1145,7 +1145,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5a95d0d3",
+      "id": "iptv:70a9c66d",
       "name": "Wild Flix Hindi",
       "logo": "https://i.postimg.cc/mkzX5fKL/bbc-earth-logo-2023-1x1-removebg-preview.png?ref=skym3u.dev",
       "group": "Movies",
@@ -1156,7 +1156,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:fb2c51b3",
+      "id": "iptv:7ba3842b",
       "name": "MyCamTV MILF",
       "logo": "",
       "group": "Entertainment",
@@ -1167,7 +1167,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:560d3960",
+      "id": "iptv:e18351bf",
       "name": "MyCamTV Mature",
       "logo": "",
       "group": "Entertainment",
@@ -1178,7 +1178,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a5f09ecd",
+      "id": "iptv:658b9542",
       "name": "MyCamTV Arab Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1189,7 +1189,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3c3ff1a2",
+      "id": "iptv:500573bc",
       "name": "MyCamTV Ebony Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1200,7 +1200,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:87cd9224",
+      "id": "iptv:296afc37",
       "name": "MyCamTV Asian Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1211,7 +1211,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7af4d46c",
+      "id": "iptv:6e63ef5f",
       "name": "MyCamTV Brunette Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1222,7 +1222,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:99a3ec63",
+      "id": "iptv:e8da7236",
       "name": "MyCamTV Latina Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1233,7 +1233,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6afe2eda",
+      "id": "iptv:5d008931",
       "name": "MyCamTV White Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1244,7 +1244,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d5939e8d",
+      "id": "iptv:b8b662d6",
       "name": "MyCamTV Blonde Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1255,7 +1255,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7ef351b0",
+      "id": "iptv:364e29b4",
       "name": "MyCamTV Anal",
       "logo": "",
       "group": "Entertainment",
@@ -1266,7 +1266,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5a37716c",
+      "id": "iptv:ef5f618e",
       "name": "MyCamTV Big Ass Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1277,7 +1277,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8b8e5c8c",
+      "id": "iptv:34ffd4d2",
       "name": "MyCamTV Girls Squirt",
       "logo": "",
       "group": "Entertainment",
@@ -1288,7 +1288,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:041ce146",
+      "id": "iptv:64cf6429",
       "name": "MyCamTV Big Tits Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1299,7 +1299,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2d555387",
+      "id": "iptv:58d8a63c",
       "name": "MyCamTV Skinny Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1310,7 +1310,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9b72db14",
+      "id": "iptv:d067fb2a",
       "name": "MyCamTV Medium Girls",
       "logo": "",
       "group": "Entertainment",
@@ -1321,7 +1321,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ea65f677",
+      "id": "iptv:ee214561",
       "name": "MyCamTV Blowjob",
       "logo": "",
       "group": "Entertainment",
@@ -1332,7 +1332,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5e6c79e1",
+      "id": "iptv:4d3c5d9a",
       "name": "AdultIPTV.net Live Cams",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1343,7 +1343,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:53ee6483",
+      "id": "iptv:cef34dfa",
       "name": "AdultIPTV.net MILF",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1354,7 +1354,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:32bd10e6",
+      "id": "iptv:cc1553e4",
       "name": "AdultIPTV.net Big Dick",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1365,7 +1365,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:45a0a90f",
+      "id": "iptv:9e7bf9e5",
       "name": "AdultIPTV.net Big Tits",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1376,7 +1376,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:79ca9024",
+      "id": "iptv:b76fcfd9",
       "name": "AdultIPTV.net Fetish",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1387,7 +1387,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:65b9044d",
+      "id": "iptv:19eb72ff",
       "name": "AdultIPTV.net Pornstar",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1398,7 +1398,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:f758942f",
+      "id": "iptv:331f9ef5",
       "name": "AdultIPTV.net Big Ass",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1409,7 +1409,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:270beae4",
+      "id": "iptv:d8106253",
       "name": "AdultIPTV.net Interracial",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1420,7 +1420,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a210b570",
+      "id": "iptv:a700e2f4",
       "name": "AdultIPTV.net Latina",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1431,7 +1431,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3cca5be1",
+      "id": "iptv:1f802ebb",
       "name": "AdultIPTV.net POV",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1442,7 +1442,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6ded91c9",
+      "id": "iptv:611d749a",
       "name": "AdultIPTV.net Blowjob",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1453,7 +1453,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c7b6ff6f",
+      "id": "iptv:92d77842",
       "name": "AdultIPTV.net Hardcore",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1464,7 +1464,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5e4e141f",
+      "id": "iptv:b04e8b2e",
       "name": "AdultIPTV.net Cuckold",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1475,7 +1475,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a4f47617",
+      "id": "iptv:0b282a8e",
       "name": "AdultIPTV.net Threesome",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1486,7 +1486,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:25ef4184",
+      "id": "iptv:1439ca00",
       "name": "AdultIPTV.net Russian",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1497,7 +1497,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:647d3f30",
+      "id": "iptv:197980f8",
       "name": "AdultIPTV.net Lesbian",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1508,7 +1508,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:90cca8ad",
+      "id": "iptv:0322dd0b",
       "name": "AdultIPTV.net Rough",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1519,7 +1519,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8a2ae411",
+      "id": "iptv:fe1ad8c4",
       "name": "AdultIPTV.net Gangbang",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1530,7 +1530,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3570caaf",
+      "id": "iptv:b3558d38",
       "name": "AdultIPTV.net Anal",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1541,7 +1541,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8038e4df",
+      "id": "iptv:8477d829",
       "name": "AdultIPTV.net Compilation",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1552,7 +1552,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4ca50b9c",
+      "id": "iptv:03888065",
       "name": "AdultIPTV.net Brunette",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1563,7 +1563,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:db270663",
+      "id": "iptv:c8214a94",
       "name": "AdultIPTV.net Blonde",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1574,7 +1574,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ace3272c",
+      "id": "iptv:f40e8e40",
       "name": "AdultIPTV.net Gay",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1585,7 +1585,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d9109a01",
+      "id": "iptv:73d92b92",
       "name": "AdultIPTV.net Asian",
       "logo": "https://files.adultiptv.net/adultiptvnet.jpg",
       "group": "Adult",
@@ -1596,7 +1596,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:77df2355",
+      "id": "iptv:eb626a17",
       "name": "Arabica TV (720p)",
       "logo": "https://i.imgur.com/sTOoDy1.png",
       "group": "Music",
@@ -1607,7 +1607,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:21a8256d",
+      "id": "iptv:b9b29105",
       "name": "Kronehit (1080p)",
       "logo": "https://i.imgur.com/dQJQv1X.png",
       "group": "Music",
@@ -1618,7 +1618,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cfc5569b",
+      "id": "iptv:60e2c0e7",
       "name": "Al Jazeera (1080p)",
       "logo": "https://i.imgur.com/7bRVpnu.png",
       "group": "News",
@@ -1629,7 +1629,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:460c54e4",
+      "id": "iptv:bb07901e",
       "name": "Al Jazeera English",
       "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/f/f2/Aljazeera_eng.svg/512px-Aljazeera_eng.svg.png",
       "group": "News",
@@ -1640,7 +1640,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ad1f8d0c",
+      "id": "iptv:5760379f",
       "name": "BBC News (North America) (1080p)",
       "logo": "https://i.imgur.com/vSz2WEp.png",
       "group": "News",
@@ -1651,7 +1651,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d8bf0539",
+      "id": "iptv:4da5cfa8",
       "name": "BBC News Asia Pacific (720p)",
       "logo": "https://i.imgur.com/vSz2WEp.png",
       "group": "News",
@@ -1662,7 +1662,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cb749449",
+      "id": "iptv:384a86e1",
       "name": "CBC News",
       "logo": "https://i.imgur.com/SjTdhvJ.png",
       "group": "News",
@@ -1673,7 +1673,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d73c4420",
+      "id": "iptv:683509a0",
       "name": "CNN News 18",
       "logo": "https://i.imgur.com/WrmeIco.png",
       "group": "News",
@@ -1684,7 +1684,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9e21b360",
+      "id": "iptv:f6b7e7f5",
       "name": "TRT World (1080p) [Not 24/7]",
       "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/TRT_World.svg/512px-TRT_World.svg.png",
       "group": "News",
@@ -1695,7 +1695,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7818590b",
+      "id": "iptv:b8c08b35",
       "name": "BBC News Asia Pacific (720p)",
       "logo": "https://i.imgur.com/vSz2WEp.png",
       "group": "News",
@@ -1706,7 +1706,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5f638c9b",
+      "id": "iptv:12a23274",
       "name": "Deshi TV (720p)",
       "logo": "https://i.imgur.com/PzqzgMm.png",
       "group": "Entertainment",
@@ -1717,7 +1717,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:944f390f",
+      "id": "iptv:1c4a7565",
       "name": "Zarok TV Sorani (720p)",
       "logo": "https://i.imgur.com/o0eevnb.png",
       "group": "Music",
@@ -1728,7 +1728,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d0019b93",
+      "id": "iptv:2a8b2550",
       "name": "10 Bold Adelaide (1080p)",
       "logo": "https://i.imgur.com/2xglh33.png",
       "group": "Lifestyle;Relax",
@@ -1739,7 +1739,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d781185d",
+      "id": "iptv:484ffb0a",
       "name": "30A Luxe Life Discovered",
       "logo": "https://m.media-amazon.com/images/I/51FJ5A0mEyL.jpg",
       "group": "Lifestyle",
@@ -1750,7 +1750,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:0be73fe6",
+      "id": "iptv:743f6a4e",
       "name": "Antena Monden (720p)",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/0/01/Antena_Monden_2022.png/revision/latest/scale-to-width-down/300",
       "group": "Lifestyle",
@@ -1761,7 +1761,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9d7d2fab",
+      "id": "iptv:a2d7d19d",
       "name": "apart TV (1080p)",
       "logo": "https://i.imgur.com/IBcMIcZ.png",
       "group": "Business;Culture;Lifestyle",
@@ -1772,7 +1772,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:42309e92",
+      "id": "iptv:86244fe2",
       "name": "Ayush TV (360p) [Not 24/7]",
       "logo": "https://i.imgur.com/PWzvp0B.png",
       "group": "Lifestyle",
@@ -1783,7 +1783,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1a2b2acf",
+      "id": "iptv:9178208a",
       "name": "Better Health TV (480p)",
       "logo": "https://i.imgur.com/dThvIsV.png",
       "group": "Lifestyle",
@@ -1794,7 +1794,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bab1c572",
+      "id": "iptv:cc15cf1d",
       "name": "Biz TV (1080p)",
       "logo": "https://i.imgur.com/yaNXOnO.png",
       "group": "Lifestyle",
@@ -1805,7 +1805,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2d3b4ba7",
+      "id": "iptv:d1af8284",
       "name": "Biznet Lifestyle (480p)",
       "logo": "https://i.imgur.com/XqUfQKA.png",
       "group": "Lifestyle",
@@ -1816,7 +1816,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5744bf16",
+      "id": "iptv:44fceb5b",
       "name": "CaTine (720p)",
       "logo": "https://i.imgur.com/Z3aD0lN.png",
       "group": "Lifestyle",
@@ -1827,7 +1827,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9c670270",
+      "id": "iptv:38a9630f",
       "name": "CineLife",
       "logo": "https://i.imgur.com/RIUNuMQ.png",
       "group": "Lifestyle",
@@ -1838,7 +1838,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4d04fe17",
+      "id": "iptv:ef89c7b0",
       "name": "EVRGRN TV (1080p)",
       "logo": "https://i.imgur.com/DKmEBLp.png",
       "group": "Lifestyle",
@@ -1849,7 +1849,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c53c3e5b",
+      "id": "iptv:44c51572",
       "name": "Fashion Finds",
       "logo": "https://i.imgur.com/GvDRZgq.png",
       "group": "Lifestyle;Shop",
@@ -1860,7 +1860,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:fcd17b04",
+      "id": "iptv:6a949540",
       "name": "Fashion TV Paris (144p)",
       "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7a/Fashion_TV_logo.svg/512px-Fashion_TV_logo.svg.png",
       "group": "Lifestyle",
@@ -1871,7 +1871,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:dc1a72d3",
+      "id": "iptv:d4809ee8",
       "name": "Fashion TV PG16 (144p)",
       "logo": "https://i.imgur.com/GFTAN5Q.png",
       "group": "Lifestyle",
@@ -1882,7 +1882,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9ef74d4f",
+      "id": "iptv:d8097bf0",
       "name": "FashionTV Czech&Slovak (450p) [Not 24/7]",
       "logo": "https://i.imgur.com/7Bigo7u.png",
       "group": "Lifestyle",
@@ -1893,7 +1893,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:25140ad6",
+      "id": "iptv:97a561e2",
       "name": "Global Fashion Channel (1080p)",
       "logo": "https://i.imgur.com/s4eGYEP.jpg",
       "group": "Lifestyle",
@@ -1904,7 +1904,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8e4fb888",
+      "id": "iptv:1f4f916e",
       "name": "Guide Love TV (720p)",
       "logo": "https://i.ibb.co/9gS2Y4G/guidelove-logo.png",
       "group": "Lifestyle",
@@ -1915,7 +1915,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:563a8328",
+      "id": "iptv:22b7277f",
       "name": "HANDICAP TV France",
       "logo": "https://i.imgur.com/vXbAeD0.png",
       "group": "Lifestyle",
@@ -1926,7 +1926,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:48e39bf2",
+      "id": "iptv:4895c8c1",
       "name": "HGTV",
       "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/HGTV_US_Logo_2015.svg/512px-HGTV_US_Logo_2015.svg.png",
       "group": "Lifestyle",
@@ -1937,7 +1937,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e0cb9739",
+      "id": "iptv:aaa44574",
       "name": "Keur Ndanane TV (720p)",
       "logo": "https://i.imgur.com/pxQkYG7.jpeg",
       "group": "Lifestyle",
@@ -1948,7 +1948,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3761e385",
+      "id": "iptv:64f0432d",
       "name": "Lighting Lives Blessing Nations Smart Life Style TV (LLBN) (720p)",
       "logo": "https://i.imgur.com/kHFlTEy.png",
       "group": "Lifestyle",
@@ -1959,7 +1959,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7ec1a82b",
+      "id": "iptv:9185fe40",
       "name": "Logos TV Salud (720p) [Not 24/7]",
       "logo": "https://i.imgur.com/qkHrttj.png",
       "group": "Lifestyle",
@@ -1970,7 +1970,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:f50dfd89",
+      "id": "iptv:6b959c72",
       "name": "MediCOOL TV (720p)",
       "logo": "https://i.imgur.com/TYUXPbU.png",
       "group": "Lifestyle",
@@ -1981,7 +1981,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:d192c6b3",
+      "id": "iptv:1d4c7595",
       "name": "QS24.tv (1080p)",
       "logo": "https://i.ibb.co/qnBDjtC/Logo-QS24-schwarz-Pfade.png",
       "group": "Lifestyle",
@@ -1992,7 +1992,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3899de29",
+      "id": "iptv:3f66585d",
       "name": "QTV-2",
       "logo": "https://www.tvchinese.net/uploads/tv/qdtv2.jpg",
       "group": "Lifestyle",
@@ -2003,7 +2003,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:fab99f7d",
+      "id": "iptv:70e26e98",
       "name": "QTV-6",
       "logo": "https://www.tvchinese.net/uploads/tv/qdtv6.jpg",
       "group": "Kids",
@@ -2014,7 +2014,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:599df33f",
+      "id": "iptv:25882c8e",
       "name": "Revry Queer (720p)",
       "logo": "https://f9q4g5j6.ssl.hwcdn.net/5fc81016d98cab623846a4f3",
       "group": "Lifestyle",
@@ -2025,7 +2025,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ce4e7c89",
+      "id": "iptv:70a60288",
       "name": "Superyacht TV (1080p)",
       "logo": "https://i.imgur.com/cgjgjE1.png",
       "group": "Lifestyle",
@@ -2036,7 +2036,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:36020044",
+      "id": "iptv:a669bd00",
       "name": "ЖИВИ!",
       "logo": "https://i.imgur.com/LPqySGk.png",
       "group": "Lifestyle",
@@ -2047,7 +2047,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cb2787fc",
+      "id": "iptv:84433e0e",
       "name": "НТВ Стиль",
       "logo": "https://i.imgur.com/rX6K6qT.png",
       "group": "Lifestyle",
@@ -2058,7 +2058,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:fe48c9a3",
+      "id": "iptv:0e5263dc",
       "name": "সময় টিভি",
       "logo": "https://dl.dropbox.com/s/leielj83em5kg7h/somoy_news.png",
       "group": "BANGLA",
@@ -2069,7 +2069,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:95d313ba",
+      "id": "iptv:d136a2ce",
       "name": "একাত্তর টিভি",
       "logo": "https://s4.gifyu.com/images/imagea02f4314e761661d.png",
       "group": "BANGLA",
@@ -2080,7 +2080,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1852a38d",
+      "id": "iptv:46ec74b0",
       "name": "চ্যানেল 24",
       "logo": "https://dl.dropbox.com/s/puf12xv5flgbnz5/channel24_bd.png",
       "group": "BANGLA",
@@ -2091,7 +2091,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4a85802c",
+      "id": "iptv:2f80ab0e",
       "name": "ইনডিপেন্ডডেন্ট টিভি",
       "logo": "https://dl.dropbox.com/s/7xwwb8hetz3w8rp/independent_tv.png",
       "group": "BANGLA",
@@ -2102,7 +2102,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:f87fb190",
+      "id": "iptv:6a978493",
       "name": "যমুনা টিভি",
       "logo": "https://dl.dropbox.com/s/k7z1dsec1jfjbkn/jamuna_tv_bd.png",
       "group": "BANGLA",
@@ -2113,7 +2113,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:05835631",
+      "id": "iptv:d3a264ef",
       "name": "এটিএন নিউজ",
       "logo": "https://dl.dropbox.com/s/4ldi1dp09s8o6bm/atn_news_bd.png",
       "group": "BANGLA",
@@ -2124,7 +2124,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7f1b0458",
+      "id": "iptv:4cbb28df",
       "name": "চ্যানেল আই",
       "logo": "https://cdn.tvpassport.com/image/station/240x135/channel-i-bangla.png",
       "group": "BANGLA",
@@ -2135,7 +2135,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3aa2fb3f",
+      "id": "iptv:300b17e8",
       "name": "এনটিভি",
       "logo": "https://www.ntvbd.com/sites/default/files/aggregator/2020/02/17/ntv-channel_0.jpg",
       "group": "Entertainment",
@@ -2146,7 +2146,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:30179483",
+      "id": "iptv:4c1a349e",
       "name": "এটিএন বাংলা",
       "logo": "https://s6.gifyu.com/images/image27cfa7002786c232.png",
       "group": "BANGLA",
@@ -2157,7 +2157,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:628b24c5",
+      "id": "iptv:083f10f6",
       "name": "একুশে টিভি",
       "logo": "https://i.postimg.cc/C15wr1RW/Ekushey-Television-Logo-svg.png",
       "group": "BANGLA",
@@ -2168,7 +2168,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4604e756",
+      "id": "iptv:f300587e",
       "name": "মাই টিভি",
       "logo": "https://dl.dropbox.com/s/jjr5835pbth49tm/my_tv_bd.png",
       "group": "BANGLA",
@@ -2179,7 +2179,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:1a530b8a",
+      "id": "iptv:4af2da4b",
       "name": "মুভি বাংলা",
       "logo": "https://i.ibb.co/0rPdpW9/MB-TV.jpg",
       "group": "BANGLA",
@@ -2190,7 +2190,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8292a593",
+      "id": "iptv:df22eb9b",
       "name": "দেশি টিভি",
       "logo": "https://www.deshitv.com/images//bangla_logo/DeshTV24-BanglaLogo.png",
       "group": "BANGLA",
@@ -2201,7 +2201,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:6c8ab51b",
+      "id": "iptv:71f3a810",
       "name": "Amar Digital",
       "logo": "",
       "group": "BANGLA",
@@ -2212,7 +2212,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c0a82467",
+      "id": "iptv:41321383",
       "name": "বিটিভি",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/1/12/BTV_HD_Logo.svg",
       "group": "Entertainment",
@@ -2223,7 +2223,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:ef837ba9",
+      "id": "iptv:95b8b0ca",
       "name": "দ্বীপ্ত টি়ভি",
       "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/0/00/Logo_of_Deepto_TV.svg/1200px-Logo_of_Deepto_TV.svg.png",
       "group": "Entertainment",
@@ -2234,7 +2234,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bb85a59a",
+      "id": "iptv:7e6bcf6d",
       "name": "দূরন্ত টিভি",
       "logo": "https://upload.wikimedia.org/wikipedia/en/d/d7/Duronto_TV_Logo.png",
       "group": "Entertainment",
@@ -2245,7 +2245,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e6b30141",
+      "id": "iptv:e13bf2cf",
       "name": "IBTV USA",
       "logo": "https://www.jagobd.com/wp-content/uploads/2024/09/ibtv.jpg",
       "group": "Entertainment",
@@ -2256,7 +2256,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:bd221c54",
+      "id": "iptv:b575684e",
       "name": "All Time Movies",
       "logo": "https://i.postimg.cc/nVNDJ5bd/20250522-024451.jpg",
       "group": "Movies",
@@ -2267,7 +2267,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:db1613c3",
+      "id": "iptv:e2d5ceae",
       "name": "বাংলা ভিশন",
       "logo": "https://www.bvnews24.com/media/common/newbvlogo.png",
       "group": "Bangla",
@@ -2278,7 +2278,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:20e92241",
+      "id": "iptv:dcde8223",
       "name": "Deshi TV",
       "logo": "https://www.jagobd.com/wp-content/uploads/2024/09/desitv.png",
       "group": "Bangla",
@@ -2289,7 +2289,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:03756fee",
+      "id": "iptv:4b4e5f57",
       "name": "Time Televis HD",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/d/de/News_Time_2.jpg",
       "group": "Bangla",
@@ -2300,7 +2300,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a4e01205",
+      "id": "iptv:6f347d23",
       "name": "Enter10 Bangla HD",
       "logo": "https://raw.githubusercontent.com/subirkumarpaul/Logo/main/Enter%2010%20Bangla.jpeg",
       "group": "Bangla",
@@ -2311,7 +2311,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4465efb5",
+      "id": "iptv:9e9e945f",
       "name": "DD Bangla",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/c/ca/Dd_2019.webp",
       "group": "Bangla",
@@ -2322,7 +2322,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:50286a24",
+      "id": "iptv:4c378085",
       "name": "জাগো টিভি",
       "logo": "https://banglajagotv.com/wp-content/themes/BANGLAJAGOTV/images/logo.png",
       "group": "News",
@@ -2333,7 +2333,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:0e0ac7a9",
+      "id": "iptv:06a926a6",
       "name": "IN | Kolkata Tv",
       "logo": "https://a.jsrdn.com/hls/23215/kolkata-tv/logo_20250819_185012_70.png",
       "group": "News",
@@ -2344,7 +2344,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:0c33d321",
+      "id": "iptv:bd26e345",
       "name": "BBC Earth",
       "logo": "https://upload.wikimedia.org/wikipedia/commons/7/7e/BBC_Earth_2023.svg",
       "group": "News",
@@ -2355,7 +2355,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:72a2119d",
+      "id": "iptv:a28d472f",
       "name": "Wild Earth",
       "logo": "https://i.imgur.com/5lZ8dnC.png",
       "group": "Infotainment & Lifestyle🐅🏝️🍽️🛠️",
@@ -2366,7 +2366,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:685f5c14",
+      "id": "iptv:243d1302",
       "name": "4K Travel Tv",
       "logo": "https://raw.githubusercontent.com/RhqAB/TV/refs/heads/main/Hard/4ktravel_960X540-removebg-preview.png",
       "group": "Infotainment & Lifestyle🐅🏝️🍽️🛠️",
@@ -2377,7 +2377,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:8e0317e3",
+      "id": "iptv:33668828",
       "name": "Travel xp",
       "logo": "https://photos.prnewswire.com/prnfull/20150515/10122924",
       "group": "Documentary",
@@ -2388,7 +2388,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:a2c18c02",
+      "id": "iptv:8682877b",
       "name": "Drone tv",
       "logo": "https://photos.prnewswire.com/prnfull/20150515/10122924",
       "group": "Documentary",
@@ -2399,7 +2399,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:2fdf5616",
+      "id": "iptv:51772f04",
       "name": "HI | YRF Music",
       "logo": "https://a.jsrdn.com/hls/23146/yrf-music/logo_20240322_175611_70.png",
       "group": "Music",
@@ -2410,7 +2410,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:9ffdc66f",
+      "id": "iptv:35f868a6",
       "name": "HI | MUSIC INDIA HD",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/2/2f/Music_India.jpeg",
       "group": "Music",
@@ -2421,7 +2421,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:dcb6c4ab",
+      "id": "iptv:66e2a23b",
       "name": "HI | Zoom",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/b/b8/Zoom_2018_logo.jpg",
       "group": "Music",
@@ -2432,7 +2432,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:016a43b5",
+      "id": "iptv:927906bc",
       "name": "HI | Joo Music",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/3/3f/Joo_Music.png",
       "group": "Music",
@@ -2443,7 +2443,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:677de340",
+      "id": "iptv:0c116718",
       "name": "BHOJ | Bhojpuri Cinema",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/a/ad/Bhojpuri_cinema.png",
       "group": "Sports",
@@ -2454,7 +2454,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:7aceaebb",
+      "id": "iptv:6bf772c0",
       "name": "Bollywood Classic",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/0/0d/Bollywood_Clasic_2024.svg",
       "group": "Movies",
@@ -2465,7 +2465,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:820f7cc1",
+      "id": "iptv:da25b3fe",
       "name": "Bollywood HD",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/4/49/Bollywood_HD_2014_alt.svg",
       "group": "Movies",
@@ -2476,7 +2476,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:4c8b7e41",
+      "id": "iptv:1733bc8f",
       "name": "Bollywood Movie CD-1",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/4/49/Bollywood_HD_2014_alt.svg",
       "group": "Movies",
@@ -2487,7 +2487,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:3e9e8356",
+      "id": "iptv:b42e5e50",
       "name": "Bollywood Movie CD-2",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/4/49/Bollywood_HD_2014_alt.svg",
       "group": "Movies",
@@ -2498,7 +2498,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:5194c663",
+      "id": "iptv:18e8a55e",
       "name": "Shemaroo Bollywood",
       "logo": "https://a.jsrdn.com/hls/23141/shemaroo-bollywood/logo_20240206_185308_68.png",
       "group": "Movies",
@@ -2509,7 +2509,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:65a6f0ca",
+      "id": "iptv:d82bcbcf",
       "name": "HINDI | B4U Kadak",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/a/ab/B4U_Kadak.jpeg",
       "group": "Movies",
@@ -2520,7 +2520,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:da96e4bf",
+      "id": "iptv:0ef939a7",
       "name": "HINDI | B4U Movies India",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/1/1b/B4U_MOVIES_2014.png",
       "group": "Movies",
@@ -2531,7 +2531,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:de731dea",
+      "id": "iptv:2817c922",
       "name": "EN | Toonami Aftermath Movie",
       "logo": "https://static.wikia.nocookie.net/logopedia/images/6/62/TOONAMI-2025.svg",
       "group": "Movies",
@@ -2542,7 +2542,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e835be9a",
+      "id": "iptv:e105fef7",
       "name": "EN | Action Hollywood Movies",
       "logo": "https://provider-static.plex.tv/epg/cms/production/c94e3220-9a45-42e9-8bdb-01fc43e0f27c/white_textAction_Hollywood_Movies_logo_dark_-_Angela_Chan.png",
       "group": "Movies",
@@ -2553,7 +2553,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:92a42c3a",
+      "id": "iptv:a4b04614",
       "name": "EN | Bang Bang TV",
       "logo": "https://alchetron.com/cdn/bang-bang-tv-channel-86505200-5377-43bb-ac56-4a72cc2c786-resize-750.jpg",
       "group": "Movies",
@@ -2564,7 +2564,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:43ea3e01",
+      "id": "iptv:2498713e",
       "name": "EN | Grand Cinema",
       "logo": "https://grandcinema.tv/logo.png",
       "group": "Movies",
@@ -2575,7 +2575,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:e20913e7",
+      "id": "iptv:a2c87d07",
       "name": "EN | Circle",
       "logo": "https://www.circlecountry.com/app/themes/circle-tailpress/images/circlecountry_logo.svg",
       "group": "Movies",
@@ -2586,7 +2586,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:428fb6e8",
+      "id": "iptv:0e57b8fa",
       "name": "Motu Patlu",
       "logo": "https://upload.wikimedia.org/wikipedia/sco/c/cc/Motu_Patlu_official_logo.png",
       "group": "Kids",
@@ -2597,7 +2597,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:77914394",
+      "id": "iptv:5004e885",
       "name": "Doraemon",
       "logo": "https://uplo_logo.png",
       "group": "Kids",
@@ -2608,7 +2608,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:cf2d0954",
+      "id": "iptv:8fa52d23",
       "name": "Gopal Bhar",
       "logo": "https://upload.wikimego.png",
       "group": "Kids",
@@ -2619,7 +2619,7 @@
       "isLive": true
     },
     {
-      "id": "iptv:c5f70837",
+      "id": "iptv:66134a8b",
       "name": "Jungle Book",
       "logo": "https://pash.ink/storage/uploads/JungleBook_Logo.png",
       "group": "Kids",

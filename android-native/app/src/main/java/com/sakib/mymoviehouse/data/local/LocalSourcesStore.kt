@@ -34,6 +34,7 @@ object LocalSourcesStore {
     private const val KEY_DIRECT_SOURCES = "direct_providers_enabled_v1"
 
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
+    private const val KEY_YOUTUBIO_MIGRATED_V3 = "youtubio_builtin_enabled_v3"
     private const val KEY_BUILTIN_ADDONS_V4 = "builtin_addons_user_v4"
     private const val KEY_CS_REPOS_MIGRATED_V3 = "cs_repos_cxxx_migrated_v3"
     private const val KEY_CS_REPOS_MIGRATED_V4 = "cs_repos_re3arabi_kekik_migrated_v4"
@@ -322,22 +323,31 @@ object LocalSourcesStore {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
 
-        // 1. YouTubio Migration
-        if (sp.contains(KEY_ADDONS) && !sp.getBoolean(KEY_YOUTUBIO_MIGRATED, false)) {
+        // 1. YouTubio Migration (always ensure YouTubio URL + enabled on upgrade)
+        if (!sp.getBoolean(KEY_YOUTUBIO_MIGRATED_V3, false)) {
             val current = getAddons().toMutableList()
             var changed = false
+            var hasYoutubio = false
             for (i in current.indices) {
                 val item = current[i]
-                if (item.manifestUrl.contains("youtubio.elfhosted.com", ignoreCase = true) &&
-                    !item.manifestUrl.contains("%7B%7D", ignoreCase = true) &&
-                    !item.manifestUrl.contains("{}")
+                if (item.id.equals("youtubio", ignoreCase = true) ||
+                    item.manifestUrl.contains("youtubio", ignoreCase = true)
                 ) {
-                    current[i] = item.copy(manifestUrl = YOUTUBIO_MANIFEST_URL, builtin = true, enabled = true)
-                    changed = true
+                    hasYoutubio = true
+                    if (!item.enabled || !item.manifestUrl.equals(YOUTUBIO_MANIFEST_URL, ignoreCase = true)) {
+                        current[i] = item.copy(
+                            manifestUrl = YOUTUBIO_MANIFEST_URL,
+                            builtin = true,
+                            enabled = true,
+                        )
+                        changed = true
+                    }
                 }
             }
-            if (current.none { it.id.equals("youtubio", ignoreCase = true) || it.manifestUrl.contains("youtubio", ignoreCase = true) }) {
+            if (!hasYoutubio) {
+                val insertIdx = if (current.isNotEmpty() && current[0].id.equals("cinemeta", true)) 1 else 0
                 current.add(
+                    insertIdx,
                     AddonConfig(
                         id = "youtubio",
                         name = "YouTubio",
@@ -348,10 +358,17 @@ object LocalSourcesStore {
                 )
                 changed = true
             }
-            if (changed) {
-                sp.edit().putString(KEY_ADDONS, gson.toJson(current)).putBoolean(KEY_YOUTUBIO_MIGRATED, true).apply()
+            if (changed || !sp.contains(KEY_ADDONS)) {
+                sp.edit()
+                    .putString(KEY_ADDONS, gson.toJson(current))
+                    .putBoolean(KEY_YOUTUBIO_MIGRATED, true)
+                    .putBoolean(KEY_YOUTUBIO_MIGRATED_V3, true)
+                    .apply()
             } else {
-                sp.edit().putBoolean(KEY_YOUTUBIO_MIGRATED, true).apply()
+                sp.edit()
+                    .putBoolean(KEY_YOUTUBIO_MIGRATED, true)
+                    .putBoolean(KEY_YOUTUBIO_MIGRATED_V3, true)
+                    .apply()
             }
         }
 

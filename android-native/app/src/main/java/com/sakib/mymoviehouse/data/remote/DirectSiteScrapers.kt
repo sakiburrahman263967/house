@@ -1034,7 +1034,11 @@ object DirectSiteScrapers {
                     pageUrl,
                     headers = mapOf("User-Agent" to CHROME_UA, "Referer" to "https://www.aznude.com/"),
                 ) ?: return CustomStreamsResult(emptyList(), "Could not find the video file on this page")
-                val azHeaders = mapOf("Referer" to "https://www.aznude.com/", "User-Agent" to CHROME_UA)
+                val azHeaders = mapOf(
+                    "Referer" to pageUrl.ifBlank { "https://www.aznude.com/" },
+                    "Origin" to "https://www.aznude.com",
+                    "User-Agent" to CHROME_UA,
+                )
 
                 fun normalizeAzMediaUrl(raw: String): String {
                     val unescaped = raw.trim()
@@ -1047,12 +1051,23 @@ object DirectSiteScrapers {
                     }
                 }
 
+                fun isHtmlPageWrapperUrl(url: String): Boolean {
+                    val lower = url.lowercase()
+                    val cleanPath = lower.substringBefore('?').substringBefore('#')
+                    return cleanPath.endsWith(".html") ||
+                        cleanPath.endsWith(".htm") ||
+                        cleanPath.endsWith(".php") ||
+                        lower.contains("/view/clip/") ||
+                        lower.contains("/view/celeb/") ||
+                        lower.contains("/view/movie/")
+                }
+
                 fun collectAzStreams(sourceHtml: String, labelPrefix: String) {
                     val cleanedHtml = sourceHtml.replace("\\/", "/")
                     val hlsMatches = buildList {
                         Regex("(?:https?:)?//[^\"'\\s<>]+\\.m3u8(?:\\?[^\"'\\s<>]*)?", RegexOption.IGNORE_CASE)
                             .findAll(cleanedHtml).forEach { add(normalizeAzMediaUrl(it.value)) }
-                    }.distinct().take(2)
+                    }.filter { !isHtmlPageWrapperUrl(it) }.distinct().take(2)
                     hlsMatches.forEachIndexed { idx, m3u8 ->
                         streams.add(
                             Stream(
@@ -1081,7 +1096,12 @@ object DirectSiteScrapers {
                         .map { normalizeAzMediaUrl(it.value) }
                         .toList()
                     val mp4s = (domVideoUrls + regexMp4s)
-                        .filter { it.startsWith("http", ignoreCase = true) && !it.contains("preview_blank", ignoreCase = true) }
+                        .filter {
+                            it.startsWith("http", ignoreCase = true) &&
+                                !it.contains("preview_blank", ignoreCase = true) &&
+                                !isHtmlPageWrapperUrl(it) &&
+                                Regex("\\.(mp4|m4v|webm)(?:$|\\?|#)", RegexOption.IGNORE_CASE).containsMatchIn(it)
+                        }
                         .distinct()
 
                     val orderedMp4 = listOfNotNull(

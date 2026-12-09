@@ -931,5 +931,176 @@ class SegmentDownloaderTest {
         assertTrue(fullBytes.contentEquals(target.readBytes()))
         assertTrue(getAttempts.get() >= 2)
     }
+
+    @Test
+    fun test428ExpiredTokenReResolvesAndPreservesRefererUserAgent() = runBlocking {
+        val payloadBytes = mp4Bytes("Fresh stream payload after HTTP 428 re-resolution")
+        val len = payloadBytes.size.toLong()
+        val reResolveCalls = AtomicInteger(0)
+        var sawRefererOnFresh = false
+        var sawUserAgentOnFresh = false
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/expired.mp4") {
+                    return MockResponse().setResponseCode(428)
+                }
+                if (request.path == "/fresh.mp4") {
+                    sawRefererOnFresh = !request.getHeader("Referer").isNullOrBlank()
+                    sawUserAgentOnFresh = !request.getHeader("User-Agent").isNullOrBlank()
+                    if (request.method == "HEAD") {
+                        return MockResponse()
+                            .setResponseCode(200)
+                            .setHeader("Accept-Ranges", "bytes")
+                            .setHeader("Content-Length", len)
+                    }
+                    val range = request.getHeader("Range")
+                    if (range != null && range.startsWith("bytes=")) {
+                        val parts = range.removePrefix("bytes=").split("-")
+                        val start = parts[0].toInt()
+                        val end = (parts.getOrNull(1)?.toIntOrNull() ?: (payloadBytes.size - 1))
+                            .coerceAtMost(payloadBytes.size - 1)
+                        val chunk = payloadBytes.sliceArray(start..end)
+                        return MockResponse()
+                            .setResponseCode(206)
+                            .setHeader("Content-Range", "bytes $start-$end/$len")
+                            .setBody(okio.Buffer().write(chunk))
+                    }
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Length", len)
+                        .setBody(okio.Buffer().write(payloadBytes))
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+
+        val target = File(tempDir, "re_resolve_428.mp4")
+        val part = File(tempDir, "re_resolve_428.mp4.part")
+        val expiredUrl = server.url("/expired.mp4").toString()
+        val freshUrl = server.url("/fresh.mp4").toString()
+        val item = DownloadItemEntity(
+            id = "test-item-428",
+            title = "PenguPlay Token Refresh",
+            type = "movie",
+            streamUrl = expiredUrl,
+            originalUrl = expiredUrl,
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(
+            item = item,
+            maxConnections = 1,
+            onReResolveUrl = { id ->
+                reResolveCalls.incrementAndGet()
+                fakeDao.items[id]?.let { existing ->
+                    fakeDao.items[id] = existing.copy(
+                        streamUrl = freshUrl,
+                        headersJson = """{"Referer":"${server.url("/page")}","User-Agent":"TestAgent/1.0"}""",
+                    )
+                }
+                freshUrl
+            },
+        )
+
+        assertTrue("HTTP 428 should automatically trigger re-resolve and complete", success)
+        assertTrue(reResolveCalls.get() >= 1)
+        assertTrue("Fresh request must include Referer header", sawRefererOnFresh)
+        assertTrue("Fresh request must include User-Agent header", sawUserAgentOnFresh)
+        assertTrue(payloadBytes.contentEquals(target.readBytes()))
+    }
+
+    @Test
+    fun testTrailing279BytesMissingRecoversCleanly() = runBlocking {
+        val fullBytes = mp4ByteArray(8192 + 279) { ((it * 13) % 127).toByte() }
+        val len = fullBytes.size.toLong()
+        val cutoff = fullBytes.size - 279
+        val getAttempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Length", len)
+                }
+                val attempt = getAttempts.incrementAndGet()
+                val range = request.getHeader("Range")
+                if (attempt == 1 && range != null && range.startsWith("bytes=0-")) {
+                    // Truncate 279 bytes before the end to simulate 99.99% incomplete drop
+                    val partial = fullBytes.sliceArray(0 until cutoff)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-${len - 1}/$len")
+                        .setBody(okio.Buffer().write(partial))
+                        .setHeader("Content-Length", len)
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
+                }
+                if (range != null && range.startsWith("bytes=")) {
+                    val parts = range.removePrefix("bytes=").split("-")
+                    val start = parts[0].toInt()
+                    val end = (parts.getOrNull(1)?.toIntOrNull() ?: (fullBytes.size - 1))
+                        .coerceAtMost(fullBytes.size - 1)
+                    val chunk = fullBytes.sliceArray(start..end)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes $start-$end/$len")
+                        .setBody(okio.Buffer().write(chunk))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Length", len)
+                    .setBody(okio.Buffer().write(fullBytes))
+            }
+        }
+
+        val target = File(tempDir, "trailing_279.mp4")
+        val part = File(tempDir, "trailing_279.mp4.part")
+        val item = DownloadItemEntity(
+            id = "test-item-279-bytes",
+            title = "Trailing Bytes Video",
+            type = "movie",
+            streamUrl = server.url("/trailing279.mp4").toString(),
+            originalUrl = server.url("/trailing279.mp4").toString(),
+            quality = "1080p",
+            language = "en",
+            targetFilePath = target.absolutePath,
+            partFilePath = part.absolutePath,
+            totalBytes = len,
+        )
+        fakeDao.insertOrUpdateDownload(item)
+
+        val downloader = SegmentDownloader(fakeDao)
+        val success = downloader.download(item, maxConnections = 1)
+
+        assertTrue("Download missing trailing 279 bytes must recover and finish", success)
+        assertEquals(len, target.length())
+        assertTrue(fullBytes.contentEquals(target.readBytes()))
+        assertTrue(getAttempts.get() >= 2)
+    }
+
+    @Test
+    fun testHeadHtmlStopsEarlyWithoutGetRange() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "text/html; charset=utf-8")
+                    .setBody("<html><body>Not a video</body></html>")
+            }
+        }
+
+        val probe = DownloadEngine.probeUrl(server.url("/page.html").toString())
+
+        assertEquals("Page, not a video file", probe.errorReason)
+        assertEquals(1, server.requestCount)
+    }
 }
 

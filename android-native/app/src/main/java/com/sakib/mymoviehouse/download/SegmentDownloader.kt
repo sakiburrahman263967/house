@@ -26,6 +26,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.RandomAccessFile
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -86,8 +87,37 @@ class SegmentDownloader(
             okHttpClient
         }
 
-        val headersMap = parseHeaders(item.headersJson)
+        val reResolveMutex = Mutex()
+        var reResolveAttempts = 0
         var currentUrl = item.streamUrl.trim()
+        val activeHeaders = buildEffectiveHeaders(
+            rawJson = item.headersJson,
+            originalUrl = item.originalUrl,
+            streamUrl = currentUrl,
+        ).toMutableMap()
+
+        fun headersSnapshot(): Map<String, String> = synchronized(activeHeaders) { activeHeaders.toMap() }
+
+        suspend fun tryReResolve(reason: String): String? = reResolveMutex.withLock {
+            if (reResolveAttempts >= 3) return@withLock null
+            val candidate = (onReResolveUrl?.invoke(item.id) ?: onMirrorFallback?.invoke(item.id))?.trim()
+            if (candidate.isNullOrBlank()) return@withLock null
+            reResolveAttempts++
+            currentUrl = candidate
+            val latestEntity = runCatching { downloadDao.getDownloadById(item.id) }.getOrNull()
+            synchronized(activeHeaders) {
+                activeHeaders.clear()
+                activeHeaders.putAll(
+                    buildEffectiveHeaders(
+                        rawJson = latestEntity?.headersJson ?: item.headersJson,
+                        originalUrl = latestEntity?.originalUrl ?: item.originalUrl,
+                        streamUrl = candidate,
+                    )
+                )
+            }
+            AppLogger.dl("re-resolved download url reason=$reason id=${item.id} attempt=$reResolveAttempts host=${AppLogger.maskUrl(candidate)}")
+            candidate
+        }
 
         if (!currentUrl.startsWith("http://", ignoreCase = true) &&
             !currentUrl.startsWith("https://", ignoreCase = true)
@@ -102,10 +132,10 @@ class SegmentDownloader(
             downloadDao.clearError(item.id)
             downloadDao.updateStatus(item.id, DownloadStatus.PROBING)
             AppLogger.dl(
-                "probe start id=${item.id} host=${AppLogger.maskUrl(currentUrl)} headers=${AppLogger.maskHeaders(headersMap)} conns=$effectiveConnections legacy=$useLegacySingleEngine limitKbps=$speedLimitKbps"
+                "probe start id=${item.id} host=${AppLogger.maskUrl(currentUrl)} headers=${AppLogger.maskHeaders(headersSnapshot())} conns=$effectiveConnections legacy=$useLegacySingleEngine limitKbps=$speedLimitKbps"
             )
 
-            var probe = DownloadEngine.probeUrl(currentUrl, headersMap)
+            var probe = DownloadEngine.probeUrl(currentUrl, headersSnapshot())
             val resolvedProbeUrl = probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
             if (resolvedProbeUrl != null) {
                 currentUrl = resolvedProbeUrl
@@ -115,11 +145,11 @@ class SegmentDownloader(
             var htmlHop = 0
             while (HlsMediaDownloader.isHtmlUrlOrMime(probe.contentType) && htmlHop < 2) {
                 htmlHop++
-                val extractedMedia = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeOkHttp, currentUrl, headersMap)
+                val extractedMedia = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeOkHttp, currentUrl, headersSnapshot())
                 if (!extractedMedia.isNullOrBlank() && !extractedMedia.equals(currentUrl, ignoreCase = true)) {
                     AppLogger.dl("HTML media extracted hop=$htmlHop id=${item.id} nextHost=${AppLogger.maskUrl(extractedMedia)}")
                     currentUrl = extractedMedia
-                    probe = DownloadEngine.probeUrl(currentUrl, headersMap)
+                    probe = DownloadEngine.probeUrl(currentUrl, headersSnapshot())
                     probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let {
                         currentUrl = it
                     }
@@ -130,21 +160,21 @@ class SegmentDownloader(
 
             val isBadProbe = probe.responseCode >= 400 ||
                 probe.responseCode <= 0 ||
-                probe.contentType?.contains("text/html", ignoreCase = true) == true ||
+                HlsMediaDownloader.isHtmlUrlOrMime(probe.contentType) ||
                 (probe.contentLength <= 0 && !probe.acceptRanges && probe.responseCode !in 200..299)
 
             if (isBadProbe) {
-                val reResolved = onReResolveUrl?.invoke(item.id) ?: onMirrorFallback?.invoke(item.id)
+                val reResolved = tryReResolve("probe_${probe.responseCode}")
                 if (!reResolved.isNullOrBlank()) {
                     currentUrl = reResolved
-                    probe = DownloadEngine.probeUrl(currentUrl, headersMap)
+                    probe = DownloadEngine.probeUrl(currentUrl, headersSnapshot())
                     probe.resolvedUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let {
                         currentUrl = it
                     }
                 }
             }
 
-            if (probe.contentType?.contains("text/html", ignoreCase = true) == true) {
+            if (HlsMediaDownloader.isHtmlUrlOrMime(probe.contentType)) {
                 val reason = "Page, not a video file"
                 AppLogger.dlError("probe rejected HTML id=${item.id} host=${AppLogger.maskUrl(currentUrl)}")
                 downloadDao.updateFailedWithKind(item.id, reason, MediaContainer.HTML.formatLabel)
@@ -155,7 +185,7 @@ class SegmentDownloader(
                 return@withContext handleHlsDownload(
                     item = item,
                     hlsUrl = currentUrl,
-                    headersMap = headersMap,
+                    headersMap = headersSnapshot(),
                     client = activeOkHttp,
                     onProgress = onProgress,
                 )
@@ -256,7 +286,9 @@ class SegmentDownloader(
                 )
                 return@withContext downloadSingleConnection(
                     item = item.copy(streamUrl = currentUrl, totalBytes = totalSize),
-                    headersMap = headersMap,
+                    urlProvider = { currentUrl },
+                    headersProvider = { headersSnapshot() },
+                    onNeedReResolve = { reason -> tryReResolve(reason) },
                     partFile = partFile,
                     targetFile = targetFile,
                     totalSize = totalSize,
@@ -361,7 +393,7 @@ class SegmentDownloader(
                             val seg = targetSegment ?: break
                             val success = downloadSegmentWithRetry(
                                 urlProvider = { currentUrl },
-                                headersMap = headersMap,
+                                headersProvider = { headersSnapshot() },
                                 segment = seg,
                                 partFile = partFile,
                                 etag = probe.etag,
@@ -381,8 +413,7 @@ class SegmentDownloader(
                                 stallTimeoutMs = effectiveStallMs,
                                 rateLimiter = rateLimiter,
                                 on401or403 = {
-                                    val fresh = onReResolveUrl?.invoke(item.id) ?: onMirrorFallback?.invoke(item.id)
-                                    if (!fresh.isNullOrBlank()) currentUrl = fresh
+                                    tryReResolve("segment_http")
                                 },
                             )
 
@@ -410,8 +441,78 @@ class SegmentDownloader(
                 return@withContext false
             }
 
-            // 5. Final integrity check & atomic rename
-            val allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+            // 5. Targeted missing-bytes recovery before falling back (never wipe complete/near-complete files)
+            var allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+            if (!allDone && !fatalHtmlError.get() && !rangeIgnoredByServer.get() && !isPaused.get() && !isCancelled.get()) {
+                val incompleteSegs = mutableSegments.filter { !it.isCompleted && it.startByte <= it.endByte }
+                val missingCount = incompleteSegs.sumOf { (it.endByte - it.startByte + 1L).coerceAtLeast(0L) }
+                AppLogger.dlWarn("recovering ${incompleteSegs.size} incomplete segment(s) ($missingCount missing bytes) id=${item.id}")
+                for (seg in incompleteSegs) {
+                    if (isPaused.get() || isCancelled.get() || rangeIgnoredByServer.get() || fatalHtmlError.get()) break
+                    downloadSegmentWithRetry(
+                        urlProvider = { currentUrl },
+                        headersProvider = { headersSnapshot() },
+                        segment = seg,
+                        partFile = partFile,
+                        etag = probe.etag,
+                        lastModified = probe.lastModified,
+                        totalDownloaded = totalDownloaded,
+                        bytesSinceLastTick = bytesSinceLastTick,
+                        wifiBytesSinceTick = wifiBytesSinceTick,
+                        cellBytesSinceTick = cellBytesSinceTick,
+                        lastFailureReason = lastFailureReason,
+                        rangeIgnoredByServer = rangeIgnoredByServer,
+                        fatalHtmlError = fatalHtmlError,
+                        workerIndex = 0,
+                        defaultClient = activeOkHttp,
+                        boundClients = boundClients,
+                        userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                        maxRetries = maxOf(effectiveRetries, 5),
+                        stallTimeoutMs = effectiveStallMs,
+                        rateLimiter = rateLimiter,
+                        on401or403 = { tryReResolve("segment_recovery") },
+                    )
+                }
+                flushProgress(emitCallback = true)
+                allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+            }
+
+            if (allDone && totalSize > 0 && partFile.length() in 1L until totalSize && !isPaused.get() && !isCancelled.get()) {
+                val gapSeg = DownloadSegment(
+                    segmentIndex = mutableSegments.size,
+                    startByte = partFile.length(),
+                    endByte = totalSize - 1L,
+                    downloadedBytes = 0L,
+                    isCompleted = false,
+                )
+                AppLogger.dlWarn("recovering trailing byte gap ${gapSeg.startByte}-${gapSeg.endByte} id=${item.id}")
+                downloadSegmentWithRetry(
+                    urlProvider = { currentUrl },
+                    headersProvider = { headersSnapshot() },
+                    segment = gapSeg,
+                    partFile = partFile,
+                    etag = probe.etag,
+                    lastModified = probe.lastModified,
+                    totalDownloaded = totalDownloaded,
+                    bytesSinceLastTick = bytesSinceLastTick,
+                    wifiBytesSinceTick = wifiBytesSinceTick,
+                    cellBytesSinceTick = cellBytesSinceTick,
+                    lastFailureReason = lastFailureReason,
+                    rangeIgnoredByServer = rangeIgnoredByServer,
+                    fatalHtmlError = fatalHtmlError,
+                    workerIndex = 0,
+                    defaultClient = activeOkHttp,
+                    boundClients = boundClients,
+                    userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                    maxRetries = maxOf(effectiveRetries, 5),
+                    stallTimeoutMs = effectiveStallMs,
+                    rateLimiter = rateLimiter,
+                    on401or403 = { tryReResolve("tail_gap") },
+                )
+                flushProgress(emitCallback = true)
+            }
+
+            // 6. Final integrity check & atomic rename
             if (allDone && totalSize > 0 && partFile.length() > totalSize) {
                 RandomAccessFile(partFile, "rw").use { it.setLength(totalSize) }
             }
@@ -464,16 +565,35 @@ class SegmentDownloader(
                 return@withContext false
             }
 
-            // 6. Automatic graceful fallback to Single-Connection with retries if server ignored Range
-            //    or rejected/throttled parallel TCP connections (429/503/403/EOF)
+            // 7. Automatic graceful fallback to Single-Connection with retries; preserve contiguous prefix when only tail bytes remain
             if (!fatalHtmlError.get() && (rangeIgnoredByServer.get() || !allDone)) {
-                AppLogger.dlWarn(
-                    "multi-connection incomplete (rangeIgnored=${rangeIgnoredByServer.get()}, reason=${lastFailureReason.get()}) -> falling back to single-connection retry for id=${item.id}"
-                )
-                downloadDao.deleteSegmentsForDownload(item.id)
-                downloadDao.updateProgress(item.id, 0L)
-                if (partFile.exists()) {
-                    RandomAccessFile(partFile, "rw").use { it.setLength(0L) }
+                val sortedByStart = mutableSegments.sortedBy { it.startByte }
+                val firstIncomplete = sortedByStart.firstOrNull { !it.isCompleted && it.startByte <= it.endByte }
+                val onlyTailMissing = !rangeIgnoredByServer.get() &&
+                    firstIncomplete != null &&
+                    firstIncomplete.startByte > 0L &&
+                    sortedByStart.filter { !it.isCompleted && it.startByte <= it.endByte }.size == 1 &&
+                    firstIncomplete.endByte >= (totalSize - 1L)
+
+                if (onlyTailMissing && firstIncomplete != null) {
+                    val keepBytes = firstIncomplete.startByte
+                    AppLogger.dlWarn(
+                        "multi-connection tail incomplete ($keepBytes/$totalSize) -> preserving prefix & fetching tail on single-connection id=${item.id}"
+                    )
+                    downloadDao.deleteSegmentsForDownload(item.id)
+                    downloadDao.updateProgress(item.id, keepBytes)
+                    if (partFile.exists()) {
+                        RandomAccessFile(partFile, "rw").use { it.setLength(keepBytes) }
+                    }
+                } else {
+                    AppLogger.dlWarn(
+                        "multi-connection incomplete (rangeIgnored=${rangeIgnoredByServer.get()}, reason=${lastFailureReason.get()}) -> falling back to single-connection retry for id=${item.id}"
+                    )
+                    downloadDao.deleteSegmentsForDownload(item.id)
+                    downloadDao.updateProgress(item.id, 0L)
+                    if (partFile.exists()) {
+                        RandomAccessFile(partFile, "rw").use { it.setLength(0L) }
+                    }
                 }
                 val singleBound = NetworkBinder.selectBoundClientForWorker(
                     url = currentUrl,
@@ -483,7 +603,9 @@ class SegmentDownloader(
                 )
                 return@withContext downloadSingleConnection(
                     item = item.copy(streamUrl = currentUrl, totalBytes = totalSize),
-                    headersMap = headersMap,
+                    urlProvider = { currentUrl },
+                    headersProvider = { headersSnapshot() },
+                    onNeedReResolve = { reason -> tryReResolve(reason) },
                     partFile = partFile,
                     targetFile = targetFile,
                     totalSize = totalSize,
@@ -521,7 +643,7 @@ class SegmentDownloader(
 
     private suspend fun downloadSegmentWithRetry(
         urlProvider: () -> String,
-        headersMap: Map<String, String>,
+        headersProvider: () -> Map<String, String>,
         segment: DownloadSegment,
         partFile: File,
         etag: String?,
@@ -573,7 +695,7 @@ class SegmentDownloader(
                 val reqBuilder = Request.Builder()
                     .url(currentUrl)
                     .addHeader("Range", "bytes=${segment.startByte}-${segment.endByte}")
-                applyHeaders(reqBuilder, headersMap)
+                applyHeaders(reqBuilder, headersProvider())
 
                 if (!etag.isNullOrBlank()) reqBuilder.addHeader("If-Range", etag)
                 else if (!lastModified.isNullOrBlank()) reqBuilder.addHeader("If-Range", lastModified)
@@ -593,15 +715,16 @@ class SegmentDownloader(
                     continue
                 }
 
-                if (code == 401 || code == 403 || code == 410) {
+                if (code == 401 || code == 403 || code == 410 || code == 428) {
                     lastFailureReason.set("Access denied or expired link (HTTP $code)")
+                    response.close()
                     if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                         NetworkBinder.markHostCellularFailed(currentUrl)
                     } else {
                         on401or403()
                     }
                     retry++
-                    response.close()
+                    delay(500L + Random.nextLong(100, 350))
                     continue
                 }
 
@@ -614,7 +737,7 @@ class SegmentDownloader(
                         delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 150))
                         continue
                     }
-                    // Stop waiting across 8 workers and immediately fall back to single-connection mode
+                    // Stop waiting across workers and immediately fall back cleanly
                     rangeIgnoredByServer.set(true)
                     response.close()
                     return false
@@ -633,7 +756,7 @@ class SegmentDownloader(
 
                 val cType = response.header("Content-Type").orEmpty()
                 if (cType.contains("text/html", ignoreCase = true)) {
-                    lastFailureReason.set("Server returned HTML page instead of video stream")
+                    lastFailureReason.set("Page, not a video file")
                     response.close()
                     if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                         NetworkBinder.markHostCellularFailed(currentUrl)
@@ -718,7 +841,7 @@ class SegmentDownloader(
                     segment.isCompleted = true
                     return true
                 }
-                // Stream ended cleanly before reaching endByte -> retry remainder
+                // Stream ended cleanly before reaching endByte -> retry ONLY remainder (segment.startByte..segment.endByte)
                 retry++
                 delay((300L shl retry.coerceAtMost(4)) + Random.nextLong(40, 150))
             } catch (e: Exception) {
@@ -735,7 +858,9 @@ class SegmentDownloader(
 
     private suspend fun downloadSingleConnection(
         item: DownloadItemEntity,
-        headersMap: Map<String, String>,
+        urlProvider: () -> String,
+        headersProvider: () -> Map<String, String>,
+        onNeedReResolve: (suspend (reason: String) -> String?)?,
         partFile: File,
         targetFile: File,
         totalSize: Long,
@@ -750,28 +875,33 @@ class SegmentDownloader(
         onNetworkSpeed: ((wifiSpeedBps: Long, cellularSpeedBps: Long, fallbackWifiOnly: Boolean) -> Unit)?,
     ): Boolean {
         var attempt = 0
+        var attemptBudget = maxRetries
+        var trailingBonusUsed = false
+        var knownTotal = totalSize
         var lastError = "Download failed"
         val wifiClient = boundClients.firstOrNull { it.transportType == NetworkBinder.TRANSPORT_WIFI }
         var activeClient = client
         var activeTransport = transportType
 
-        while (attempt < maxRetries && !isPaused.get() && !isCancelled.get()) {
+        while (attempt < attemptBudget && !isPaused.get() && !isCancelled.get()) {
             try {
+                val activeUrl = urlProvider()
+                val activeHeadersSnapshot = headersProvider()
                 val existingBytes = if (!useLegacySingleEngine && partFile.exists()) {
                     partFile.length().coerceAtLeast(0L)
                 } else {
                     0L
                 }
-                if (totalSize > 0L && existingBytes >= totalSize) {
-                    if (existingBytes > totalSize) {
-                        RandomAccessFile(partFile, "rw").use { it.setLength(totalSize) }
+                if (knownTotal > 0L && existingBytes >= knownTotal) {
+                    if (existingBytes > knownTotal) {
+                        RandomAccessFile(partFile, "rw").use { it.setLength(knownTotal) }
                     }
                     if (targetFile.exists()) targetFile.delete()
                     if (partFile.renameTo(targetFile)) {
                         if (onFinalizeStage != null) {
-                            return onFinalizeStage.invoke(item, targetFile, totalSize)
+                            return onFinalizeStage.invoke(item.copy(streamUrl = activeUrl, totalBytes = knownTotal), targetFile, knownTotal)
                         }
-                        val sniffHead = ByteArray(minOf(totalSize, 64L * 1024L).toInt().coerceAtLeast(0))
+                        val sniffHead = ByteArray(minOf(knownTotal, 64L * 1024L).toInt().coerceAtLeast(0))
                         if (sniffHead.isNotEmpty()) {
                             runCatching {
                                 targetFile.inputStream().use { input ->
@@ -787,8 +917,8 @@ class SegmentDownloader(
                         val detected = MediaContainerDetector.detectFromBytes(sniffHead)
                         val isImg = item.sourceName.contains("image", ignoreCase = true) || detected.isImage
                         val validation = MediaContainerDetector.validateCompletion(
-                            actualBytes = totalSize,
-                            expectedTotalBytes = totalSize,
+                            actualBytes = knownTotal,
+                            expectedTotalBytes = knownTotal,
                             detected = detected,
                             durationMs = null,
                             isImage = isImg,
@@ -798,24 +928,29 @@ class SegmentDownloader(
                             downloadDao.updateFailedWithKind(item.id, errMsg, detected.formatLabel)
                             return false
                         }
-                        downloadDao.updateProgress(item.id, totalSize)
+                        downloadDao.updateProgress(item.id, knownTotal)
                         downloadDao.updateStatus(item.id, DownloadStatus.COMPLETED)
-                        runCatching { onProgress?.invoke(totalSize, totalSize, 0L) }
+                        runCatching { onProgress?.invoke(knownTotal, knownTotal, 0L) }
                         return true
                     }
                 }
 
-                val reqBuilder = Request.Builder().url(item.streamUrl)
-                applyHeaders(reqBuilder, headersMap)
+                val reqBuilder = Request.Builder().url(activeUrl)
+                applyHeaders(reqBuilder, activeHeadersSnapshot)
                 if (!useLegacySingleEngine && existingBytes > 0L) {
-                    reqBuilder.addHeader("Range", "bytes=$existingBytes-")
+                    val rangeHeader = if (knownTotal > 0L && existingBytes < knownTotal) {
+                        "bytes=$existingBytes-${knownTotal - 1L}"
+                    } else {
+                        "bytes=$existingBytes-"
+                    }
+                    reqBuilder.addHeader("Range", rangeHeader)
                 }
 
                 var response = try {
                     activeClient.newCall(reqBuilder.build()).execute()
                 } catch (e: Exception) {
                     if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
-                        NetworkBinder.markHostCellularFailed(item.streamUrl)
+                        NetworkBinder.markHostCellularFailed(activeUrl)
                         activeClient = wifiClient.client
                         activeTransport = NetworkBinder.TRANSPORT_WIFI
                         activeClient.newCall(reqBuilder.build()).execute()
@@ -826,17 +961,28 @@ class SegmentDownloader(
 
                 if (!response.isSuccessful && activeTransport == NetworkBinder.TRANSPORT_CELLULAR && wifiClient != null) {
                     response.close()
-                    NetworkBinder.markHostCellularFailed(item.streamUrl)
+                    NetworkBinder.markHostCellularFailed(activeUrl)
                     activeClient = wifiClient.client
                     activeTransport = NetworkBinder.TRANSPORT_WIFI
                     response = activeClient.newCall(reqBuilder.build()).execute()
                 }
 
                 if (response.code == 416 && existingBytes > 0L) {
-                    // Existing .part is likely complete or range invalid -> reset offset and retry full GET
+                    val serverTotal = response.header("Content-Range")
+                        ?.substringAfter('/')
+                        ?.trim()
+                        ?.takeIf { it != "*" }
+                        ?.toLongOrNull()
+                        ?: knownTotal
                     response.close()
-                    runCatching {
-                        RandomAccessFile(partFile, "rw").use { it.setLength(0L) }
+                    if (serverTotal > 0L && existingBytes >= serverTotal) {
+                        // Already complete (e.g. tail bytes previously landed cleanly) -> finalize!
+                        knownTotal = serverTotal
+                        continue
+                    }
+                    // Otherwise server rejected range; only clear if knownTotal mismatch suggests corruption
+                    if (knownTotal <= 0L || existingBytes > knownTotal) {
+                        runCatching { RandomAccessFile(partFile, "rw").use { it.setLength(0L) } }
                     }
                     attempt++
                     continue
@@ -851,12 +997,32 @@ class SegmentDownloader(
                     continue
                 }
 
+                if (response.code == 401 || response.code == 403 || response.code == 410 || response.code == 428) {
+                    val code = response.code
+                    lastError = "Server returned HTTP $code"
+                    AppLogger.dlWarn("single-connection auth/precondition HTTP $code id=${item.id} -> trying re-resolve (attempt ${attempt + 1}/$attemptBudget)")
+                    response.close()
+                    val freshUrl = onNeedReResolve?.invoke("single_http_$code")
+                    if (!freshUrl.isNullOrBlank()) {
+                        attempt++
+                        delay(450L)
+                        continue
+                    }
+                    if (code == 410) {
+                        downloadDao.updateFailed(item.id, lastError)
+                        return false
+                    }
+                    attempt++
+                    delay((500L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
+                    continue
+                }
+
                 if (!response.isSuccessful) {
                     lastError = "Server returned HTTP ${response.code}"
-                    AppLogger.dlError("single-connection HTTP error id=${item.id}: $lastError (attempt ${attempt + 1}/$maxRetries)")
+                    AppLogger.dlError("single-connection HTTP error id=${item.id}: $lastError (attempt ${attempt + 1}/$attemptBudget)")
                     val code = response.code
                     response.close()
-                    if (code == 404 || code == 410) {
+                    if (code == 404) {
                         downloadDao.updateFailed(item.id, lastError)
                         return false
                     }
@@ -869,17 +1035,17 @@ class SegmentDownloader(
                 if (cType.contains("mpegurl", ignoreCase = true)) {
                     response.close()
                     return handleHlsDownload(
-                        item = item,
-                        hlsUrl = item.streamUrl,
-                        headersMap = headersMap,
+                        item = item.copy(streamUrl = activeUrl),
+                        hlsUrl = activeUrl,
+                        headersMap = activeHeadersSnapshot,
                         client = activeClient,
                         onProgress = onProgress,
                     )
                 }
                 if (cType.contains("text/html", ignoreCase = true)) {
                     response.close()
-                    val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, item.streamUrl, headersMap)
-                    if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
+                    val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, activeUrl, activeHeadersSnapshot)
+                    if (!extracted.isNullOrBlank() && !extracted.equals(activeUrl, ignoreCase = true)) {
                         AppLogger.dl("single-connection extracted media URL from HTML id=${item.id} nextHost=${AppLogger.maskUrl(extracted)}")
                         downloadDao.updateProbeMetadata(
                             id = item.id,
@@ -893,6 +1059,7 @@ class SegmentDownloader(
                             item = item.copy(streamUrl = extracted, totalBytes = -1L),
                             maxConnections = 1,
                             onProgress = onProgress,
+                            onReResolveUrl = onNeedReResolve?.let { { _ -> it.invoke("nested_html") } },
                             maxRetries = maxRetries,
                             useLegacySingleEngine = useLegacySingleEngine,
                             boundClients = boundClients,
@@ -907,20 +1074,28 @@ class SegmentDownloader(
                 }
 
                 val isResuming206 = response.code == 206 && existingBytes > 0L && !useLegacySingleEngine
+                val rangeHeaderTotal = response.header("Content-Range")
+                    ?.substringAfter('/')
+                    ?.trim()
+                    ?.takeIf { it != "*" }
+                    ?.toLongOrNull()
+                    ?: -1L
                 val bodyLen = response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
                 val responseTotal = when {
+                    rangeHeaderTotal > 0L -> rangeHeaderTotal
                     isResuming206 && bodyLen > 0L -> existingBytes + bodyLen
                     bodyLen > 0L -> bodyLen
-                    else -> totalSize
+                    else -> knownTotal
                 }
-                if (responseTotal > 0 && responseTotal != totalSize) {
+                if (responseTotal > 0 && responseTotal != knownTotal) {
+                    knownTotal = responseTotal
                     downloadDao.updateProbeMetadata(
                         id = item.id,
                         totalBytes = responseTotal,
                         acceptRanges = response.code == 206,
                         etag = response.header("ETag"),
                         lastModified = response.header("Last-Modified"),
-                        streamUrl = item.streamUrl,
+                        streamUrl = activeUrl,
                     )
                 }
 
@@ -978,7 +1153,7 @@ class SegmentDownloader(
                                 bytesSinceTick = 0L
                                 downloadDao.updateProgress(item.id, downloaded)
                                 val forcedWifi = NetworkBinder.shouldForceWifiOnly(
-                                    url = item.streamUrl,
+                                    url = activeUrl,
                                     userMarkedWifiHosts = userMarkedWifiHostsProvider(),
                                 )
                                 if (activeTransport == NetworkBinder.TRANSPORT_CELLULAR) {
@@ -995,22 +1170,23 @@ class SegmentDownloader(
 
                 if (badBodyReason == "HLS_PLAYLIST_DETECTED") {
                     return handleHlsDownload(
-                        item = item,
-                        hlsUrl = item.streamUrl,
-                        headersMap = headersMap,
+                        item = item.copy(streamUrl = activeUrl),
+                        hlsUrl = activeUrl,
+                        headersMap = activeHeadersSnapshot,
                         client = activeClient,
                         onProgress = onProgress,
                     )
                 }
                 if (badBodyReason != null) {
                     if (badBodyContainer == MediaContainer.HTML) {
-                        val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, item.streamUrl, headersMap)
-                        if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
+                        val extracted = HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(activeClient, activeUrl, activeHeadersSnapshot)
+                        if (!extracted.isNullOrBlank() && !extracted.equals(activeUrl, ignoreCase = true)) {
                             downloadDao.updateProbeMetadata(item.id, -1L, false, null, null, extracted)
                             return download(
                                 item = item.copy(streamUrl = extracted, totalBytes = -1L),
                                 maxConnections = 1,
                                 onProgress = onProgress,
+                                onReResolveUrl = onNeedReResolve?.let { { _ -> it.invoke("nested_html") } },
                                 maxRetries = maxRetries,
                                 useLegacySingleEngine = useLegacySingleEngine,
                                 boundClients = boundClients,
@@ -1026,7 +1202,7 @@ class SegmentDownloader(
 
                 downloadDao.updateProgress(item.id, downloaded)
                 runCatching {
-                    onNetworkSpeed?.invoke(0L, 0L, NetworkBinder.shouldForceWifiOnly(item.streamUrl, userMarkedWifiHostsProvider()))
+                    onNetworkSpeed?.invoke(0L, 0L, NetworkBinder.shouldForceWifiOnly(activeUrl, userMarkedWifiHostsProvider()))
                     onProgress?.invoke(downloaded, responseTotal, 0L)
                 }
 
@@ -1046,12 +1222,19 @@ class SegmentDownloader(
                     continue
                 }
 
-                // If server told us Content-Length and stream truncated early, retry resuming from current offset
+                // If server advertised Content-Length and stream truncated early, issue targeted Range retry ONLY for remaining bytes
                 if (responseTotal > 0L && downloaded < responseTotal && !useLegacySingleEngine) {
-                    AppLogger.dlWarn("single-connection truncated at $downloaded/$responseTotal -> retrying resume (attempt ${attempt + 1}/$maxRetries)")
+                    val missing = responseTotal - downloaded
+                    if (!trailingBonusUsed && missing <= 2L * 1024L * 1024L) {
+                        trailingBonusUsed = true
+                        attemptBudget += 3
+                    }
+                    AppLogger.dlWarn(
+                        "single-connection short $missing bytes ($downloaded/$responseTotal) -> fetching remaining bytes=$downloaded-${responseTotal - 1L} (attempt ${attempt + 1}/$attemptBudget)"
+                    )
                     lastError = "Incomplete stream ($downloaded / $responseTotal bytes)"
                     attempt++
-                    delay((400L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
+                    delay((350L shl attempt.coerceAtMost(3)) + Random.nextLong(50, 180))
                     continue
                 }
 
@@ -1059,7 +1242,7 @@ class SegmentDownloader(
                 val renamed = partFile.renameTo(targetFile)
                 if (renamed) {
                     if (onFinalizeStage != null) {
-                        return onFinalizeStage.invoke(item, targetFile, downloaded)
+                        return onFinalizeStage.invoke(item.copy(streamUrl = activeUrl, totalBytes = responseTotal), targetFile, downloaded)
                     }
                     val sniffHead = ByteArray(minOf(downloaded, 64L * 1024L).toInt().coerceAtLeast(0))
                     if (sniffHead.isNotEmpty()) {
@@ -1101,9 +1284,9 @@ class SegmentDownloader(
                 throw ce
             } catch (e: Exception) {
                 lastError = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                AppLogger.dlWarn("single-connection retry ${attempt + 1}/$maxRetries id=${item.id}: $lastError")
+                AppLogger.dlWarn("single-connection retry ${attempt + 1}/$attemptBudget id=${item.id}: $lastError")
                 attempt++
-                if (attempt < maxRetries && !isPaused.get() && !isCancelled.get()) {
+                if (attempt < attemptBudget && !isPaused.get() && !isCancelled.get()) {
                     delay((500L shl attempt.coerceAtMost(4)) + Random.nextLong(50, 200))
                 }
             }
@@ -1129,15 +1312,50 @@ class SegmentDownloader(
         }.getOrDefault(emptyMap())
     }
 
+    private fun buildEffectiveHeaders(
+        rawJson: String,
+        originalUrl: String,
+        streamUrl: String,
+    ): Map<String, String> {
+        val merged = linkedMapOf<String, String>()
+        parseHeaders(rawJson).forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) merged[k] = v
+        }
+        if (merged.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            merged["User-Agent"] = DEFAULT_CHROME_UA
+        }
+        if (merged.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            val refSource = originalUrl.trim().takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: streamUrl.trim().takeIf { it.startsWith("http", ignoreCase = true) }
+            val derivedReferer = refSource?.let { raw ->
+                runCatching {
+                    val uri = URI(raw)
+                    if (!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
+                        "${uri.scheme}://${uri.host}/"
+                    } else null
+                }.getOrNull()
+            }
+            if (!derivedReferer.isNullOrBlank()) {
+                merged["Referer"] = derivedReferer
+            }
+        }
+        return merged
+    }
+
     private fun applyHeaders(builder: Request.Builder, headersMap: Map<String, String>) {
         if (headersMap.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-            builder.addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) MyMovieHouse/2.0")
+            builder.addHeader("User-Agent", DEFAULT_CHROME_UA)
         }
         headersMap.forEach { (k, v) ->
             if (k.isNotBlank() && v.isNotBlank()) {
                 builder.addHeader(k, v)
             }
         }
+    }
+
+    companion object {
+        private const val DEFAULT_CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     }
 
     private suspend fun handleHlsDownload(

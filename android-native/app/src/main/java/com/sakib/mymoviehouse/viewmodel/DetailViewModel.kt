@@ -236,7 +236,8 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             if (isSeriesLoaded) {
                 // Series flow: wait for explicit season tap -> episode tap before loading streams,
                 // while preserving selection if user already tapped a season during progressive upgrade.
-                if (_uiState.value.selectedSeason == null) {
+                val existingSeason = _uiState.value.selectedSeason
+                if (existingSeason == null) {
                     _uiState.value = _uiState.value.copy(
                         selectedSeason = null,
                         episodes = emptyList(),
@@ -252,6 +253,9 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                         isStreamsLoading = false,
                         streamsError = null,
                     )
+                } else if (_uiState.value.episodes.isEmpty()) {
+                    // User tapped a season while partial metadata lacked episodes -> reload episodes with full metadata
+                    selectSeason(existingSeason)
                 }
             } else if (movieStreamsStarted.compareAndSet(false, true)) {
                 loadStreams(resolvedType, loadedMeta.id.ifBlank { id }, label = null)
@@ -365,27 +369,40 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         )
         trailerJob = viewModelScope.launch {
             if (!userTriggered) delay(350)
-            AppLogger.trailer("fetching trailer title='$cleanTitle' year=${year?.take(4)} season=$seasonNumber")
-            val ytOutcome = runCatching { YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber) }.getOrNull()
+            val currentMeta = _uiState.value.meta
+            val exactLookupId = currentMeta?.tmdbId?.let { "tmdb:$it" }
+                ?: currentMeta?.imdbId?.takeIf { it.isNotBlank() }
+                ?: currentId
+            AppLogger.trailer("fetching trailer title='$cleanTitle' id=$exactLookupId year=${year?.take(4)} season=$seasonNumber")
+
+            // 1. Exact ID matches FIRST (addon meta trailers mapped to exact imdbId + optional TMDB by imdbId/tmdbId)
+            val metaCandidates = extractMetaTrailerFallbacks(currentMeta?.safeTrailers.orEmpty(), cleanTitle)
+            val tmdbCandidate = runCatching {
+                repository.fetchTmdbTrailerFallback(currentType, exactLookupId, cleanTitle, year)
+            }.getOrNull()
+            val exactCandidates = buildList {
+                tmdbCandidate?.let { add(it) }
+                addAll(metaCandidates)
+            }.distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
+
+            // 2. Fallback to strict YouTubio search (Title + Year + "official trailer") only if exact ID sources had none
+            val ytOutcome = if (exactCandidates.isEmpty()) {
+                runCatching { YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber) }.getOrNull()
+            } else null
             val ytCandidate = ytOutcome?.trailer
             val diag = ytOutcome?.diagnostics
-            val tmdbCandidate = runCatching { repository.fetchTmdbTrailerFallback(currentType, currentId, cleanTitle, year) }.getOrNull()
-            val metaCandidates = extractMetaTrailerFallbacks(_uiState.value.meta?.safeTrailers.orEmpty(), cleanTitle)
 
-            val allCandidates = buildList {
-                ytCandidate?.let { add(it) }
-                addAll(metaCandidates)
-                tmdbCandidate?.let { add(it) }
-            }.distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
+            val allCandidates = (exactCandidates + listOfNotNull(ytCandidate))
+                .distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
 
             val resolved = allCandidates.firstOrNull()
             backupTrailers = if (allCandidates.size > 1) allCandidates.drop(1) else emptyList()
             val extUrl = resolved?.ytId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
                 ?: resolved?.streamUrl
             bestFallbackTrailerUrl = extUrl
-            val manifestLabel = diag?.manifestStatus ?: "unknown"
-            val itemCount = diag?.searchItemCount ?: 0
-            val streamRes = diag?.streamRequestResult ?: if (resolved != null) "fallback" else "none"
+            val manifestLabel = diag?.manifestStatus ?: if (exactCandidates.isNotEmpty()) "exact_id" else "unknown"
+            val itemCount = diag?.searchItemCount ?: exactCandidates.size
+            val streamRes = diag?.streamRequestResult ?: if (resolved != null) "exact_id" else "none"
             val shouldStartPlaying = resolved != null && _uiState.value.isTrailerSectionOpen && _uiState.value.userRequestedTrailerPlay
             AppLogger.trailer("resolved title='$cleanTitle' manifest=$manifestLabel items=$itemCount ytId=${resolved?.ytId} stream=$streamRes backups=${backupTrailers.size}")
             _uiState.value = _uiState.value.copy(
@@ -399,7 +416,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 trailerSearchCount = itemCount,
                 trailerStreamResult = streamRes,
                 trailerPlayerState = when {
-                    resolved == null -> "no_source"
+                    resolved == null -> "Trailer not available"
                     !shouldStartPlaying -> "paused"
                     _uiState.value.isTrailerMuted -> "playing/muted"
                     else -> "playing/unmuted"
@@ -763,7 +780,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             streamsError = null,
         )
 
-        if (localEps.isNotEmpty()) {
+        val expectedSeasonCount = currentMeta?.safeSeasons
+            ?.firstOrNull { it.seasonNumber == seasonNumber }
+            ?.episodeCount
+            ?: 0
+
+        if (localEps.isNotEmpty() && (expectedSeasonCount <= 1 || localEps.size >= expectedSeasonCount)) {
             _uiState.value = clearedBase.copy(
                 isEpisodesLoading = false,
                 episodes = localEps,
@@ -774,7 +796,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
 
         _uiState.value = clearedBase.copy(
             isEpisodesLoading = true,
-            episodes = emptyList(),
+            episodes = localEps,
         )
 
         episodesJob = viewModelScope.launch {
@@ -786,12 +808,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 )
             }.getOrDefault(emptyList())
 
+            val finalEps = if (eps.size >= localEps.size && eps.isNotEmpty()) eps else localEps
             if (_uiState.value.selectedSeason == seasonNumber) {
                 _uiState.value = _uiState.value.copy(
-                    episodes = eps,
+                    episodes = finalEps,
                     isEpisodesLoading = false,
                 )
-                maybePrefetchFirstEpisodeStreams(seasonNumber, eps.firstOrNull(), currentMeta)
+                maybePrefetchFirstEpisodeStreams(seasonNumber, finalEps.firstOrNull(), currentMeta)
             }
         }
     }

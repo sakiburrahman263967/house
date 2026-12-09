@@ -774,7 +774,7 @@ class TmdbClient {
             staleMs = PrefsStore.getTrailerStaleTtlMs(),
         )
         val cached = HttpCacheRepository.cachedFetchTyped<ResolvedTrailer>(
-            key = "tmdb|trailer|$type|$rawId|${title.orEmpty().trim().lowercase()}|${year.orEmpty().take(4)}",
+            key = "tmdb|trailer_v2|$type|$rawId|${title.orEmpty().trim().lowercase()}|${year.orEmpty().take(4)}",
             kind = CacheKind.OTHER,
             ttl = ttl,
             addonId = "tmdb-trailer",
@@ -785,6 +785,7 @@ class TmdbClient {
                 var numericId = resolveNumericTmdbId(type, rawId)
                 if (numericId == null && !title.isNullOrBlank()) {
                     val cleanTitle = title.trim()
+                    val normTitle = cleanTitle.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
                     val y = year?.take(4)?.takeIf { it.length == 4 }
                     val yearParam = if (y != null) {
                         if (isTv) "&first_air_date_year=$y" else "&year=$y"
@@ -793,7 +794,18 @@ class TmdbClient {
                     val (sOk, _, sBody) = HttpClients.timedGetString(searchUrl)
                     if (sOk && !sBody.isNullOrBlank()) {
                         val sObj = runCatching { HttpClients.gson.fromJson(sBody, JsonObject::class.java) }.getOrNull()
-                        numericId = sObj?.getAsJsonArray("results")?.firstOrNull()?.asJsonObject?.int("id")
+                        val resultsArr = sObj?.getAsJsonArray("results")
+                        val matchedResult = resultsArr?.mapNotNull { runCatching { it.asJsonObject }.getOrNull() }
+                            ?.firstOrNull { obj ->
+                                val candName = (obj.str("title") ?: obj.str("name") ?: obj.str("original_title") ?: obj.str("original_name")).orEmpty()
+                                val normCand = candName.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
+                                val candYear = (obj.str("release_date") ?: obj.str("first_air_date")).orEmpty().take(4)
+                                val titleMatch = normCand == normTitle ||
+                                    (normTitle.length >= 4 && normCand.contains(normTitle))
+                                val yearMatch = y == null || candYear.isBlank() || candYear == y
+                                titleMatch && yearMatch
+                            }
+                        numericId = matchedResult?.int("id")
                     }
                 }
                 if (numericId == null) return@cachedFetchTyped null
@@ -814,6 +826,9 @@ class TmdbClient {
                     val key = obj.str("key").orEmpty()
                     if (!site.equals("YouTube", ignoreCase = true) || key.isBlank()) return@mapNotNull null
                     val vType = obj.str("type").orEmpty()
+                    if (!vType.equals("Trailer", ignoreCase = true) && !vType.equals("Teaser", ignoreCase = true)) {
+                        return@mapNotNull null
+                    }
                     val vName = obj.str("name").orEmpty()
                     val official = runCatching { obj.get("official")?.takeIf { !it.isJsonNull }?.asBoolean == true }.getOrDefault(false)
                     val lang = obj.str("iso_639_1").orEmpty()
@@ -825,7 +840,6 @@ class TmdbClient {
                     when {
                         vType.equals("Trailer", ignoreCase = true) -> score += 40
                         vType.equals("Teaser", ignoreCase = true) -> score += 20
-                        vType.equals("Clip", ignoreCase = true) -> score += 5
                     }
                     if (official) score += 25
                     if (lowerName.contains("official trailer")) score += 15

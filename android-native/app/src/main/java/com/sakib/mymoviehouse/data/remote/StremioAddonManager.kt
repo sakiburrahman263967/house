@@ -277,13 +277,25 @@ object StremioAddonManager {
     }
 
     internal fun mergeMetaResults(results: List<Pair<AddonConfig, Meta>>): Meta {
-        val primary = results.first().second
-        val mergedVideos = results.flatMap { it.second.safeVideos }
-            .sortedByDescending {
-                val hasTitle = !it.title.isNullOrBlank() || !it.name.isNullOrBlank()
-                val hasThumb = !it.thumbnail.isNullOrBlank()
-                (if (hasTitle) 2 else 0) + (if (hasThumb) 1 else 0)
+        val primary = results.firstOrNull { (addon, _) ->
+            addon.id.equals("cinemeta", ignoreCase = true) ||
+                addon.manifestUrl.contains("cinemeta", ignoreCase = true)
+        }?.second ?: results.first().second
+        val mergedVideos = results.flatMap { (addon, meta) ->
+            val isCinemeta = addon.id.equals("cinemeta", ignoreCase = true) ||
+                addon.manifestUrl.contains("cinemeta", ignoreCase = true)
+            meta.safeVideos.map { v -> isCinemeta to v }
+        }
+            .sortedByDescending { (isCinemeta, v) ->
+                val hasTitle = !v.title.isNullOrBlank() || !v.name.isNullOrBlank()
+                val hasThumb = !v.thumbnail.isNullOrBlank()
+                val hasTtId = v.id?.startsWith("tt", ignoreCase = true) == true
+                (if (isCinemeta) 4 else 0) +
+                    (if (hasTtId) 2 else 0) +
+                    (if (hasTitle) 2 else 0) +
+                    (if (hasThumb) 1 else 0)
             }
+            .map { it.second }
             .distinctBy { "${it.season ?: 1}:${it.episode ?: it.number ?: 0}" }
             .sortedWith(
                 compareBy<Video> { it.season ?: 1 }
@@ -357,6 +369,12 @@ object StremioAddonManager {
 
     suspend fun fetchCinemetaMeta(type: String, id: String): Meta? =
         client.fetchCinemetaMeta(type, id)
+
+    suspend fun fetchCinemetaMetaDirect(
+        type: String,
+        id: String,
+        forceRefresh: Boolean = false,
+    ): Meta? = client.fetchCinemetaMeta(type, id, forceRefresh = forceRefresh)
 
     suspend fun fetchRawStreams(type: String, streamId: String): List<Stream> =
         client.fetchRawStreamsFromAddons(LocalSourcesStore.getAddons(), type, streamId)
