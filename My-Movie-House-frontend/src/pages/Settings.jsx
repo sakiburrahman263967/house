@@ -1524,7 +1524,7 @@ export default function Settings() {
                 type="text"
                 value={inputTmdbKey}
                 onChange={(e) => setInputTmdbKey(e.target.value)}
-                placeholder="e.g. 1cf50e6248dc270629e802686245c2c8"
+                placeholder="Enter your TMDB API key"
                 className="flex-1 spatial-input rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white placeholder-white/35 font-mono"
               />
               <button
@@ -1549,7 +1549,7 @@ export default function Settings() {
 
           <div className="flex flex-wrap items-center justify-between text-[11px] text-white/50 pt-1">
             <span>
-              Status: <strong className="text-emerald-400 font-semibold">{currentTmdbKey ? 'Active (Saved in config.json)' : 'Default Key Active'}</strong>
+              Status: <strong className="text-emerald-400 font-semibold">{currentTmdbKey ? 'Active (Saved in config.json)' : 'No key saved'}</strong>
             </span>
             <a
               href="https://www.themoviedb.org/settings/api"
@@ -2659,7 +2659,7 @@ export default function Settings() {
                 type="text"
                 value={inputTmdbKey}
                 onChange={(e) => setInputTmdbKey(e.target.value)}
-                placeholder="e.g. 1cf50e6248dc270629e802686245c2c8"
+                placeholder="Enter your TMDB API key"
                 className="flex-1 spatial-input rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white placeholder-white/35 font-mono"
               />
               <button
@@ -2684,7 +2684,7 @@ export default function Settings() {
 
           <div className="flex flex-wrap items-center justify-between text-[11px] text-white/50 pt-1">
             <span>
-              Status: <strong className="text-emerald-400 font-semibold">{currentTmdbKey ? 'Active (Saved in config.json)' : 'Default Key Active'}</strong>
+              Status: <strong className="text-emerald-400 font-semibold">{currentTmdbKey ? 'Active (Saved in config.json)' : 'No key saved'}</strong>
             </span>
             <a
               href="https://www.themoviedb.org/settings/api"
