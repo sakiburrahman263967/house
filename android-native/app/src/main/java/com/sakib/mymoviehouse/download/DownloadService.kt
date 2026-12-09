@@ -580,7 +580,7 @@ class DownloadService : Service() {
             !item.originalUrl.equals(item.streamUrl, ignoreCase = true)
         ) {
             val extracted = runCatching {
-                HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(HttpClients.plainClient, item.originalUrl, existingHeaders)
+                HlsMediaDownloader.fetchHtmlAndExtractMediaUrl(HttpClients.standardClient, item.originalUrl, existingHeaders)
             }.getOrNull()
             if (!extracted.isNullOrBlank() && !extracted.equals(item.streamUrl, ignoreCase = true)) {
                 dao.updateDownload(
