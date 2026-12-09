@@ -2832,7 +2832,7 @@ fun VideoPlayerScreen(
                         shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
                         color = PlayerDesignTokens.Surface,
                         border = BorderStroke(1.dp, PlayerDesignTokens.Border),
-                        shadowElevation = 10.dp,
+                        shadowElevation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 10.dp else 0.dp,
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -3251,7 +3251,11 @@ fun VideoPlayerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        itemsIndexed(liveChannels, key = { idx, ch -> "${ch.id}_$idx" }) { idx, ch ->
+                        itemsIndexed(
+                            items = liveChannels,
+                            key = { idx, ch -> "${ch.id}_$idx" },
+                            contentType = { _, _ -> "player_live_channel" },
+                        ) { idx, ch ->
                             val isCurrent = ch.url == activeStreamUrl
                             Surface(
                                 onClick = {

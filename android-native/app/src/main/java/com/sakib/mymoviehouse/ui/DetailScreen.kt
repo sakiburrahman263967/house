@@ -89,6 +89,7 @@ import androidx.compose.runtime.Composable
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -115,6 +116,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.AzNudeImageItem
 import com.sakib.mymoviehouse.data.model.CastMember
@@ -295,7 +297,7 @@ fun DetailScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Backdrop Hero Banner
-            item(key = "hero_banner") {
+            item(key = "hero_banner", contentType = "hero_banner") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -303,15 +305,19 @@ fun DetailScreen(
                 ) {
                     val backdropUrl = state.azNudeDetail?.posterUrl ?: meta?.bestBackdrop
                     if (!backdropUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
+                        val backdropReq = remember(context, backdropUrl) {
+                            ImageRequest.Builder(context)
                                 .data(backdropUrl)
                                 .size(720, 480)
+                                .precision(Precision.INEXACT)
                                 .allowRgb565(true)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .crossfade(false)
-                                .build(),
+                                .build()
+                        }
+                        AsyncImage(
+                            model = backdropReq,
                             contentDescription = meta?.displayTitle,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
@@ -405,15 +411,19 @@ fun DetailScreen(
                         ) {
                             val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.poster
                             if (!posterToShow.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
+                                val heroPosterReq = remember(context, posterToShow) {
+                                    ImageRequest.Builder(context)
                                         .data(posterToShow)
                                         .size(260, 390)
+                                        .precision(Precision.INEXACT)
                                         .allowRgb565(true)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
                                         .diskCachePolicy(CachePolicy.ENABLED)
                                         .crossfade(false)
-                                        .build(),
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = heroPosterReq,
                                     contentDescription = meta?.displayTitle,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
@@ -632,7 +642,7 @@ fun DetailScreen(
             }
 
             if (trailerDebugEnabled && !isAzNudeItem) {
-                item(key = "trailer_debug_strip") {
+                item(key = "trailer_debug_strip", contentType = "trailer_debug") {
                     val errLabel = state.lastTrailerErrorCode?.let { "err=$it" } ?: state.trailerPlayerState
                     val debugLine = buildString {
                         append("TRAILER | manifest=${state.trailerManifestStatus}")
@@ -662,7 +672,7 @@ fun DetailScreen(
             }
 
             if (state.isMetaLoading && meta == null) {
-                item(key = "meta_loading") {
+                item(key = "meta_loading", contentType = "loading_card") {
                     ServerWakeLoadingCard(
                         title = "Loading Title Details...",
                         modifier = Modifier
@@ -673,7 +683,7 @@ fun DetailScreen(
             }
 
             if (!state.metaError.isNullOrBlank()) {
-                item(key = "meta_error") {
+                item(key = "meta_error", contentType = "error_card") {
                     Column(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -704,7 +714,7 @@ fun DetailScreen(
             }
 
             // Synopsis & Genres Glass Card
-            item(key = "metadata_card") {
+            item(key = "metadata_card", contentType = "metadata_card") {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -784,7 +794,8 @@ fun DetailScreen(
 
             // Cast Row (tap an actor to see their filmography & bio)
             if (meta != null && meta.safeCast.isNotEmpty()) {
-                item(key = "cast_section") {
+                item(key = "cast_section", contentType = "cast_section") {
+                    val castSlice = remember(meta.safeCast) { meta.safeCast.take(15) }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Cast & Filmography",
@@ -798,8 +809,9 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             itemsIndexed(
-                                items = meta.safeCast.take(15),
+                                items = castSlice,
                                 key = { idx, actor -> "cast_${idx}_${actor.name}_${actor.character.orEmpty()}" },
+                                contentType = { _, _ -> "cast_chip" },
                             ) { _, actor ->
                                 CastChipCard(
                                     actor = actor,
@@ -813,7 +825,7 @@ fun DetailScreen(
 
             // Dedicated 16:9 TRAILER Card (only shown and autoplayed when user taps Trailer)
             if (!isAzNudeItem && state.isTrailerSectionOpen) {
-                item(key = "trailer_section") {
+                item(key = "trailer_section", contentType = "trailer_section") {
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -881,14 +893,19 @@ fun DetailScreen(
                             ) {
                                 val cardBackdrop = meta?.bestBackdrop
                                 if (!cardBackdrop.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
+                                    val trailerBackdropReq = remember(context, cardBackdrop) {
+                                        ImageRequest.Builder(context)
                                             .data(cardBackdrop)
                                             .size(640, 360)
+                                            .precision(Precision.INEXACT)
                                             .allowRgb565(true)
                                             .memoryCachePolicy(CachePolicy.ENABLED)
                                             .diskCachePolicy(CachePolicy.ENABLED)
-                                            .build(),
+                                            .crossfade(false)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = trailerBackdropReq,
                                         contentDescription = meta?.displayTitle,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
@@ -991,15 +1008,17 @@ fun DetailScreen(
 
             // Series Seasons & Episodes Selector (all seasons, Specials last)
             if (isSeriesContent) {
-                val seasons = sortSeasonsSpecialsLast(
-                    (meta?.safeSeasons.orEmpty())
-                        .filter { it.episodeCount > 0 || !it.name.isNullOrBlank() || it.seasonNumber > 0 }
-                        .ifEmpty {
-                            listOf(Season(seasonNumber = 1, name = "Season 1"))
-                        }
-                )
+                val seasons = remember(meta?.safeSeasons) {
+                    sortSeasonsSpecialsLast(
+                        (meta?.safeSeasons.orEmpty())
+                            .filter { it.episodeCount > 0 || !it.name.isNullOrBlank() || it.seasonNumber > 0 }
+                            .ifEmpty {
+                                listOf(Season(seasonNumber = 1, name = "Season 1"))
+                            }
+                    )
+                }
 
-                item(key = "series_seasons") {
+                item(key = "series_seasons", contentType = "series_seasons") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Seasons & Episodes",
@@ -1013,7 +1032,11 @@ fun DetailScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            itemsIndexed(seasons, key = { idx, s -> "sea_${idx}_${s.seasonNumber}" }) { _, season ->
+                            itemsIndexed(
+                                items = seasons,
+                                key = { idx, s -> "sea_${idx}_${s.seasonNumber}" },
+                                contentType = { _, _ -> "season_chip" },
+                            ) { _, season ->
                                 val selected = state.selectedSeason == season.seasonNumber
                                 val label = buildString {
                                     append(season.name?.takeIf { it.isNotBlank() } ?: "Season ${season.seasonNumber}")
@@ -1068,6 +1091,7 @@ fun DetailScreen(
                                 itemsIndexed(
                                     items = state.episodes,
                                     key = { idx, ep -> "ep_${idx}_${ep.seasonNumber}_${ep.episodeNumber}_${ep.id}" },
+                                    contentType = { _, _ -> "episode_card" },
                                 ) { _, ep ->
                                     EpisodeGlassCard(
                                         episode = ep,
@@ -1115,7 +1139,7 @@ fun DetailScreen(
 
             // MovieBox & External Subtitles Picker Summary
             if (state.subtitles.isNotEmpty()) {
-                item(key = "subtitles_summary") {
+                item(key = "subtitles_summary", contentType = "subtitles_summary") {
                     Column(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1133,7 +1157,11 @@ fun DetailScreen(
                             )
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(state.subtitles, key = { idx, sub -> "sub_${idx}_${sub.id}_${sub.url}" }) { _, sub ->
+                            itemsIndexed(
+                                items = state.subtitles,
+                                key = { idx, sub -> "sub_${idx}_${sub.id}_${sub.url}" },
+                                contentType = { _, _ -> "subtitle_chip" },
+                            ) { _, sub ->
                                 val isSel = state.selectedSubtitle?.url == sub.url
                                 GlassPillButton(
                                     onClick = { viewModel.selectSubtitle(sub) },
@@ -1155,7 +1183,7 @@ fun DetailScreen(
             }
 
             // Single Scrollable Resources & Streams Container Box
-            item(key = "resource_streams_section") {
+            item(key = "resource_streams_section", contentType = "resource_streams") {
                 val visibleStreams = remember(state.streams, state.selectedAddonFilterId) {
                     if (state.selectedAddonFilterId.isNullOrBlank()) {
                         state.streams
@@ -1255,7 +1283,7 @@ fun DetailScreen(
 
             // More Like This
             if (state.similar.isNotEmpty()) {
-                item(key = "similar_section") {
+                item(key = "similar_section", contentType = "similar_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = "More Like This",
@@ -1268,7 +1296,11 @@ fun DetailScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            itemsIndexed(state.similar, key = { idx, sim -> "sim_${idx}_${sim.id}" }) { _, sim ->
+                            itemsIndexed(
+                                items = state.similar,
+                                key = { idx, sim -> "sim_${idx}_${sim.id}" },
+                                contentType = { _, _ -> "poster_card" },
+                            ) { _, sim ->
                                 PosterGlassCard(meta = sim, onClick = { onMovieClick(sim) })
                             }
                         }
@@ -1332,7 +1364,11 @@ fun DetailScreen(
                                     )
                                     if (plan.downloadableStreams.size > 1) {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            itemsIndexed(plan.downloadableStreams) { _, cand ->
+                                            itemsIndexed(
+                                                items = plan.downloadableStreams,
+                                                key = { idx, cand -> "az_cand_${idx}_${cand.playableUrl}" },
+                                                contentType = { _, _ -> "az_cand_chip" },
+                                            ) { _, cand ->
                                                 val selected = plan.chosenStream?.playableUrl == cand.playableUrl
                                                 GlassPillButton(
                                                     onClick = {
@@ -1438,17 +1474,19 @@ fun DetailScreen(
                 }
 
                 // Individual addon rows
-                val uniqueAddons = state.addonStatuses.ifEmpty {
-                    state.streams
-                        .groupBy { it.addonId.ifBlank { it.addonLabel } }
-                        .map { (idKey, list) ->
-                            AddonScanStatus(
-                                id = idKey,
-                                name = list.firstOrNull()?.addonLabel?.ifBlank { idKey } ?: idKey,
-                                status = "ok",
-                                count = list.size,
-                            )
-                        }
+                val uniqueAddons = remember(state.addonStatuses, state.streams) {
+                    state.addonStatuses.ifEmpty {
+                        state.streams
+                            .groupBy { it.addonId.ifBlank { it.addonLabel } }
+                            .map { (idKey, list) ->
+                                AddonScanStatus(
+                                    id = idKey,
+                                    name = list.firstOrNull()?.addonLabel?.ifBlank { idKey } ?: idKey,
+                                    status = "ok",
+                                    count = list.size,
+                                )
+                            }
+                    }
                 }
 
                 LazyColumn(
@@ -1456,7 +1494,11 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    itemsIndexed(uniqueAddons, key = { idx, st -> "modal_${idx}_${st.id}" }) { _, status ->
+                    itemsIndexed(
+                        items = uniqueAddons,
+                        key = { idx, st -> "modal_${idx}_${st.id}" },
+                        contentType = { _, _ -> "addon_filter_row" },
+                    ) { _, status ->
                         val isSel = state.selectedAddonFilterId == status.id
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -1532,8 +1574,19 @@ fun DetailScreen(
                         ) {
                             val photo = person?.photo ?: actor.photo
                             if (!photo.isNullOrBlank()) {
+                                val actorModalReq = remember(context, photo) {
+                                    ImageRequest.Builder(context)
+                                        .data(photo)
+                                        .size(160, 160)
+                                        .precision(Precision.INEXACT)
+                                        .allowRgb565(true)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(false)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = photo,
+                                    model = actorModalReq,
                                     contentDescription = actor.name,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
@@ -1600,7 +1653,11 @@ fun DetailScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(bottom = 24.dp),
                         ) {
-                            gridItemsIndexed(castItems, key = { idx, it -> "ac_${idx}_${it.id}" }) { _, creditItem ->
+                            gridItemsIndexed(
+                                items = castItems,
+                                key = { idx, it -> "ac_${idx}_${it.id}" },
+                                contentType = { _, _ -> "poster_card" },
+                            ) { _, creditItem ->
                                 PosterGlassCard(
                                     meta = creditItem,
                                     cardWidth = null,
@@ -1727,6 +1784,7 @@ private fun CastChipCard(
                         ImageRequest.Builder(context)
                             .data(actorPhoto)
                             .size(160, 160)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
@@ -1794,6 +1852,7 @@ private fun EpisodeGlassCard(
                         ImageRequest.Builder(context)
                             .data(stillUrl)
                             .size(464, 216)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
@@ -2161,11 +2220,18 @@ private fun MovieDownloadBottomSheet(
                     }
 
                     if (showAllSources) {
+                        val downloadableAltStreams = remember(loadedStreams) {
+                            loadedStreams.filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }
+                        }
                         LazyColumn(
                             modifier = Modifier.height(140.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(loadedStreams.filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }) { altStream ->
+                            itemsIndexed(
+                                items = downloadableAltStreams,
+                                key = { idx, altStream -> "dl_alt_${idx}_${altStream.addonId}_${altStream.playableUrl}" },
+                                contentType = { _, _ -> "dl_alt_stream" },
+                            ) { _, altStream ->
                                 val isAltSel = altStream.playableUrl == activeStream.playableUrl
                                 val altInRange = SizeRangeReducer.isStreamInRange(altStream, sizeRangeSpec, isSeries)
                                 Surface(
@@ -2503,7 +2569,7 @@ private fun SeasonBatchDownloadSheet(
 
             if (seasons.size > 1) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item(key = "batch_s_all") {
+                    item(key = "batch_s_all", contentType = "batch_season_chip") {
                         val isSel = activeBatchSeason == ALL_SEASONS_KEY
                         Surface(
                             onClick = {
@@ -2525,7 +2591,11 @@ private fun SeasonBatchDownloadSheet(
                             }
                         }
                     }
-                    itemsIndexed(seasons, key = { idx, s -> "batch_s_${idx}_${s.seasonNumber}" }) { _, s ->
+                    itemsIndexed(
+                        items = seasons,
+                        key = { idx, s -> "batch_s_${idx}_${s.seasonNumber}" },
+                        contentType = { _, _ -> "batch_season_chip" },
+                    ) { _, s ->
                         val isSel = activeBatchSeason == s.seasonNumber
                         val sLabel = s.name?.takeIf { it.isNotBlank() }
                             ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}"
@@ -2667,7 +2737,11 @@ private fun SeasonBatchDownloadSheet(
                     modifier = Modifier.height(165.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    items(effectiveItems, key = { "plan_ep_${it.episode.seasonNumber}_${it.episode.episodeNumber}_${it.episode.id}" }) { epPlan ->
+                    items(
+                        items = effectiveItems,
+                        key = { "plan_ep_${it.episode.seasonNumber}_${it.episode.episodeNumber}_${it.episode.id}" },
+                        contentType = { "batch_ep_row" },
+                    ) { epPlan ->
                         val ep = epPlan.episode
                         val isChecked = selectedEpisodeIds.contains(ep.id)
                         val fetchInfo = fetchInfoMap[ep.id]
@@ -2903,7 +2977,11 @@ private fun SeasonBatchDownloadSheet(
                     modifier = Modifier.height(260.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(editingEpPlan.allCandidates) { cand ->
+                    itemsIndexed(
+                        items = editingEpPlan.allCandidates,
+                        key = { idx, cand -> "cand_${idx}_${cand.addonId}_${cand.playableUrl}" },
+                        contentType = { _, _ -> "cand_row" },
+                    ) { _, cand ->
                         val sz = DownloadEngine.extractStreamSizeBytes(cand)
                         val isSel = cand.playableUrl == editingEpPlan.chosenStream?.playableUrl
                         val inR = SizeRangeReducer.isStreamInRange(cand, sizeRangeSpec, isSeries = true, sizeBytes = sz)

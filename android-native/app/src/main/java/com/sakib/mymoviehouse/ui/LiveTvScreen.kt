@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
@@ -77,6 +79,7 @@ fun LiveTvScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filtered = state.filteredChannels
     var showAdultConfirmDialog by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
 
     LaunchedEffect(Unit) {
         viewModel.load()
@@ -228,7 +231,11 @@ fun LiveTvScreen(
         // Category Filter Pills WITH Live Counts
         val categories = state.categories.ifEmpty { listOf("All") }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(categories, key = { idx, cat -> "cat_${idx}_$cat" }) { _, cat ->
+            itemsIndexed(
+                items = categories,
+                key = { idx, cat -> "cat_${idx}_$cat" },
+                contentType = { _, _ -> "live_cat_chip" },
+            ) { _, cat ->
                 val selected = state.selectedCategory.equals(cat, ignoreCase = true)
                 val count = state.categoryCounts[cat] ?: 0
                 val label = "$cat ($count)"
@@ -255,7 +262,7 @@ fun LiveTvScreen(
                 }
             }
             if (state.hasHiddenAdultPlaylist && !state.adultConfirmed) {
-                item(key = "cat_adult_locked") {
+                item(key = "cat_adult_locked", contentType = "live_cat_chip") {
                     GlassPillButton(
                         onClick = { showAdultConfirmDialog = true },
                         borderColor = GlassColors.Rose.copy(alpha = 0.5f),
@@ -332,7 +339,11 @@ fun LiveTvScreen(
                     fontWeight = FontWeight.ExtraBold,
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(state.playlistNames, key = { idx, pl -> "pl_${idx}_$pl" }) { _, pl ->
+                    itemsIndexed(
+                        items = state.playlistNames,
+                        key = { idx, pl -> "pl_${idx}_$pl" },
+                        contentType = { _, _ -> "live_playlist_chip" },
+                    ) { _, pl ->
                         val selected = state.selectedPlaylist.equals(pl, ignoreCase = true)
                         val count = state.playlistCounts[pl] ?: 0
                         val label = "$pl ($count)"
@@ -406,6 +417,7 @@ fun LiveTvScreen(
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 152.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -414,6 +426,7 @@ fun LiveTvScreen(
                     itemsIndexed(
                         items = filtered,
                         key = { idx, ch -> "${ch.id}_$idx" },
+                        contentType = { _, _ -> "live_channel_card" },
                     ) { index, channel ->
                         LiveChannelCard(
                             channel = channel,
@@ -450,16 +463,21 @@ private fun LiveChannelCard(
                     .background(Color.Black.copy(alpha = 0.4f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!channel.logo.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(channel.logo)
+                val channelLogo = channel.logo
+                if (!channelLogo.isNullOrBlank()) {
+                    val logoReq = remember(context, channelLogo) {
+                        ImageRequest.Builder(context)
+                            .data(channelLogo)
                             .size(220, 120)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = logoReq,
                         contentDescription = channel.name,
                         modifier = Modifier
                             .fillMaxSize()

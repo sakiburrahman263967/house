@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.download.DeviceStorageInfo
 import com.sakib.mymoviehouse.download.DownloadManager
@@ -590,14 +592,18 @@ fun DownloadsScreen(
         }
 
         // Main List Content
-        val currentItems = if (selectedTab == DownloadTab.DOWNLOADING) {
-            activeDownloads.filter { it.status != DownloadStatus.COMPLETED }
-        } else {
-            val completedOnly = completedDownloads.filter { it.status == DownloadStatus.COMPLETED }
-            when (completedFilter) {
-                CompletedMediaFilter.ALL -> completedOnly
-                CompletedMediaFilter.VIDEOS -> completedOnly.filter { !isImageDownloadItem(it) }
-                CompletedMediaFilter.IMAGES -> completedOnly.filter { isImageDownloadItem(it) }
+        val currentItems by remember(selectedTab, completedFilter, activeDownloads, completedDownloads) {
+            derivedStateOf {
+                if (selectedTab == DownloadTab.DOWNLOADING) {
+                    activeDownloads.filter { it.status != DownloadStatus.COMPLETED }
+                } else {
+                    val completedOnly = completedDownloads.filter { it.status == DownloadStatus.COMPLETED }
+                    when (completedFilter) {
+                        CompletedMediaFilter.ALL -> completedOnly
+                        CompletedMediaFilter.VIDEOS -> completedOnly.filter { !isImageDownloadItem(it) }
+                        CompletedMediaFilter.IMAGES -> completedOnly.filter { isImageDownloadItem(it) }
+                    }
+                }
             }
         }
 
@@ -638,8 +644,12 @@ fun DownloadsScreen(
             }
         } else {
             // Group by series if applicable
-            val movieItems = currentItems.filter { it.type != "series" }
-            val seriesGroups = currentItems.filter { it.type == "series" }.groupBy { it.title }
+            val movieItems by remember(currentItems) {
+                derivedStateOf { currentItems.filter { it.type != "series" } }
+            }
+            val seriesGroups by remember(currentItems) {
+                derivedStateOf { currentItems.filter { it.type == "series" }.groupBy { it.title } }
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -649,7 +659,11 @@ fun DownloadsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Movies & Images Section
-                items(movieItems, key = { "dl_${it.id}" }) { item ->
+                items(
+                    items = movieItems,
+                    key = { "dl_${it.id}" },
+                    contentType = { "movie_download" },
+                ) { item ->
                     val hostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
                     val isUserMarkedWifi = hostKey.isNotBlank() && wifiOnlyHosts.contains(hostKey)
                     val isAutoFallbackWifi = NetworkBinder.isHostAutoFallbackWifiOnly(item.streamUrl)
@@ -691,7 +705,7 @@ fun DownloadsScreen(
                 // Series Groups Accordion
                 seriesGroups.forEach { (seriesTitle, episodeItems) ->
                     val isExpanded = expandedSeriesKeys.contains(seriesTitle)
-                    item(key = "series_grp_$seriesTitle") {
+                    item(key = "series_grp_$seriesTitle", contentType = "series_group_hdr") {
                         SeriesGroupAccordionCard(
                             seriesTitle = seriesTitle,
                             episodes = episodeItems,
@@ -707,7 +721,11 @@ fun DownloadsScreen(
                     }
 
                     if (isExpanded) {
-                        items(episodeItems, key = { "ep_dl_${it.id}" }) { epItem ->
+                        items(
+                            items = episodeItems,
+                            key = { "ep_dl_${it.id}" },
+                            contentType = { "ep_download" },
+                        ) { epItem ->
                             val epHostKey = NetworkBinder.extractNormalizedHost(epItem.streamUrl)
                             val epUserWifi = epHostKey.isNotBlank() && wifiOnlyHosts.contains(epHostKey)
                             val epAutoWifi = NetworkBinder.isHostAutoFallbackWifiOnly(epItem.streamUrl)
@@ -959,6 +977,7 @@ private fun DownloadItemCard(
                             ImageRequest.Builder(context)
                                 .data(thumbModel)
                                 .size(160, 225)
+                                .precision(Precision.INEXACT)
                                 .allowRgb565(true)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCachePolicy(CachePolicy.ENABLED)
@@ -1589,7 +1608,11 @@ private fun DownloadDetailBottomSheet(
                     modifier = Modifier.height(110.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(segments) { idx, seg ->
+                    itemsIndexed(
+                        items = segments,
+                        key = { idx, seg -> "seg_${idx}_${seg.startByte}" },
+                        contentType = { _, _ -> "segment_row" },
+                    ) { idx, seg ->
                         val segMb = seg.currentDownloadedBytes / (1024f * 1024f)
                         val totalSegMb = (seg.endByte - seg.startByte + 1) / (1024f * 1024f)
                         Row(

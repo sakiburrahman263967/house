@@ -157,7 +157,11 @@ fun QualitySizeLangPicker(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(qualityOptions) { q ->
+                items(
+                    items = qualityOptions,
+                    key = { "qopt_$it" },
+                    contentType = { "quality_chip" },
+                ) { q ->
                     val qCanon = SizeRangeReducer.canonicalQualityKey(q)
                     val isSel = canonicalQ.equals(qCanon, ignoreCase = true)
                     val sampleForQ = remember(availableStreams, qCanon) {
@@ -300,7 +304,11 @@ fun QualitySizeLangPicker(
 
                 // Quality-specific Presets
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(defaults.presets) { (presetLabel, bounds) ->
+                    items(
+                        items = defaults.presets,
+                        key = { "preset_${it.first}" },
+                        contentType = { "size_preset_chip" },
+                    ) { (presetLabel, bounds) ->
                         val pMinMb = (bounds.first * 1024.0).roundToInt()
                         val pMaxMb = (bounds.second * 1024.0).roundToInt()
                         val isPresetSel = kotlin.math.abs(sizeRangeSpec.minMb - pMinMb) <= 40 &&

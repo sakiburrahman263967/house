@@ -1,10 +1,7 @@
 package com.sakib.mymoviehouse.startup
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
-import android.provider.Settings
 import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
 import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
@@ -26,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates non-blocking app initialization, startup milestones under log tag `START`,
- * splash readiness gating, and deferred background warmups after the first Home frame.
+ * and deferred background warmups after the first Home frame.
  */
 object AppStartupCoordinator {
 
@@ -39,12 +36,9 @@ object AppStartupCoordinator {
     private val firstHomeFrameDeferred = CompletableDeferred<Unit>()
 
     private val coreInitStarted = AtomicBoolean(false)
-    private val splashShownLogged = AtomicBoolean(false)
-    private val appReadyLogged = AtomicBoolean(false)
     private val cachedHomeLogged = AtomicBoolean(false)
     private val firstFrameLogged = AtomicBoolean(false)
     private val deferredWarmupsStarted = AtomicBoolean(false)
-    private val coldStartIntroConsumed = AtomicBoolean(false)
 
     private val _dbReady = MutableStateFlow(false)
     val dbReady: StateFlow<Boolean> = _dbReady.asStateFlow()
@@ -77,16 +71,10 @@ object AppStartupCoordinator {
         }
     }
 
-    suspend fun awaitCoreStorageReady(timeoutMs: Long = SplashGatePolicy.HARD_MAX_SYSTEM_SPLASH_MS) {
+    suspend fun awaitCoreStorageReady(timeoutMs: Long = 2500L) {
         if (coreStorageDeferred.isCompleted) return
         withTimeoutOrNull(timeoutMs) {
             coreStorageDeferred.await()
-        }
-    }
-
-    fun onSplashShown(coldStart: Boolean) {
-        if (splashShownLogged.compareAndSet(false, true)) {
-            AppLogger.start("splash_shown t=+${elapsedMs()}ms cold=$coldStart")
         }
     }
 
@@ -97,26 +85,6 @@ object AppStartupCoordinator {
         if (cachedHomeLogged.compareAndSet(false, true)) {
             AppLogger.start("cached_home_checked t=+${elapsedMs()}ms fromCache=$fromCache rows=$rowCount")
         }
-    }
-
-    fun isAppReadyForSystemSplash(): Boolean {
-        val decision = SplashGatePolicy.evaluate(
-            SplashGatePolicy.GateInput(
-                dbReady = _dbReady.value,
-                cachedHomeReady = _cachedHomeReady.value,
-                elapsedMs = elapsedMs(),
-                coldStart = true,
-            )
-        )
-        if (!decision.keepOnScreen && appReadyLogged.compareAndSet(false, true)) {
-            AppLogger.start("app_ready t=+${elapsedMs()}ms reason=${decision.readinessReason}")
-        }
-        return !decision.keepOnScreen
-    }
-
-    fun consumeColdStartIntro(savedInstanceStatePresent: Boolean): Boolean {
-        if (savedInstanceStatePresent) return false
-        return coldStartIntroConsumed.compareAndSet(false, true)
     }
 
     fun onFirstHomeFrameDrawn(context: Context) {
@@ -142,23 +110,5 @@ object AppStartupCoordinator {
             runCatching { StorageVolumeHelper.cleanupOrphanStagingFiles(appCtx) }
             AppLogger.start("deferred_warmups_dispatched t=+${elapsedMs()}ms")
         }
-    }
-
-    fun isReducedMotionEnabled(context: Context): Boolean {
-        val scaleZero = runCatching {
-            val scale = Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1.0f,
-            )
-            scale == 0.0f
-        }.getOrDefault(false)
-
-        val animatorsDisabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { !ValueAnimator.areAnimatorsEnabled() }.getOrDefault(false)
-        } else {
-            false
-        }
-        return scaleZero || animatorsDisabled
     }
 }

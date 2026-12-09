@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.download.DownloadManager
 import com.sakib.mymoviehouse.download.MediaFileInspector
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
@@ -290,10 +291,25 @@ fun ImageViewerScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(imageItems, key = { _, img -> img.id }) { idx, img ->
+                    itemsIndexed(
+                        items = imageItems,
+                        key = { _, img -> img.id },
+                        contentType = { _, _ -> "viewer_thumb" },
+                    ) { idx, img ->
                         val selected = idx == pagerState.currentPage
                         val model = remember(img.id, img.finalUri, img.finalPath, img.targetFilePath) {
                             localImageModel(img)
+                        }
+                        val thumbReq = remember(context, model) {
+                            ImageRequest.Builder(context)
+                                .data(model)
+                                .size(160, 220)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(true)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .crossfade(false)
+                                .build()
                         }
                         Box(
                             modifier = Modifier
@@ -311,12 +327,7 @@ fun ImageViewerScreen(
                                 },
                         ) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(model)
-                                    .size(160, 220)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCachePolicy(CachePolicy.DISABLED)
-                                    .build(),
+                                model = thumbReq,
                                 contentDescription = img.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -457,12 +468,18 @@ private fun ZoomableGalleryImage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(context)
+        val fullReq = remember(context, model) {
+            ImageRequest.Builder(context)
                 .data(model)
+                .size(1280, 1280)
+                .precision(Precision.INEXACT)
                 .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .build(),
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .crossfade(false)
+                .build()
+        }
+        AsyncImage(
+            model = fullReq,
             contentDescription = item.title,
             contentScale = ContentScale.Fit,
             modifier = Modifier

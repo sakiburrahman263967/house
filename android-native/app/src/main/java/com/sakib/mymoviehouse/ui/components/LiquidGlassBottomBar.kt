@@ -1,5 +1,6 @@
 package com.sakib.mymoviehouse.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,11 +61,12 @@ fun LiquidGlassBottomBar(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
+        val isModern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         Surface(
             shape = RoundedCornerShape(30.dp),
-            color = Color(0xFF0E1526).copy(alpha = 0.88f),
+            color = if (isModern) Color(0xFF0E1526).copy(alpha = 0.88f) else Color(0xEC0E1526),
             border = BorderStroke(1.dp, GlassColors.GlassBorderBright),
-            shadowElevation = 18.dp,
+            shadowElevation = if (isModern) 18.dp else 0.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(

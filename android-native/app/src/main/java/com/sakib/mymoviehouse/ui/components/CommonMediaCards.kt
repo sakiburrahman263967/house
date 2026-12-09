@@ -81,7 +81,7 @@ fun PosterGlassCard(
                     val imageRequest = remember(context, img) {
                         ImageRequest.Builder(context)
                             .data(img)
-                            .size(280, 420)
+                            .size(300, 450)
                             .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)

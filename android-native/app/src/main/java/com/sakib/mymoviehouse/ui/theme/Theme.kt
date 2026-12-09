@@ -1,5 +1,6 @@
 package com.sakib.mymoviehouse.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -45,37 +46,46 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
 }
 
-/** Deep spatial gradient backdrop with cached radial ambient light orbs behind glass layers. */
+/** Deep spatial gradient backdrop with cached radial ambient light orbs on Android 12+ and lightweight solid backdrop on older phones. */
 @Composable
 fun LiquidGlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val supportsRichBackdrop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundVerticalBrush)
-    ) {
-        Spacer(
-            modifier = Modifier
+        modifier = if (supportsRichBackdrop) {
+            modifier
                 .fillMaxSize()
-                .drawWithCache {
-                    val blueRadius = 160.dp.toPx()
-                    val blueCenter = Offset(80.dp.toPx(), 100.dp.toPx())
-                    val blueBrush = Brush.radialGradient(OrbBlueStops, center = blueCenter, radius = blueRadius)
+                .background(BackgroundVerticalBrush)
+        } else {
+            modifier
+                .fillMaxSize()
+                .background(GlassColors.BackgroundTop)
+        }
+    ) {
+        if (supportsRichBackdrop) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val blueRadius = 160.dp.toPx()
+                        val blueCenter = Offset(80.dp.toPx(), 100.dp.toPx())
+                        val blueBrush = Brush.radialGradient(OrbBlueStops, center = blueCenter, radius = blueRadius)
 
-                    val cyanRadius = 140.dp.toPx()
-                    val cyanCenter = Offset(size.width - 50.dp.toPx(), 280.dp.toPx())
-                    val cyanBrush = Brush.radialGradient(OrbCyanStops, center = cyanCenter, radius = cyanRadius)
+                        val cyanRadius = 140.dp.toPx()
+                        val cyanCenter = Offset(size.width - 50.dp.toPx(), 280.dp.toPx())
+                        val cyanBrush = Brush.radialGradient(OrbCyanStops, center = cyanCenter, radius = cyanRadius)
 
-                    val indigoRadius = 170.dp.toPx()
-                    val indigoCenter = Offset(size.width * 0.5f, size.height - 50.dp.toPx())
-                    val indigoBrush = Brush.radialGradient(OrbIndigoStops, center = indigoCenter, radius = indigoRadius)
+                        val indigoRadius = 170.dp.toPx()
+                        val indigoCenter = Offset(size.width * 0.5f, size.height - 50.dp.toPx())
+                        val indigoBrush = Brush.radialGradient(OrbIndigoStops, center = indigoCenter, radius = indigoRadius)
 
-                    onDrawBehind {
-                        drawCircle(brush = blueBrush, radius = blueRadius, center = blueCenter)
-                        drawCircle(brush = cyanBrush, radius = cyanRadius, center = cyanCenter)
-                        drawCircle(brush = indigoBrush, radius = indigoRadius, center = indigoCenter)
+                        onDrawBehind {
+                            drawCircle(brush = blueBrush, radius = blueRadius, center = blueCenter)
+                            drawCircle(brush = cyanBrush, radius = cyanRadius, center = cyanCenter)
+                            drawCircle(brush = indigoBrush, radius = indigoRadius, center = indigoCenter)
+                        }
                     }
-                }
-        )
+            )
+        }
         content()
     }
 }

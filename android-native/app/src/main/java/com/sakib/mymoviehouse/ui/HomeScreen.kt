@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PlatformPreset
@@ -102,6 +105,66 @@ private val HeroScrimBrush = Brush.verticalGradient(
         Color(0xFF070B14).copy(alpha = 0.96f),
     )
 )
+
+private val PlatformRegionTabs = listOf(
+    "all" to "All",
+    "global" to "Global",
+    "india" to "India",
+    "bd" to "Bangladesh",
+    "pk" to "Pakistan",
+    "adult" to "Adult 18+",
+)
+
+private val Film1kCountries = listOf(
+    "all" to "All Countries",
+    "france" to "France",
+    "italy" to "Italy",
+    "usa" to "USA",
+    "uk" to "UK",
+    "germany" to "Germany",
+    "spain" to "Spain",
+    "japan" to "Japan",
+    "australia" to "Australia",
+    "brazil" to "Brazil",
+    "canada" to "Canada",
+    "denmark" to "Denmark",
+    "greece" to "Greece",
+    "india" to "India",
+)
+
+private val Film1kEras = listOf(
+    "all" to "All Eras",
+    "2024" to "2024",
+    "2023" to "2023",
+    "2020s" to "2020s",
+    "2010s" to "2010s",
+    "2000s" to "2000s",
+    "1990s" to "1990s Classic",
+    "1980s" to "1980s Classic",
+    "1970s" to "1970s Vintage",
+    "1960s" to "1960s Retro",
+    "exploitation" to "Exploitation",
+)
+
+private val Film1kCategories = listOf(
+    "all" to "All Categories",
+    "action" to "Action",
+    "comedy" to "Comedy",
+    "horror" to "Horror",
+    "mystery" to "Mystery",
+    "sci-fi" to "Sci-Fi",
+    "thriller" to "Thriller",
+    "erotic" to "Erotic Drama",
+)
+
+private val AzSections = listOf(
+    "recent" to "Recent",
+    "movies" to "Movies with Posters",
+    "trending" to "Trending Movies",
+    "celebs" to "Actresses A-Z",
+)
+
+private val AzLetters = listOf("") + ('A'..'Z').map { it.toString() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -215,13 +278,15 @@ fun HomeScreen(
             }
 
             is HomeUiState.Success -> {
+                val homeListState = rememberLazyListState()
                 LazyColumn(
+                    state = homeListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (s.isUpdatingRows) {
-                        item(key = "updating_rows_banner") {
+                        item(key = "updating_rows_banner", contentType = "banner") {
                             GlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -253,7 +318,7 @@ fun HomeScreen(
 
                     // 1. Featured Auto-Sliding Hero Carousel (Trending)
                     if (s.featured.isNotEmpty()) {
-                        item(key = "hero_carousel") {
+                        item(key = "hero_carousel", contentType = "hero") {
                             FeaturedHeroCarousel(
                                 featured = s.featured,
                                 onMovieClick = onMovieClick,
@@ -262,7 +327,7 @@ fun HomeScreen(
                     }
 
                     // 2. Streaming Platforms Shelf (loads only when user clicks a platform)
-                    item(key = "streaming_platforms") {
+                    item(key = "streaming_platforms", contentType = "platforms") {
                         StreamingPlatformsSection(
                             state = platformState,
                             allPlatforms = allPlatforms,
@@ -276,7 +341,7 @@ fun HomeScreen(
                     }
 
                     // 3. Live TV Quick Card
-                    item(key = "live_tv_quick_bar") {
+                    item(key = "live_tv_quick_bar", contentType = "livetv_card") {
                         LiveTvQuickCard(
                             channelCount = s.liveTvChannelCount,
                             onClick = onOpenLiveTv,
@@ -285,7 +350,7 @@ fun HomeScreen(
 
                     // 4. Continue Watching
                     if (continueWatching.isNotEmpty()) {
-                        item(key = "continue_watching") {
+                        item(key = "continue_watching", contentType = "continue_watching") {
                             ContinueWatchingRow(
                                 items = continueWatching,
                                 onResume = onResumeProgress,
@@ -296,7 +361,7 @@ fun HomeScreen(
 
                     // My Watchlist
                     if (watchlist.isNotEmpty()) {
-                        item(key = "my_watchlist") {
+                        item(key = "my_watchlist", contentType = "watchlist") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "My Watchlist",
@@ -309,7 +374,11 @@ fun HomeScreen(
                                     contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    itemsIndexed(watchlist, key = { idx, it -> "wl_${idx}_${it.id}" }) { _, meta ->
+                                    itemsIndexed(
+                                        items = watchlist,
+                                        key = { idx, it -> "wl_${idx}_${it.id}" },
+                                        contentType = { _, _ -> "poster_card" },
+                                    ) { _, meta ->
                                         PosterGlassCard(meta = meta, onClick = { onMovieClick(meta) })
                                     }
                                 }
@@ -318,12 +387,16 @@ fun HomeScreen(
                     }
 
                     // 5. Category Filter Pills (placed above Catalog Rows matching web Home.jsx)
-                    item(key = "category_pills") {
+                    item(key = "category_pills", contentType = "category_pills") {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(HomeCategoryFilter.entries) { filter ->
+                            items(
+                                items = HomeCategoryFilter.entries,
+                                key = { it.name },
+                                contentType = { "category_pill" },
+                            ) { filter ->
                                 val selected = categoryFilter == filter
                                 if (selected) {
                                     AccentPillButton(onClick = { viewModel.selectCategory(filter) }) {
@@ -352,7 +425,7 @@ fun HomeScreen(
 
                     // Adult (18+) Featured / Show All Toggle Banner
                     if (categoryFilter == HomeCategoryFilter.ADULT) {
-                        item(key = "adult_curation_banner") {
+                        item(key = "adult_curation_banner", contentType = "adult_banner") {
                             GlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -402,7 +475,7 @@ fun HomeScreen(
 
                     // Catalog Rows (or clean empty prompt when no Stremio addon catalogs exist)
                     if (s.rows.isEmpty()) {
-                        item(key = "empty_addon_catalogs") {
+                        item(key = "empty_addon_catalogs", contentType = "empty_card") {
                             GlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -449,6 +522,7 @@ fun HomeScreen(
                         itemsIndexed(
                             items = s.rows,
                             key = { idx, it -> "row_${idx}_${it.addonId}_${it.type}_${it.id}" },
+                            contentType = { _, _ -> "catalog_row" },
                         ) { _, catalog ->
                             CatalogRowSection(
                                 catalog = catalog,
@@ -520,7 +594,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(groupData.second, key = { idx, it -> "grp_${idx}_${it.catalogKey}" }) { _, cat ->
+                    itemsIndexed(
+                        items = groupData.second,
+                        key = { idx, it -> "grp_${idx}_${it.catalogKey}" },
+                        contentType = { _, _ -> "repo_group_item" },
+                    ) { _, cat ->
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -698,6 +776,7 @@ private fun HeroSlideCard(
                     ImageRequest.Builder(context)
                         .data(imageUrl)
                         .size(720, 405)
+                        .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -895,7 +974,11 @@ private fun ContinueWatchingRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            itemsIndexed(items, key = { idx, it -> "cw_${idx}_${it.id}" }) { _, entry ->
+            itemsIndexed(
+                items = items,
+                key = { idx, it -> "cw_${idx}_${it.id}" },
+                contentType = { _, _ -> "continue_watching_card" },
+            ) { _, entry ->
                 GlassCard(
                     modifier = Modifier.width(210.dp),
                     shape = RoundedCornerShape(20.dp),
@@ -916,6 +999,7 @@ private fun ContinueWatchingRow(
                                     ImageRequest.Builder(context)
                                         .data(img)
                                         .size(420, 212)
+                                        .precision(Precision.INEXACT)
                                         .allowRgb565(true)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
                                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -996,18 +1080,14 @@ private fun StreamingPlatformsSection(
     onOpenFullModal: () -> Unit,
     onMovieClick: (Meta) -> Unit,
 ) {
-    val platformCats = listOf(
-        "all" to "All Platforms (${allPlatforms.size})",
-        "global" to "Global",
-        "india" to "India",
-        "bd" to "Bangladesh",
-        "pk" to "Pakistan",
-        "adult" to "Adult 18+",
-    )
-    val visiblePlatforms = if (state.category == "all") {
-        allPlatforms
-    } else {
-        allPlatforms.filter { it.category == state.category }
+    val visiblePlatforms by remember(state.category, allPlatforms) {
+        derivedStateOf {
+            if (state.category == "all") {
+                allPlatforms
+            } else {
+                allPlatforms.filter { it.category == state.category }
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1056,7 +1136,11 @@ private fun StreamingPlatformsSection(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(platformCats, key = { it.first }) { (key, label) ->
+            items(
+                items = PlatformRegionTabs,
+                key = { it.first },
+                contentType = { "platform_region_tab" },
+            ) { (key, label) ->
                 val selected = state.category == key
                 GlassPillButton(
                     onClick = { onSelectCategory(key) },
@@ -1079,7 +1163,11 @@ private fun StreamingPlatformsSection(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(visiblePlatforms, key = { idx, it -> "pl_${idx}_${it.id}" }) { _, platform ->
+            itemsIndexed(
+                items = visiblePlatforms,
+                key = { idx, it -> "pl_${idx}_${it.id}" },
+                contentType = { _, _ -> "platform_selector_card" },
+            ) { _, platform ->
                 val active = state.hasUserSelectedPlatform && state.selectedPlatform.id == platform.id
                 val accent = Color(platform.accentHex)
                 GlassCard(
@@ -1193,7 +1281,11 @@ private fun StreamingPlatformsSection(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(state.items, key = { idx, it -> "plat_${state.selectedPlatform.id}_${idx}_${it.id}" }) { _, item ->
+                    itemsIndexed(
+                        items = state.items,
+                        key = { idx, it -> "plat_${state.selectedPlatform.id}_${idx}_${it.id}" },
+                        contentType = { _, _ -> "landscape_card" },
+                    ) { _, item ->
                         LandscapePlatformCard(meta = item, onClick = { onMovieClick(item) })
                     }
                 }
@@ -1305,6 +1397,7 @@ private fun CatalogRowSection(
             itemsIndexed(
                 items = catalog.items,
                 key = { idx, it -> "${catalog.catalogKey}_${idx}_${it.id.ifBlank { it.displayTitle }}" },
+                contentType = { _, _ -> "poster_card" },
             ) { _, movie ->
                 PosterGlassCard(meta = movie, onClick = { onMovieClick(movie) })
             }
@@ -1322,9 +1415,9 @@ private fun PlatformFullModalSheet(
     onMovieClick: (Meta) -> Unit,
 ) {
     val allCount = state.items.size
-    val movieCount = state.items.count { it.type == "movie" && it.isDocumentary != true }
-    val seriesCount = state.items.count { it.type == "series" || it.type == "tv" }
-    val docCount = state.items.count { it.isDocumentary == true || it.safeGenres.any { g -> g.contains("doc", true) } }
+    val movieCount by remember(state.items) { derivedStateOf { state.items.count { it.type == "movie" && it.isDocumentary != true } } }
+    val seriesCount by remember(state.items) { derivedStateOf { state.items.count { it.type == "series" || it.type == "tv" } } }
+    val docCount by remember(state.items) { derivedStateOf { state.items.count { it.isDocumentary == true || it.safeGenres.any { g -> g.contains("doc", true) } } } }
     val filtered = state.modalFilteredItems
 
     ModalBottomSheet(
@@ -1355,14 +1448,20 @@ private fun PlatformFullModalSheet(
             }
 
             // Tabs: All Titles / Movies / Series / Documentaries
-            val tabs = listOf(
-                "all" to "All Titles ($allCount)",
-                "movie" to "Movies ($movieCount)",
-                "series" to "Series ($seriesCount)",
-                "documentary" to "Documentaries ($docCount)",
-            )
+            val tabs = remember(allCount, movieCount, seriesCount, docCount) {
+                listOf(
+                    "all" to "All Titles ($allCount)",
+                    "movie" to "Movies ($movieCount)",
+                    "series" to "Series ($seriesCount)",
+                    "documentary" to "Documentaries ($docCount)",
+                )
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(tabs, key = { it.first }) { (key, label) ->
+                items(
+                    items = tabs,
+                    key = { it.first },
+                    contentType = { "platform_modal_tab" },
+                ) { (key, label) ->
                     val selected = state.modalTab == key
                     GlassPillButton(
                         onClick = { onSelectTab(key) },
@@ -1392,7 +1491,11 @@ private fun PlatformFullModalSheet(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
-                itemsIndexed(filtered, key = { idx, it -> "pm_${idx}_${it.id}_${it.displayTitle}" }) { _, item ->
+                itemsIndexed(
+                    items = filtered,
+                    key = { idx, it -> "pm_${idx}_${it.id}_${it.displayTitle}" },
+                    contentType = { _, _ -> "landscape_card" },
+                ) { _, item ->
                     LandscapePlatformCard(
                         meta = item,
                         cardWidth = null,
@@ -1494,23 +1597,11 @@ private fun CatalogExplorerModalSheet(
             if (isFilm1k) {
                 // Countries
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val fCountries = listOf(
-                        "all" to "All Countries",
-                        "france" to "France",
-                        "italy" to "Italy",
-                        "usa" to "USA",
-                        "uk" to "UK",
-                        "germany" to "Germany",
-                        "spain" to "Spain",
-                        "japan" to "Japan",
-                        "australia" to "Australia",
-                        "brazil" to "Brazil",
-                        "canada" to "Canada",
-                        "denmark" to "Denmark",
-                        "greece" to "Greece",
-                        "india" to "India",
-                    )
-                    items(fCountries, key = { "fc_${it.first}" }) { (k, lbl) ->
+                    items(
+                        items = Film1kCountries,
+                        key = { "fc_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (k, lbl) ->
                         val active = state.film1kCountry == k
                         GlassPillButton(
                             onClick = { onApplyFilters(1, k, state.film1kYear, state.film1kClassic, state.film1kCategory, state.azSection, state.azLetter) },
@@ -1523,20 +1614,11 @@ private fun CatalogExplorerModalSheet(
                 }
                 // Eras & Years
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val fEras = listOf(
-                        "all" to "All Eras",
-                        "2024" to "2024",
-                        "2023" to "2023",
-                        "2020s" to "2020s",
-                        "2010s" to "2010s",
-                        "2000s" to "2000s",
-                        "1990s" to "1990s Classic",
-                        "1980s" to "1980s Classic",
-                        "1970s" to "1970s Vintage",
-                        "1960s" to "1960s Retro",
-                        "exploitation" to "Exploitation",
-                    )
-                    items(fEras, key = { "fe_${it.first}" }) { (k, lbl) ->
+                    items(
+                        items = Film1kEras,
+                        key = { "fe_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (k, lbl) ->
                         val active = state.film1kYear == k || state.film1kClassic == k
                         GlassPillButton(
                             onClick = {
@@ -1559,17 +1641,11 @@ private fun CatalogExplorerModalSheet(
                 }
                 // Categories
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val fCategories = listOf(
-                        "all" to "All Categories",
-                        "action" to "Action",
-                        "comedy" to "Comedy",
-                        "horror" to "Horror",
-                        "mystery" to "Mystery",
-                        "sci-fi" to "Sci-Fi",
-                        "thriller" to "Thriller",
-                        "erotic" to "Erotic Drama",
-                    )
-                    items(fCategories, key = { "fcat_${it.first}" }) { (k, lbl) ->
+                    items(
+                        items = Film1kCategories,
+                        key = { "fcat_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (k, lbl) ->
                         val active = state.film1kCategory == k
                         GlassPillButton(
                             onClick = {
@@ -1587,13 +1663,11 @@ private fun CatalogExplorerModalSheet(
             // AzNude Specific Filter Bar (Section + A-Z Letter)
             if (isAzNude) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val secs = listOf(
-                        "recent" to "Recent",
-                        "movies" to "Movies with Posters",
-                        "trending" to "Trending Movies",
-                        "celebs" to "Actresses A-Z",
-                    )
-                    items(secs, key = { "azs_${it.first}" }) { (k, lbl) ->
+                    items(
+                        items = AzSections,
+                        key = { "azs_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (k, lbl) ->
                         val active = state.azSection == k && state.azLetter.isBlank()
                         GlassPillButton(
                             onClick = {
@@ -1606,8 +1680,11 @@ private fun CatalogExplorerModalSheet(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    val letters = listOf("") + ('A'..'Z').map { it.toString() }
-                    items(letters, key = { "azl_$it" }) { l ->
+                    items(
+                        items = AzLetters,
+                        key = { "azl_$it" },
+                        contentType = { "az_letter" },
+                    ) { l ->
                         val active = state.azLetter.equals(l, true)
                         GlassPillButton(
                             onClick = {
@@ -1680,7 +1757,11 @@ private fun CatalogExplorerModalSheet(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
-                itemsIndexed(state.items, key = { idx, it -> "exp_${idx}_${it.id}_${it.displayTitle}" }) { _, item ->
+                itemsIndexed(
+                    items = state.items,
+                    key = { idx, it -> "exp_${idx}_${it.id}_${it.displayTitle}" },
+                    contentType = { _, _ -> "poster_card" },
+                ) { _, item ->
                     PosterGlassCard(
                         meta = item,
                         cardWidth = null,

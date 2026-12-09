@@ -59,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.AzNudeCelebRef
 import com.sakib.mymoviehouse.data.model.AzNudeImageItem
 import com.sakib.mymoviehouse.data.model.AzNudeMovieGroup
@@ -119,7 +120,7 @@ fun LazyListScope.azNudeHubItems(
     onOpenLightbox: (List<AzNudeImageItem>, Int) -> Unit,
 ) {
     if (isLoading && detail == null) {
-        item(key = "az_loading") {
+        item(key = "az_loading", contentType = "az_loading") {
             ServerWakeLoadingCard(
                 title = "Loading AZNude Videos, Images & Movie Categories...",
                 modifier = Modifier
@@ -132,7 +133,7 @@ fun LazyListScope.azNudeHubItems(
 
     if (detail == null) return
 
-    item(key = "az_header_summary") {
+    item(key = "az_header_summary", contentType = "az_header") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,6 +223,7 @@ fun LazyListScope.azNudeHubItems(
                             itemsIndexed(
                                 items = detail.actresses,
                                 key = { idx, c -> "az_celeb_${idx}_${c.url}" },
+                                contentType = { _, _ -> "az_celeb_chip" },
                             ) { _, celeb ->
                                 AzNudeActressPillCard(
                                     celeb = celeb,
@@ -271,7 +273,11 @@ fun LazyListScope.azNudeHubItems(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(tabs, key = { idx, pair -> "az_tab_${idx}_${pair.first.name}" }) { _, (tab, label) ->
+                itemsIndexed(
+                    items = tabs,
+                    key = { idx, pair -> "az_tab_${idx}_${pair.first.name}" },
+                    contentType = { _, _ -> "az_tab_chip" },
+                ) { _, (tab, label) ->
                     val isSelected = selectedTab == tab
                     if (isSelected) {
                         AccentPillButton(onClick = { onSelectTab(tab) }) {
@@ -303,13 +309,14 @@ fun LazyListScope.azNudeHubItems(
         // ─── Actress / Celeb Page: Movie-Wise Categories (Videos & Images separated per Movie) ───
         detail.kind == "celeb" && (selectedTab == AzNudeHubTab.PRIMARY || selectedTab == AzNudeHubTab.BY_GROUP) -> {
             if (detail.groups.isEmpty()) {
-                item(key = "az_celeb_empty") {
+                item(key = "az_celeb_empty", contentType = "az_notice") {
                     EmptyAzNotice("No movies or scenes found on this actress page.")
                 }
             } else {
                 itemsIndexed(
                     items = detail.groups,
                     key = { gIdx, grp -> "az_celeb_mov_${gIdx}_${grp.title}" },
+                    contentType = { _, _ -> "az_group_card" },
                 ) { _, group ->
                     AzNudeMovieCategoryCard(
                         group = group,
@@ -335,7 +342,7 @@ fun LazyListScope.azNudeHubItems(
 
         // ─── Movie Page Default: Separated All Videos Section + All Images Gallery ───
         detail.kind != "celeb" && selectedTab == AzNudeHubTab.PRIMARY -> {
-            item(key = "az_mov_videos_hdr") {
+            item(key = "az_mov_videos_hdr", contentType = "az_section_hdr") {
                 SectionHeadingRow(
                     icon = Icons.Filled.VideoLibrary,
                     title = "Movie Videos (${detail.allVideos.size})",
@@ -343,7 +350,7 @@ fun LazyListScope.azNudeHubItems(
                 )
             }
             if (detail.allVideos.isEmpty()) {
-                item(key = "az_mov_videos_empty") {
+                item(key = "az_mov_videos_empty", contentType = "az_notice") {
                     EmptyAzNotice("No video clips available for this title.")
                 }
             } else {
@@ -351,6 +358,7 @@ fun LazyListScope.azNudeHubItems(
                 itemsIndexed(
                     items = videoRows,
                     key = { rIdx, row -> "az_mv_vrow_${rIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                    contentType = { _, _ -> "az_video_pair" },
                 ) { _, row ->
                     AzNudeVideoPairRow(
                         clips = row,
@@ -361,7 +369,7 @@ fun LazyListScope.azNudeHubItems(
                 }
             }
 
-            item(key = "az_mov_images_hdr") {
+            item(key = "az_mov_images_hdr", contentType = "az_section_hdr") {
                 SectionHeadingRow(
                     icon = Icons.Filled.Collections,
                     title = "Movie Photos (${detail.allImages.size})",
@@ -369,7 +377,7 @@ fun LazyListScope.azNudeHubItems(
                 )
             }
             if (detail.allImages.isEmpty()) {
-                item(key = "az_mov_images_empty") {
+                item(key = "az_mov_images_empty", contentType = "az_notice") {
                     EmptyAzNotice("No photos available for this title.")
                 }
             } else {
@@ -377,6 +385,7 @@ fun LazyListScope.azNudeHubItems(
                 itemsIndexed(
                     items = imageRows,
                     key = { rIdx, row -> "az_mv_irow_${rIdx}_${row.firstOrNull()?.fullUrl.orEmpty()}" },
+                    contentType = { _, _ -> "az_image_triple" },
                 ) { rowIdx, row ->
                     AzNudeImageTripleRow(
                         rowImages = row,
@@ -393,6 +402,7 @@ fun LazyListScope.azNudeHubItems(
             itemsIndexed(
                 items = detail.groups,
                 key = { gIdx, grp -> "az_mov_actress_${gIdx}_${grp.title}" },
+                contentType = { _, _ -> "az_group_card" },
             ) { _, group ->
                 AzNudeMovieCategoryCard(
                     group = group,
@@ -418,12 +428,13 @@ fun LazyListScope.azNudeHubItems(
         // ─── All Videos Grid Tab ───
         selectedTab == AzNudeHubTab.ALL_VIDEOS -> {
             if (detail.allVideos.isEmpty()) {
-                item(key = "az_allv_empty") { EmptyAzNotice("No videos found.") }
+                item(key = "az_allv_empty", contentType = "az_notice") { EmptyAzNotice("No videos found.") }
             } else {
                 val videoRows = detail.allVideos.chunked(2)
                 itemsIndexed(
                     items = videoRows,
                     key = { rIdx, row -> "az_all_vrow_${rIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                    contentType = { _, _ -> "az_video_pair" },
                 ) { _, row ->
                     AzNudeVideoPairRow(
                         clips = row,
@@ -438,12 +449,13 @@ fun LazyListScope.azNudeHubItems(
         // ─── All Images Grid Tab ───
         selectedTab == AzNudeHubTab.ALL_IMAGES -> {
             if (detail.allImages.isEmpty()) {
-                item(key = "az_alli_empty") { EmptyAzNotice("No images found.") }
+                item(key = "az_alli_empty", contentType = "az_notice") { EmptyAzNotice("No images found.") }
             } else {
                 val imageRows = detail.allImages.chunked(3)
                 itemsIndexed(
                     items = imageRows,
                     key = { rIdx, row -> "az_all_irow_${rIdx}_${row.firstOrNull()?.fullUrl.orEmpty()}" },
+                    contentType = { _, _ -> "az_image_triple" },
                 ) { rowIdx, row ->
                     AzNudeImageTripleRow(
                         rowImages = row,
@@ -512,16 +524,21 @@ private fun AzNudeActressPillCard(
                     .background(GlassColors.GlassFillStrong),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!celeb.photoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(celeb.photoUrl)
+                val celebPhoto = celeb.photoUrl
+                if (!celebPhoto.isNullOrBlank()) {
+                    val celebReq = remember(context, celebPhoto) {
+                        ImageRequest.Builder(context)
+                            .data(celebPhoto)
                             .size(120, 120)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(true)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(false)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = celebReq,
                         contentDescription = celeb.name,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -675,6 +692,7 @@ private fun AzNudeMovieCategoryCard(
                         itemsIndexed(
                             items = group.videos,
                             key = { idx, clip -> "az_grp_v_${idx}_${clip.id}" },
+                            contentType = { _, _ -> "az_video_card" },
                         ) { _, clip ->
                             AzNudeVideoCard(
                                 clip = clip,
@@ -746,6 +764,7 @@ private fun AzNudeMovieCategoryCard(
                         itemsIndexed(
                             items = group.images,
                             key = { idx, img -> "az_grp_i_${idx}_${img.fullUrl}" },
+                            contentType = { _, _ -> "az_photo_thumb" },
                         ) { idx, img ->
                             AzNudePhotoThumbCard(
                                 image = img,
@@ -900,15 +919,19 @@ private fun AzNudeVideoCard(
             contentAlignment = Alignment.Center,
         ) {
             if (clip.thumbUrl.isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val clipThumbReq = remember(context, clip.thumbUrl) {
+                    ImageRequest.Builder(context)
                         .data(clip.thumbUrl)
                         .size(360, 202)
+                        .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .crossfade(false)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = clipThumbReq,
                     contentDescription = clip.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -995,15 +1018,20 @@ private fun AzNudePhotoThumbCard(
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(image.thumbUrl.ifBlank { image.fullUrl })
+        val thumbUrl = image.thumbUrl.ifBlank { image.fullUrl }
+        val photoThumbReq = remember(context, thumbUrl) {
+            ImageRequest.Builder(context)
+                .data(thumbUrl)
                 .size(280, 340)
+                .precision(Precision.INEXACT)
                 .allowRgb565(true)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .crossfade(false)
-                .build(),
+                .build()
+        }
+        AsyncImage(
+            model = photoThumbReq,
             contentDescription = image.title,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
@@ -1037,17 +1065,23 @@ fun AzNudePhotoLightboxDialog(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 val img = images[page]
+                val fullUrl = img.fullUrl.ifBlank { img.thumbUrl }
+                val lightboxReq = remember(context, fullUrl) {
+                    ImageRequest.Builder(context)
+                        .data(fullUrl)
+                        .size(1280, 1280)
+                        .precision(Precision.INEXACT)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
+                }
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(img.fullUrl.ifBlank { img.thumbUrl })
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(false)
-                            .build(),
+                        model = lightboxReq,
                         contentDescription = img.title,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,

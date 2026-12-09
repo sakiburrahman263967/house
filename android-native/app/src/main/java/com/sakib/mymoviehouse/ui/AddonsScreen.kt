@@ -120,7 +120,11 @@ fun AddonsScreen(
 
         // Sub-Tab Selector
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AddonsTab.entries) { tab ->
+            items(
+                items = AddonsTab.entries,
+                key = { it.name },
+                contentType = { "addon_tab" },
+            ) { tab ->
                 val selected = state.activeTab == tab
                 if (selected) {
                     AccentPillButton(onClick = { viewModel.selectTab(tab) }) {
@@ -203,7 +207,7 @@ private fun StremioAddonsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Install Custom Addon Form
-        item(key = "install_custom_addon") {
+        item(key = "install_custom_addon", contentType = "addon_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Install Custom Stremio / Nuvio Addon", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -249,7 +253,7 @@ private fun StremioAddonsTab(
         }
 
         // Quick Install Presets
-        item(key = "addon_presets") {
+        item(key = "addon_presets", contentType = "addon_presets") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Quick Install Presets", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 PRESET_ADDONS.forEach { preset ->
@@ -300,7 +304,7 @@ private fun StremioAddonsTab(
         }
 
         // Installed Addons Header + Health Check
-        item(key = "installed_addons_header") {
+        item(key = "installed_addons_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -327,7 +331,11 @@ private fun StremioAddonsTab(
             }
         }
 
-        itemsIndexed(state.addons, key = { idx, it -> "add_${idx}_${it.id}" }) { _, addon ->
+        itemsIndexed(
+            items = state.addons,
+            key = { idx, it -> "add_${idx}_${it.id}" },
+            contentType = { _, _ -> "installed_addon_card" },
+        ) { _, addon ->
             InstalledAddonCard(
                 addon = addon,
                 health = state.healthMap[addon.id],
@@ -437,7 +445,7 @@ private fun CloudStreamTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Master Switch + Local Proxy Status
-        item(key = "cs_master") {
+        item(key = "cs_master", contentType = "cs_master_card") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = if (state.csMasterEnabled) GlassColors.Emerald.copy(alpha = 0.45f) else GlassColors.Rose.copy(alpha = 0.4f),
@@ -479,7 +487,7 @@ private fun CloudStreamTab(
         }
 
         // Preset Repositories
-        item(key = "cs_presets") {
+        item(key = "cs_presets", contentType = "cs_presets_card") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("1-Click BDIX & CloudStream Repos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 PRESET_CLOUDSTREAM_REPOS.forEach { preset ->
@@ -525,7 +533,7 @@ private fun CloudStreamTab(
         }
 
         // Custom Repo URL
-        item(key = "cs_custom_form") {
+        item(key = "cs_custom_form", contentType = "cs_custom_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Add Custom CloudStream Repo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -554,7 +562,11 @@ private fun CloudStreamTab(
         }
 
         // Installed Repos & Plugins
-        itemsIndexed(state.csRepos, key = { idx, it -> "csr_${idx}_${it.id}" }) { _, repo ->
+        itemsIndexed(
+            items = state.csRepos,
+            key = { idx, it -> "csr_${idx}_${it.id}" },
+            contentType = { _, _ -> "cs_repo_card" },
+        ) { _, repo ->
             CloudStreamRepoCard(
                 repo = repo,
                 isExpanded = state.expandedRepoId == repo.id,
@@ -736,7 +748,7 @@ private fun FtpAndEmbyTab(
         contentPadding = PaddingValues(bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "add_ftp_card") {
+        item(key = "add_ftp_card", contentType = "ftp_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Custom FTP / HTTP Directory Servers", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -769,7 +781,11 @@ private fun FtpAndEmbyTab(
             }
         }
 
-        itemsIndexed(state.ftpServers, key = { idx, it -> "ftp_${idx}_$it" }) { _, serverUrl ->
+        itemsIndexed(
+            items = state.ftpServers,
+            key = { idx, it -> "ftp_${idx}_$it" },
+            contentType = { _, _ -> "ftp_server_card" },
+        ) { _, serverUrl ->
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -792,7 +808,7 @@ private fun FtpAndEmbyTab(
             }
         }
 
-        item(key = "add_emby_card") {
+        item(key = "add_emby_card", contentType = "emby_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Emby Media Servers (X-Emby-Token)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -830,7 +846,11 @@ private fun FtpAndEmbyTab(
             }
         }
 
-        itemsIndexed(state.embyServers, key = { idx, it -> "emby_${idx}_${it.id}" }) { _, srv ->
+        itemsIndexed(
+            items = state.embyServers,
+            key = { idx, it -> "emby_${idx}_${it.id}" },
+            contentType = { _, _ -> "emby_server_card" },
+        ) { _, srv ->
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -877,7 +897,7 @@ private fun IptvPlaylistsTab(
         contentPadding = PaddingValues(bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "iptv_add_card") {
+        item(key = "iptv_add_card", contentType = "iptv_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Add IPTV Playlist", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -1004,7 +1024,7 @@ private fun IptvPlaylistsTab(
             }
         }
 
-        item(key = "iptv_list_header") {
+        item(key = "iptv_list_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1032,7 +1052,11 @@ private fun IptvPlaylistsTab(
             }
         }
 
-        items(state.iptvPlaylists, key = { it.id }) { pl ->
+        items(
+            items = state.iptvPlaylists,
+            key = { it.id },
+            contentType = { "iptv_playlist_card" },
+        ) { pl ->
             IptvPlaylistCard(
                 playlist = pl,
                 onToggle = { viewModel.toggleIptvPlaylist(pl.id) },

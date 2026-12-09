@@ -97,6 +97,8 @@ private data class ResourceSourceGroup(
     val streams: List<ResolvedStream>,
 )
 
+private val ResourceQualityFilterTags = listOf("All", "4K", "1080p", "720p")
+
 /**
  * UI3 — Consolidated Resources / Servers Box:
  * - Uses PlayerDesignTokens (#151922 Surface, #1D222D Elevated, #2A3040 Border, #FFB300 Amber, #29B6F6 Selected)
@@ -447,7 +449,11 @@ fun ResourceStreamsBox(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        items(listOf("All", "4K", "1080p", "720p")) { qTag ->
+                        items(
+                            items = ResourceQualityFilterTags,
+                            key = { "qtag_$it" },
+                            contentType = { "filter_chip" },
+                        ) { qTag ->
                             val active = qualityFilter == qTag
                             ResourceFilterChip(
                                 label = if (qTag == "All") "All (${sortedStreams.size})" else qTag,
@@ -457,7 +463,11 @@ fun ResourceStreamsBox(
                             )
                         }
 
-                        items(detectedLanguages, key = { "lang_$it" }) { lang ->
+                        items(
+                            items = detectedLanguages,
+                            key = { "lang_$it" },
+                            contentType = { "filter_chip" },
+                        ) { lang ->
                             val active = langFilter == lang
                             ResourceFilterChip(
                                 label = lang,
@@ -471,6 +481,7 @@ fun ResourceStreamsBox(
                             itemsIndexed(
                                 items = sourceGroups,
                                 key = { idx, grp -> "src_${idx}_${grp.key}" },
+                                contentType = { _, _ -> "source_chip" },
                             ) { _, grp ->
                                 val active = activeSourceKey == grp.key
                                 ResourceFilterChip(
@@ -635,7 +646,7 @@ fun ResourceStreamsBox(
                                     searchQuery.isBlank() && qualityFilter == "All" && langFilter == null
                                 ) {
                                     sourceGroups.forEachIndexed { grpIdx, grp ->
-                                        item(key = "grp_hdr_${grpIdx}_${grp.key}") {
+                                        item(key = "grp_hdr_${grpIdx}_${grp.key}", contentType = "source_group_hdr") {
                                             SourceGroupHeaderRow(
                                                 sourceName = grp.label,
                                                 count = grp.streams.size,
@@ -644,6 +655,7 @@ fun ResourceStreamsBox(
                                         itemsIndexed(
                                             items = grp.streams,
                                             key = { idx, st -> "rbx_grp_${grpIdx}_${idx}_${st.addonId}_${st.playableUrl}_${st.qualityBadge}" },
+                                            contentType = { _, _ -> "resource_stream_row" },
                                         ) { _, stream ->
                                             val isSelected = selectedStreamUrl != null && stream.playableUrl == selectedStreamUrl
                                             val dlItem = allDownloads.firstOrNull { it.streamUrl == stream.playableUrl || it.originalUrl == stream.rawUrl }
@@ -662,6 +674,7 @@ fun ResourceStreamsBox(
                                     itemsIndexed(
                                         items = displayedStreams,
                                         key = { idx, st -> "rbx_${idx}_${st.addonId}_${st.playableUrl}_${st.qualityBadge}" },
+                                        contentType = { _, _ -> "resource_stream_row" },
                                     ) { _, stream ->
                                         val isSelected = selectedStreamUrl != null && stream.playableUrl == selectedStreamUrl
                                         val dlItem = allDownloads.firstOrNull { it.streamUrl == stream.playableUrl || it.originalUrl == stream.rawUrl }
@@ -681,6 +694,7 @@ fun ResourceStreamsBox(
                                     itemsIndexed(
                                         items = failedSources,
                                         key = { idx, st -> "rbx_fail_${idx}_${st.id}" },
+                                        contentType = { _, _ -> "failed_source_row" },
                                     ) { _, failed ->
                                         FailedSourceRow(
                                             status = failed,

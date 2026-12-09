@@ -799,7 +799,7 @@ fun SettingsScreen(
 
             SettingsGroup.ADDONS_PROVIDERS -> {
                 // Addon Management entry (navigates to existing AddonsScreen)
-                item {
+                item(key = "addon_management_entry", contentType = "addon_management_entry") {
                     GlassPillButton(onClick = onOpenAddons) {
                         Text("Addon Management", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }

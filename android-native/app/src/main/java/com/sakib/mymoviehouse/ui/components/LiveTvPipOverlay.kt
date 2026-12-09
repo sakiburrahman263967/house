@@ -79,6 +79,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassColors
@@ -730,6 +731,7 @@ private fun ExpandedLiveInlineOverlay(
                 itemsIndexed(
                     items = relatedItems,
                     key = { idx, pair -> "rel_${idx}_${pair.second.id}" },
+                    contentType = { _, _ -> "pip_related_channel" },
                 ) { _, (origIdx, ch) ->
                     val isCurrent = origIdx == session.currentIndex
                     Row(
@@ -756,16 +758,21 @@ private fun ExpandedLiveInlineOverlay(
                                 .background(Color.Black.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (!ch.logo.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(ch.logo)
+                            val logoUrl = ch.logo
+                            if (!logoUrl.isNullOrBlank()) {
+                                val logoReq = remember(context, logoUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(logoUrl)
                                         .size(96, 96)
+                                        .precision(Precision.INEXACT)
                                         .allowRgb565(true)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
                                         .diskCachePolicy(CachePolicy.ENABLED)
                                         .crossfade(false)
-                                        .build(),
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = logoReq,
                                     contentDescription = ch.name,
                                     modifier = Modifier.fillMaxSize().padding(3.dp),
                                     contentScale = ContentScale.Fit,

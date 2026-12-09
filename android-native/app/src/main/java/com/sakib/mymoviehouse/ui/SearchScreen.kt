@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,12 +35,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +52,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.repository.SearchSourceState
 import com.sakib.mymoviehouse.data.repository.SearchSourceStatus
@@ -71,18 +78,36 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
 
-    val filteredResults = filterByMediaType(state.results, state.typeFilter)
-    val filteredSuggestions = filterByMediaType(state.liveSuggestions, state.typeFilter)
-    val trendingMovies = filterByMediaType(
-        state.suggestedTrending.filter { it.displayTitle.isNotBlank() },
-        state.typeFilter,
-    )
+    val filteredResults by remember(state.results, state.typeFilter) {
+        derivedStateOf { filterByMediaType(state.results, state.typeFilter) }
+    }
+    val filteredSuggestions by remember(state.liveSuggestions, state.typeFilter) {
+        derivedStateOf { filterByMediaType(state.liveSuggestions, state.typeFilter) }
+    }
+    val trendingMovies by remember(state.suggestedTrending, state.typeFilter) {
+        derivedStateOf {
+            filterByMediaType(
+                state.suggestedTrending.filter { it.displayTitle.isNotBlank() },
+                state.typeFilter,
+            )
+        }
+    }
 
-    val allCount = state.results.size
-    val movieCount = state.results.count { it.type.equals("movie", ignoreCase = true) }
-    val seriesCount = state.results.count { it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true) }
+    val allCount by remember(state.results) { derivedStateOf { state.results.size } }
+    val movieCount by remember(state.results) {
+        derivedStateOf { state.results.count { it.type.equals("movie", ignoreCase = true) } }
+    }
+    val seriesCount by remember(state.results) {
+        derivedStateOf {
+            state.results.count { it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true) }
+        }
+    }
 
-    val anySourceLoading = state.sourceStatuses.any { it.state == SearchSourceState.LOADING }
+    val anySourceLoading by remember(state.sourceStatuses) {
+        derivedStateOf { state.sourceStatuses.any { it.state == SearchSourceState.LOADING } }
+    }
+    val emptyGridState = rememberLazyGridState()
+    val resultsGridState = rememberLazyGridState()
 
     Column(
         modifier = modifier
@@ -145,11 +170,13 @@ fun SearchScreen(
 
         // Client-side Type Filter Pills (no network restart)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val pills = listOf(
-                Triple("all", "All", allCount),
-                Triple("movie", "Movies", movieCount),
-                Triple("series", "TV Series", seriesCount),
-            )
+            val pills = remember(allCount, movieCount, seriesCount) {
+                listOf(
+                    Triple("all", "All", allCount),
+                    Triple("movie", "Movies", movieCount),
+                    Triple("series", "TV Series", seriesCount),
+                )
+            }
             pills.forEach { (key, label, count) ->
                 val selected = state.typeFilter == key
                 val displayLabel = if (state.results.isNotEmpty()) "$label ($count)" else label
@@ -222,6 +249,7 @@ fun SearchScreen(
 
         if (state.query.isBlank()) {
             LazyVerticalGrid(
+                state = emptyGridState,
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -229,7 +257,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(bottom = 110.dp),
             ) {
                 if (!state.error.isNullOrBlank()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "empty_err", span = { GridItemSpan(maxLineSpan) }, contentType = "error_banner") {
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = 12.dp,
@@ -246,7 +274,7 @@ fun SearchScreen(
                 }
 
                 if (recentSearches.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "recent_searches", span = { GridItemSpan(maxLineSpan) }, contentType = "recent_searches") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -283,7 +311,7 @@ fun SearchScreen(
                 }
 
                 if (trendingMovies.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "trending_header", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                         Text(
                             "Suggested Movies & Series",
                             color = Color.White,
@@ -295,6 +323,7 @@ fun SearchScreen(
                     itemsIndexed(
                         items = trendingMovies,
                         key = { idx, it -> "trend_${idx}_${it.id}_${it.displayTitle}" },
+                        contentType = { _, _ -> "poster_card" },
                     ) { _, movie ->
                         PosterGlassCard(
                             meta = movie,
@@ -313,6 +342,7 @@ fun SearchScreen(
             )
         } else {
             LazyVerticalGrid(
+                state = resultsGridState,
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -320,7 +350,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(bottom = 110.dp),
             ) {
                 if (state.query.trim().length < 2) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "min_chars_hint", span = { GridItemSpan(maxLineSpan) }, contentType = "hint_card") {
                         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                             Text(
                                 text = "Type at least 2 characters for live suggestions and search.",
@@ -333,7 +363,7 @@ fun SearchScreen(
 
                 // Live Media Suggestions (up to 8, thumbnail + title + year + type; tap opens Details)
                 if (filteredSuggestions.isNotEmpty() && (!state.hasSubmittedSearch || filteredResults.isEmpty())) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "live_suggestions", span = { GridItemSpan(maxLineSpan) }, contentType = "suggestions_card") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Live Suggestions (${filteredSuggestions.size})",
@@ -360,7 +390,7 @@ fun SearchScreen(
                 }
 
                 if (filteredResults.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "results_header", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                         Text(
                             text = "Results (${filteredResults.size})",
                             color = Color.White,
@@ -372,6 +402,7 @@ fun SearchScreen(
                     itemsIndexed(
                         items = filteredResults,
                         key = { idx, it -> "sr_${idx}_${it.id}_${it.displayTitle}" },
+                        contentType = { _, _ -> "poster_card" },
                     ) { _, movie ->
                         PosterGlassCard(
                             meta = movie,
@@ -386,7 +417,7 @@ fun SearchScreen(
                     !state.isSuggesting &&
                     filteredSuggestions.isEmpty()
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "no_results_card", span = { GridItemSpan(maxLineSpan) }, contentType = "empty_card") {
                         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                             val msg = if (state.results.isNotEmpty()) {
                                 "No ${if (state.typeFilter == "movie") "Movies" else "TV Series"} matched \"${state.query}\" — tap All to view ${state.results.size} results."
@@ -411,6 +442,7 @@ private fun LiveSuggestionRow(
     meta: Meta,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
     val typeLabel = if (meta.type.equals("series", true) || meta.type.equals("tv", true)) "TV Series" else "Movie"
     val yearLabel = meta.displayYear.takeIf { it.isNotBlank() }
 
@@ -432,9 +464,21 @@ private fun LiveSuggestionRow(
                 .background(Color(0xFF151E2E)),
             contentAlignment = Alignment.Center,
         ) {
-            if (!meta.poster.isNullOrBlank()) {
+            val posterUrl = meta.poster
+            if (!posterUrl.isNullOrBlank()) {
+                val thumbRequest = remember(context, posterUrl) {
+                    ImageRequest.Builder(context)
+                        .data(posterUrl)
+                        .size(126, 180)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = meta.poster,
+                    model = thumbRequest,
                     contentDescription = meta.displayTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

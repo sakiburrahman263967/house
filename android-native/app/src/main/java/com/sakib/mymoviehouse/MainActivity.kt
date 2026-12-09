@@ -1,17 +1,10 @@
 package com.sakib.mymoviehouse
 
 import android.Manifest
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.AnimatorSet
-import android.animation.ObjectAnimator
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.Display
-import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -61,7 +53,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
-import com.sakib.mymoviehouse.startup.SplashGatePolicy
 import com.sakib.mymoviehouse.ui.AddonsScreen
 import com.sakib.mymoviehouse.ui.DownloadsScreen
 import com.sakib.mymoviehouse.ui.DUMMY_VIDEO_URL
@@ -74,7 +65,6 @@ import com.sakib.mymoviehouse.ui.SettingsScreen
 import com.sakib.mymoviehouse.ui.VideoPlayerScreen
 import com.sakib.mymoviehouse.ui.isImageDownloadItem
 import com.sakib.mymoviehouse.ui.components.AppNavTab
-import com.sakib.mymoviehouse.ui.components.BrandedSplashOverlay
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
 import com.sakib.mymoviehouse.ui.components.LivePipSession
 import com.sakib.mymoviehouse.ui.components.LiveTvPipOverlay
@@ -86,65 +76,14 @@ import com.sakib.mymoviehouse.viewmodel.HomeViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
 
         AppStartupCoordinator.startCoreStorageInit(applicationContext)
-        val isColdStartIntro = AppStartupCoordinator.consumeColdStartIntro(savedInstanceState != null)
-        val reducedMotion = AppStartupCoordinator.isReducedMotionEnabled(this)
-        AppStartupCoordinator.onSplashShown(isColdStartIntro)
-
-        splashScreen.setKeepOnScreenCondition { !AppStartupCoordinator.isAppReadyForSystemSplash() }
-        splashScreen.setOnExitAnimationListener { splashProvider ->
-            runCatching {
-                val targetView = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    splashProvider.view
-                } else {
-                    splashProvider.view
-                }
-                if (reducedMotion) {
-                    ObjectAnimator.ofFloat(targetView, View.ALPHA, 1f, 0f).apply {
-                        duration = 150L
-                        addListener(object : AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: Animator) {
-                                splashProvider.remove()
-                            }
-                            override fun onAnimationCancel(animation: Animator) {
-                                splashProvider.remove()
-                            }
-                        })
-                        start()
-                    }
-                } else {
-                    AnimatorSet().apply {
-                        playTogether(
-                            ObjectAnimator.ofFloat(targetView, View.ALPHA, 1f, 0f),
-                            ObjectAnimator.ofFloat(targetView, View.SCALE_X, 1f, 1.06f),
-                            ObjectAnimator.ofFloat(targetView, View.SCALE_Y, 1f, 1.06f),
-                        )
-                        duration = SplashGatePolicy.SYSTEM_SPLASH_EXIT_ANIM_MS
-                        interpolator = AccelerateDecelerateInterpolator()
-                        addListener(object : AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: Animator) {
-                                splashProvider.remove()
-                            }
-                            override fun onAnimationCancel(animation: Animator) {
-                                splashProvider.remove()
-                            }
-                        })
-                        start()
-                    }
-                }
-            }.onFailure {
-                runCatching { splashProvider.remove() }
-            }
-        }
 
         enableEdgeToEdge()
         enableHighRefreshRate120Hz()
         setContent {
             LiquidGlassTheme {
-                var showBrandedIntro by remember { mutableStateOf(isColdStartIntro) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val notifLauncher = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.RequestPermission(),
@@ -598,14 +537,6 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 16.dp, vertical = if (showBottomBar) 88.dp else 20.dp),
                         )
-
-                        if (showBrandedIntro) {
-                            BrandedSplashOverlay(
-                                reducedMotion = reducedMotion,
-                                onIntroFinished = { showBrandedIntro = false },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
                     }
                 }
             }
