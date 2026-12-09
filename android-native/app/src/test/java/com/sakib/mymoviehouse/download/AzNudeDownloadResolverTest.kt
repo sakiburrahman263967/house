@@ -64,7 +64,7 @@ class AzNudeDownloadResolverTest {
         assertTrue(plan.isDownloadable)
         assertTrue(plan.isHlsOnly)
         assertEquals(hlsOnly.playableUrl, plan.chosenStream?.playableUrl)
-        assertEquals("HLS -> MP4", plan.statusNote)
+        assertEquals("1080p HLS -> MP4 • cdn.aznude.com", plan.statusNote)
     }
 
     @Test

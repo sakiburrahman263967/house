@@ -24,7 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.lang.reflect.Proxy
 
 class NoAutoDeleteOnFailureTest {
 
@@ -231,20 +230,7 @@ class NoAutoDeleteOnFailureTest {
 
     @Test
     fun `aznude downloads with identical title and different urls produce unique filenames`() {
-        val fakeContext = Proxy.newProxyInstance(
-            Context::class.java.classLoader,
-            arrayOf(Context::class.java),
-        ) { _, method, _ ->
-            when (method.name) {
-                "getApplicationContext" -> null
-                "getExternalFilesDirs" -> arrayOf(tempDir)
-                "getExternalFilesDir" -> tempDir
-                "getFilesDir" -> tempDir
-                "getPackageName" -> "com.sakib.mymoviehouse"
-                else -> null
-            }
-        } as Context
-        val appCtx = object : ContextWrapper(fakeContext) {
+        val appCtx = object : ContextWrapper(null) {
             override fun getApplicationContext(): Context = this
             override fun getExternalFilesDirs(type: String?): Array<File?> = arrayOf(tempDir)
             override fun getExternalFilesDir(type: String?): File = tempDir
