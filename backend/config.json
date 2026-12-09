@@ -1,5 +1,5 @@
 {
-  "tmdbApiKey": "1cf50e6248dc270629e802686245c2c8",
+  "tmdbApiKey": "",
   "addons": [
     {
       "id": "tmdb-builtin",
