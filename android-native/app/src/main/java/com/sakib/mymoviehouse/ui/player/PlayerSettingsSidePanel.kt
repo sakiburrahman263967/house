@@ -715,14 +715,14 @@ fun PlayerSettingsSidePanel(
                                     selected = selectedVideoHeight <= 0,
                                     onClick = { onSelectVideoQuality(-1, -1) },
                                 )
-                                videoTracks.forEachIndexed { idx, t ->
-                                    val label = t.name?.takeIf { it.isNotBlank() }
-                                        ?: t.codec?.takeIf { it.isNotBlank() }
+                                videoTracks.forEachIndexed { idx, track ->
+                                    val label = track.name?.takeIf { name -> name.isNotBlank() }
+                                        ?: track.language?.takeIf { lang -> lang.isNotBlank() }
                                         ?: "Track ${idx + 1}"
                                     PanelChoiceChip(
                                         label = label,
-                                        selected = selectedVideoHeight == t.id,
-                                        onClick = { onSelectVideoQuality(t.id, t.id) },
+                                        selected = selectedVideoHeight == track.id,
+                                        onClick = { onSelectVideoQuality(track.id, track.id) },
                                     )
                                 }
                             }
