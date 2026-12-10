@@ -717,6 +717,7 @@ fun PlayerSettingsSidePanel(
                                 )
                                 videoTracks.forEachIndexed { idx, track ->
                                     val label = track.name?.takeIf { name -> name.isNotBlank() }
+                                        ?: track.language?.takeIf { lang -> lang.isNotBlank() }
                                         ?: "Track ${idx + 1}"
                                     PanelChoiceChip(
                                         label = label,
