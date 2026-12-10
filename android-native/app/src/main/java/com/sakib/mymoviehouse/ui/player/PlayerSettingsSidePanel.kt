@@ -207,6 +207,122 @@ fun PotAmberSlider(
     }
 }
 
+/**
+ * Pink seekbar matching the reference player UI: light-pink played fill,
+ * translucent pink buffered track, deep-purple remainder, small white pill thumb.
+ * Same tap/drag contract as [PotAmberSlider].
+ */
+@Composable
+fun PotPinkSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    bufferedFraction: Float = 0f,
+    abStartFrac: Float? = null,
+    abEndFrac: Float? = null,
+) {
+    val min = valueRange.start
+    val max = valueRange.endInclusive.coerceAtLeast(min + 0.0001f)
+    val fraction = ((value - min) / (max - min)).coerceIn(0f, 1f)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(min, max) {
+                detectTapGestures { pos ->
+                    val frac = (pos.x / widthPx).coerceIn(0f, 1f)
+                    latestOnChange(min + frac * (max - min))
+                    latestOnFinished?.invoke()
+                }
+            }
+            .pointerInput(min, max) {
+                detectDragGestures(
+                    onDragStart = { start ->
+                        val frac = (start.x / widthPx).coerceIn(0f, 1f)
+                        latestOnChange(min + frac * (max - min))
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        latestOnChange(min + frac * (max - min))
+                    },
+                    onDragEnd = { latestOnFinished?.invoke() },
+                    onDragCancel = { latestOnFinished?.invoke() },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(22.dp)) {
+            val trackHeightPx = 7.dp.toPx()
+            val centerY = size.height / 2f
+            val trackTop = centerY - trackHeightPx / 2f
+            val thumbRadius = 5.dp.toPx() // small pill thumb
+            val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
+            val thumbX = thumbRadius + usableWidth * fraction
+            val buffered = bufferedFraction.coerceIn(fraction, 1f)
+
+            // Deep-purple remainder track
+            drawRoundRect(
+                color = PlayerDesignTokens.PinkDeep,
+                topLeft = Offset(thumbRadius, trackTop),
+                size = Size(usableWidth, trackHeightPx),
+                cornerRadius = CornerRadius(trackHeightPx / 2f),
+            )
+            // Translucent pink buffered portion
+            if (buffered > fraction) {
+                drawRoundRect(
+                    color = PlayerDesignTokens.Pink.copy(alpha = 0.45f),
+                    topLeft = Offset(thumbRadius + usableWidth * fraction, trackTop),
+                    size = Size((usableWidth * (buffered - fraction)).coerceAtLeast(0f), trackHeightPx),
+                    cornerRadius = CornerRadius(trackHeightPx / 2f),
+                )
+            }
+            // Light-pink played fill
+            drawRoundRect(
+                color = PlayerDesignTokens.Pink,
+                topLeft = Offset(thumbRadius, trackTop),
+                size = Size((usableWidth * fraction).coerceAtLeast(0f), trackHeightPx),
+                cornerRadius = CornerRadius(trackHeightPx / 2f),
+            )
+
+            // Optional A-B loop tick markers
+            abStartFrac?.let { af ->
+                val ax = thumbRadius + usableWidth * af.coerceIn(0f, 1f)
+                drawRoundRect(
+                    color = PlayerDesignTokens.Blue,
+                    topLeft = Offset(ax - 2.dp.toPx(), centerY - 7.dp.toPx()),
+                    size = Size(4.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+            }
+            abEndFrac?.let { bf ->
+                val bx = thumbRadius + usableWidth * bf.coerceIn(0f, 1f)
+                drawRoundRect(
+                    color = PlayerDesignTokens.Danger,
+                    topLeft = Offset(bx - 2.dp.toPx(), centerY - 7.dp.toPx()),
+                    size = Size(4.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+            }
+
+            // Small white pill thumb
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(thumbX - 3.dp.toPx(), centerY - 8.dp.toPx()),
+                size = Size(6.dp.toPx(), 16.dp.toPx()),
+                cornerRadius = CornerRadius(3.dp.toPx()),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayerSettingsSidePanel(

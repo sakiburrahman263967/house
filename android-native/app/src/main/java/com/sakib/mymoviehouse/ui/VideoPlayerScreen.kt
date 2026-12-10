@@ -11,8 +11,12 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon as AndroidIcon
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.PixelCopy
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Rational
@@ -69,31 +73,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VolumeOff
@@ -119,6 +121,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -190,6 +193,7 @@ import com.sakib.mymoviehouse.ui.player.AudioEffectsHelper
 import com.sakib.mymoviehouse.ui.player.PlayerSettingsSidePanel
 import com.sakib.mymoviehouse.ui.player.PlayerSettingsTab
 import com.sakib.mymoviehouse.ui.player.PotAmberSlider
+import com.sakib.mymoviehouse.ui.player.PotPinkSlider
 import com.sakib.mymoviehouse.ui.player.PotExoAudioProcessor
 import com.sakib.mymoviehouse.ui.player.VideoColorEffectApplier
 import com.sakib.mymoviehouse.util.AppLogger
@@ -206,6 +210,9 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -381,6 +388,13 @@ fun VideoPlayerScreen(
     var overlayOriginX by remember { mutableFloatStateOf(0f) }
     var overlayOriginY by remember { mutableFloatStateOf(0f) }
     var overlayPopup by remember { mutableStateOf(PlayerOverlayPopup.NONE) }
+
+    // Reference-UI extras: controls lock, orientation toggle, screenshot, more-menu, clock/speed pill
+    var controlsLocked by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var clockTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var bufferedPositionMs by remember { mutableLongStateOf(0L) }
+    var videoSurfaceView by remember { mutableStateOf<android.view.View?>(null) }
 
     // PotPlayer OSD & Gesture HUD
     var osdMessage by remember { mutableStateOf<String?>(null) }
@@ -1278,6 +1292,41 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Screenshot: capture current video frame (PixelCopy on surface view, fallback draw-to-bitmap)
+    val captureScreenshot: () -> Unit = {
+        val view = videoSurfaceView
+        if (view == null || view.width <= 0 || view.height <= 0) {
+            showOsd("Screenshot unavailable")
+        } else {
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            val fallbackDraw: () -> Unit = {
+                runCatching {
+                    val canvas = android.graphics.Canvas(bmp)
+                    view.draw(canvas)
+                    saveScreenshotBitmap(context, bmp)
+                    showOsd("Screenshot saved")
+                }.onFailure { showOsd("Screenshot failed") }
+            }
+            val done = runCatching {
+                PixelCopy.request(
+                    view,
+                    android.graphics.Rect(0, 0, view.width, view.height),
+                    bmp,
+                    { result ->
+                        if (result == PixelCopy.SUCCESS) {
+                            saveScreenshotBitmap(context, bmp)
+                            showOsd("Screenshot saved")
+                        } else {
+                            fallbackDraw()
+                        }
+                    },
+                    android.os.Handler(android.os.Looper.getMainLooper()),
+                )
+            }.isSuccess
+            if (!done) fallbackDraw()
+        }
+    }
+
     // Preset / EQ Helpers (Single Source of Truth -> VideoEqState + PrefsStore)
     val persistEq: (VideoEqState) -> Unit = { st ->
         eqState = st
@@ -1577,6 +1626,29 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Clock pill ticker (wall-clock time shown in bottom info pill)
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockTickMs = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    // Buffered position poll for pink seekbar buffered track
+    LaunchedEffect(useLibVlc, vlcHolder, exoPlayer) {
+        while (true) {
+            bufferedPositionMs = if (useLibVlc) {
+                vlcHolder?.second?.buffering?.let { pct ->
+                    val len = vlcHolder.second.length
+                    if (len > 0L && pct > 0) (len * pct / 100L) else positionMs
+                } ?: positionMs
+            } else {
+                exoPlayer?.bufferedPosition?.takeIf { it > 0L } ?: positionMs
+            }
+            delay(1_000L)
+        }
+    }
+
     // Auto-hide controls after 3.6s — NEVER auto-hides while panel, popup, or compare is active
     LaunchedEffect(
         controlsVisible,
@@ -1586,6 +1658,8 @@ fun VideoPlayerScreen(
         volumePopupOpen,
         isComparing,
         overlayPopup,
+        showMoreMenu,
+        controlsLocked,
     ) {
         if (controlsVisible &&
             isPlaying &&
@@ -1593,7 +1667,9 @@ fun VideoPlayerScreen(
             !showSettingsPanel &&
             !volumePopupOpen &&
             !isComparing &&
-            overlayPopup == PlayerOverlayPopup.NONE
+            overlayPopup == PlayerOverlayPopup.NONE &&
+            !showMoreMenu &&
+            !controlsLocked
         ) {
             delay(3600)
             controlsVisible = false
@@ -1885,6 +1961,7 @@ fun VideoPlayerScreen(
                             // useTextureView = true enables GPU RenderEffect/ColorMatrix filtering
                             mp.attachViews(this, null, true, true)
                             vlcLayoutRef = this
+                            videoSurfaceView = this
                             VideoColorEffectApplier.applyToContainer(this, displayedEqState)
                         }
                     },
@@ -1912,6 +1989,7 @@ fun VideoPlayerScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
                             exoPlayerViewRef = this
+                            videoSurfaceView = this
                             VideoColorEffectApplier.applyToContainer(this, displayedEqState)
                         }
                     },
@@ -1919,6 +1997,7 @@ fun VideoPlayerScreen(
                         view.player = exoPlayer
                         view.resizeMode = resizeMode
                         exoPlayerViewRef = view
+                        videoSurfaceView = view
                         VideoColorEffectApplier.applyToContainer(view, displayedEqState)
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -1937,7 +2016,7 @@ fun VideoPlayerScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (controlsVisible) 136.dp else 32.dp, start = 24.dp, end = 24.dp)
+                    .padding(bottom = if (controlsVisible) 168.dp else 32.dp, start = 24.dp, end = 24.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black.copy(alpha = 0.80f))
                     .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -2186,7 +2265,7 @@ fun VideoPlayerScreen(
 
         // ─── UI1: PotPlayer Overlay (Top Gradient, Unobstructed Center Transport, Bottom Gradient + 44dp Chips) ───
         AnimatedVisibility(
-            visible = controlsVisible && playbackError == null && !isInPip && !showSettingsPanel && !activeIsEmbed,
+            visible = controlsVisible && playbackError == null && !isInPip && !showSettingsPanel && !activeIsEmbed && !controlsLocked,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize(),
@@ -2226,16 +2305,16 @@ fun VideoPlayerScreen(
                         )
                 )
 
-                // ─── Top Bar ───
+                // ─── Top Bar (reference UI: back round + title pill + round action buttons) ───
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Back (48dp round translucent)
                     OverlayRoundIconButton(
@@ -2245,157 +2324,49 @@ fun VideoPlayerScreen(
                         onClick = onBack,
                     )
 
-                    // POT Logo (40dp amber)
+                    // Title pill: filename/title • episode counter (1/6 style)
+                    val epCounter = remember(seriesEpisodes.size, currentEpisodeLabel, currentStreamTargetId) {
+                        if (seriesEpisodes.isNotEmpty()) {
+                            val curEp = parseEpisodeFromId(currentStreamTargetId)
+                                ?: parseEpisodeFromLabel(currentEpisodeLabel)
+                            val idx = seriesEpisodes.indexOfFirst { it.episodeNumber == curEp }
+                            if (idx >= 0) "${idx + 1}/${seriesEpisodes.size}" else null
+                        } else null
+                    }
+                    val engineTag = when {
+                        isLiveTv && useLibVlc -> "LIVE • VLC"
+                        isLiveTv -> "LIVE TV"
+                        useLibVlc -> "LibVLC HW"
+                        activeStreamUrl.contains(".m3u8", true) -> "HLS • Exo"
+                        else -> "ExoPlayer"
+                    }
+                    val pillText = buildString {
+                        append(currentTitle)
+                        if (!epCounter.isNullOrBlank()) append(" • $epCounter")
+                        if (activeQualityBadge.isNotBlank()) append(" • $activeQualityBadge")
+                        append(" • $engineTag")
+                    }
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(PlayerDesignTokens.Amber),
-                        contentAlignment = Alignment.Center,
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(PlayerDesignTokens.TranslucentRound)
+                            .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
-                            text = "POT",
-                            color = PlayerDesignTokens.OnAmber,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-
-                    // Title (20sp semibold) + Subtitle (13sp: source amber, then quality, size, engine gray)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = currentTitle,
+                            text = pillText,
                             color = PlayerDesignTokens.TextPrimary,
-                            fontSize = PlayerDesignTokens.TitleFontSize,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val engineTag = when {
-                            isLiveTv && useLibVlc -> "LIVE • VLC"
-                            isLiveTv -> "LIVE TV"
-                            useLibVlc -> "LibVLC HW"
-                            activeStreamUrl.contains(".m3u8", true) -> "HLS • Exo"
-                            else -> "ExoPlayer"
-                        }
-                        val restMeta = listOfNotNull(
-                            activeQualityBadge.takeIf { it.isNotBlank() },
-                            activeSizeBadge?.takeIf { it.isNotBlank() },
-                            engineTag,
-                        ).joinToString(" • ")
-
-                        val subtitleAnnotated = buildAnnotatedString {
-                            if (activeServerLabel.isNotBlank()) {
-                                withStyle(SpanStyle(color = PlayerDesignTokens.Amber, fontWeight = FontWeight.SemiBold)) {
-                                    append(activeServerLabel)
-                                }
-                                if (restMeta.isNotBlank()) {
-                                    withStyle(SpanStyle(color = PlayerDesignTokens.TextSecondary)) {
-                                        append(" • $restMeta")
-                                    }
-                                }
-                            } else {
-                                withStyle(SpanStyle(color = PlayerDesignTokens.TextSecondary)) {
-                                    append(restMeta)
-                                }
-                            }
-                        }
-                        Text(
-                            text = subtitleAnnotated,
-                            fontSize = PlayerDesignTokens.CaptionFontSize,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    // Next Episode / Episodes chips (for series)
-                    if (isSeries) {
-                        if (nextEpisode != null) {
-                            Surface(
-                                onClick = { switchToEpisode(nextEpisode) },
-                                shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                color = PlayerDesignTokens.AmberTint,
-                                border = BorderStroke(1.dp, PlayerDesignTokens.Amber),
-                                modifier = Modifier.height(44.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(Icons.Filled.SkipNext, null, tint = PlayerDesignTokens.Amber, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "Next Ep",
-                                        color = PlayerDesignTokens.Amber,
-                                        fontSize = PlayerDesignTokens.ChipFontSize,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                        Surface(
-                            onClick = { openSettingsAt(PlayerSettingsTab.EPISODES) },
-                            shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = PlayerDesignTokens.TranslucentRound,
-                            border = BorderStroke(1.dp, PlayerDesignTokens.Border),
-                            modifier = Modifier.height(44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                Text(
-                                    text = "Episodes",
-                                    color = PlayerDesignTokens.TextPrimary,
-                                    fontSize = PlayerDesignTokens.ChipFontSize,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-
-                    // Server (N) chip (Amber outline)
-                    if (!isLiveTv && sortedStreams.isNotEmpty()) {
-                        Surface(
-                            onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
-                            shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = PlayerDesignTokens.TranslucentRound,
-                            border = BorderStroke(1.dp, PlayerDesignTokens.Amber),
-                            modifier = Modifier.height(44.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Filled.Dns, null, tint = PlayerDesignTokens.Amber, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "Server (${sortedStreams.size})",
-                                    color = PlayerDesignTokens.Amber,
-                                    fontSize = PlayerDesignTokens.ChipFontSize,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-
-                    if (isLiveTv && liveChannels.isNotEmpty() && onSelectLiveChannel != null) {
-                        Surface(
-                            onClick = { overlayPopup = PlayerOverlayPopup.CHANNELS },
-                            shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = PlayerDesignTokens.TranslucentRound,
-                            border = BorderStroke(1.dp, PlayerDesignTokens.Danger),
-                            modifier = Modifier.height(44.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.LiveTv, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(16.dp))
-                                Text("Channels", color = PlayerDesignTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    // External Player (48dp)
+                    // Cast / External (round)
                     OverlayRoundIconButton(
                         icon = Icons.Filled.OpenInNew,
                         contentDescription = "External Player",
@@ -2404,72 +2375,168 @@ fun VideoPlayerScreen(
                         onClick = launchExternalPlayer,
                     )
 
-                    // PiP (48dp)
+                    // Engine toggle pill (HW+ style)
+                    Surface(
+                        onClick = { switchEngineKeepingPosition(!useLibVlc) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = PlayerDesignTokens.TranslucentRound,
+                        border = BorderStroke(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f)),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                            Text(
+                                text = if (useLibVlc) "HW+" else "Exo",
+                                color = PlayerDesignTokens.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    // HDR / EQ toggle (round) — opens Video EQ
+                    val eqActiveTop = !eqState.isNeutral || eqState.presetId != "normal"
                     OverlayRoundIconButton(
-                        icon = Icons.Filled.PictureInPictureAlt,
-                        contentDescription = "Picture in Picture",
+                        icon = Icons.Filled.ColorLens,
+                        contentDescription = "Video EQ / HDR",
                         size = 48.dp,
-                        tint = PlayerDesignTokens.TextPrimary,
-                        onClick = {
-                            controlsVisible = false
-                            runCatching {
-                                val builder = PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
-                                if (isLiveTv && liveChannels.size > 1) {
-                                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                                    val actions = mutableListOf<RemoteAction>()
-                                    if (onPrevChannel != null) {
-                                        val pi = PendingIntent.getBroadcast(
-                                            context,
-                                            101,
-                                            Intent("com.sakib.mymoviehouse.PIP_PREV_CH").setPackage(context.packageName),
-                                            flags,
-                                        )
-                                        actions.add(
-                                            RemoteAction(
-                                                AndroidIcon.createWithResource(context, android.R.drawable.ic_media_previous),
-                                                "Prev Channel",
-                                                "Previous Live Channel",
-                                                pi,
-                                            )
-                                        )
-                                    }
-                                    if (onNextChannel != null) {
-                                        val pi = PendingIntent.getBroadcast(
-                                            context,
-                                            102,
-                                            Intent("com.sakib.mymoviehouse.PIP_NEXT_CH").setPackage(context.packageName),
-                                            flags,
-                                        )
-                                        actions.add(
-                                            RemoteAction(
-                                                AndroidIcon.createWithResource(context, android.R.drawable.ic_media_next),
-                                                "Next Channel",
-                                                "Next Live Channel",
-                                                pi,
-                                            )
-                                        )
-                                    }
-                                    if (actions.isNotEmpty()) builder.setActions(actions)
-                                }
-                                activity?.enterPictureInPictureMode(builder.build())
-                            }
-                        },
+                        tint = if (eqActiveTop) PlayerDesignTokens.Amber else PlayerDesignTokens.TextPrimary,
+                        containerColor = if (eqActiveTop) PlayerDesignTokens.AmberTint else PlayerDesignTokens.TranslucentRound,
+                        borderColor = if (eqActiveTop) PlayerDesignTokens.Amber.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                        onClick = { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) },
                     )
 
-                    // Settings gear (48dp amber tint)
+                    // Audio (round)
+                    val effAudioTop = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc)
                     OverlayRoundIconButton(
-                        icon = Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        icon = Icons.Filled.Audiotrack,
+                        contentDescription = "Audio",
                         size = 48.dp,
-                        tint = PlayerDesignTokens.Amber,
-                        containerColor = PlayerDesignTokens.AmberTint,
-                        borderColor = PlayerDesignTokens.Amber.copy(alpha = 0.7f),
-                        onClick = { openSettingsAt(settingsTab) },
+                        tint = if (effAudioTop != "normal") PlayerDesignTokens.Amber else PlayerDesignTokens.TextPrimary,
+                        containerColor = if (effAudioTop != "normal") PlayerDesignTokens.AmberTint else PlayerDesignTokens.TranslucentRound,
+                        borderColor = if (effAudioTop != "normal") PlayerDesignTokens.Amber.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                        onClick = { openSettingsAt(PlayerSettingsTab.AUDIO) },
                     )
+
+                    // Subtitles (round)
+                    val subActiveTop = subtitleEnabled && (externalSubtitles.isNotEmpty() || customCues.isNotEmpty())
+                    OverlayRoundIconButton(
+                        icon = Icons.Filled.Subtitles,
+                        contentDescription = "Subtitles",
+                        size = 48.dp,
+                        tint = if (subActiveTop) PlayerDesignTokens.Amber else PlayerDesignTokens.TextPrimary,
+                        containerColor = if (subActiveTop) PlayerDesignTokens.AmberTint else PlayerDesignTokens.TranslucentRound,
+                        borderColor = if (subActiveTop) PlayerDesignTokens.Amber.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                        onClick = { openSettingsAt(PlayerSettingsTab.SUBTITLES) },
+                    )
+
+                    // More (round) — PiP, Servers, Episodes, Settings, Screenshot
+                    Box {
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "More",
+                            size = 48.dp,
+                            tint = PlayerDesignTokens.TextPrimary,
+                            onClick = { showMoreMenu = !showMoreMenu },
+                        )
+                        AnimatedVisibility(
+                            visible = showMoreMenu,
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(150)),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
+                                color = PlayerDesignTokens.Surface.copy(alpha = 0.96f),
+                                border = BorderStroke(1.dp, PlayerDesignTokens.Border),
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.width(220.dp),
+                            ) {
+                                Column(modifier = Modifier.padding(6.dp)) {
+                                    MoreMenuRow(Icons.Filled.PictureInPictureAlt, "Picture in Picture") {
+                                        showMoreMenu = false
+                                        controlsVisible = false
+                                        runCatching {
+                                            val builder = PictureInPictureParams.Builder()
+                                                .setAspectRatio(Rational(16, 9))
+                                            if (isLiveTv && liveChannels.size > 1) {
+                                                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                                val actions = mutableListOf<RemoteAction>()
+                                                if (onPrevChannel != null) {
+                                                    val pi = PendingIntent.getBroadcast(
+                                                        context,
+                                                        101,
+                                                        Intent("com.sakib.mymoviehouse.PIP_PREV_CH").setPackage(context.packageName),
+                                                        flags,
+                                                    )
+                                                    actions.add(
+                                                        RemoteAction(
+                                                            AndroidIcon.createWithResource(context, android.R.drawable.ic_media_previous),
+                                                            "Prev Channel",
+                                                            "Previous Live Channel",
+                                                            pi,
+                                                        )
+                                                    )
+                                                }
+                                                if (onNextChannel != null) {
+                                                    val pi = PendingIntent.getBroadcast(
+                                                        context,
+                                                        102,
+                                                        Intent("com.sakib.mymoviehouse.PIP_NEXT_CH").setPackage(context.packageName),
+                                                        flags,
+                                                    )
+                                                    actions.add(
+                                                        RemoteAction(
+                                                            AndroidIcon.createWithResource(context, android.R.drawable.ic_media_next),
+                                                            "Next Channel",
+                                                            "Next Live Channel",
+                                                            pi,
+                                                        )
+                                                    )
+                                                }
+                                                if (actions.isNotEmpty()) builder.setActions(actions)
+                                            }
+                                            activity?.enterPictureInPictureMode(builder.build())
+                                        }
+                                    }
+                                    if (!isLiveTv && sortedStreams.isNotEmpty()) {
+                                        MoreMenuRow(Icons.Filled.Dns, "Servers (${sortedStreams.size})") {
+                                            showMoreMenu = false
+                                            openSettingsAt(PlayerSettingsTab.SERVERS)
+                                        }
+                                    }
+                                    if (isSeries) {
+                                        MoreMenuRow(Icons.Filled.LiveTv, "Episodes") {
+                                            showMoreMenu = false
+                                            openSettingsAt(PlayerSettingsTab.EPISODES)
+                                        }
+                                        if (nextEpisode != null) {
+                                            MoreMenuRow(Icons.Filled.SkipNext, "Next Episode") {
+                                                showMoreMenu = false
+                                                switchToEpisode(nextEpisode)
+                                            }
+                                        }
+                                    }
+                                    if (isLiveTv && liveChannels.isNotEmpty() && onSelectLiveChannel != null) {
+                                        MoreMenuRow(Icons.Filled.LiveTv, "Channels (${liveChannels.size})") {
+                                            showMoreMenu = false
+                                            overlayPopup = PlayerOverlayPopup.CHANNELS
+                                        }
+                                    }
+                                    MoreMenuRow(Icons.Filled.CameraAlt, "Screenshot") {
+                                        showMoreMenu = false
+                                        captureScreenshot()
+                                    }
+                                    MoreMenuRow(Icons.Filled.Settings, "Settings") {
+                                        showMoreMenu = false
+                                        openSettingsAt(settingsTab)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // ─── Center Transport Controls (exact middle, non-scrolling, scales cleanly for portrait/landscape) ───
+                // ─── Center Transport (reference UI: 3 translucent circles — prev / play-pause / next) ───
                 BoxWithConstraints(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -2478,132 +2545,118 @@ fun VideoPlayerScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     val compactTransport = maxWidth < 460.dp
-                    val outerBtnSize = if (compactTransport) 40.dp else 52.dp
-                    val stepBtnSize = if (compactTransport) 46.dp else 60.dp
-                    val playBtnSize = if (compactTransport) 68.dp else 92.dp
-                    val gapSize = if (compactTransport) 6.dp else 10.dp
+                    val sideBtnSize = if (compactTransport) 56.dp else 72.dp
+                    val playBtnSize = if (compactTransport) 72.dp else 92.dp
+                    val gapSize = if (compactTransport) 14.dp else 22.dp
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(gapSize),
                     ) {
-                        if (!isLiveTv) {
-                            // Stop
-                            OverlayRoundIconButton(
-                                icon = Icons.Filled.Stop,
-                                contentDescription = "Stop",
-                                size = outerBtnSize,
-                                iconSize = if (compactTransport) 20.dp else 24.dp,
-                                onClick = stopPlayback,
-                            )
-                            // Rewind / Prev Frame
-                            OverlayRoundIconButton(
-                                icon = Icons.Filled.FastRewind,
-                                contentDescription = "Rewind / Step Back",
-                                size = stepBtnSize,
-                                iconSize = if (compactTransport) 22.dp else 26.dp,
-                                onClick = { stepFrame(-1) },
+                        // Left: prev chapter / prev channel / -10s (long-press: frame step back)
+                        Box(
+                            modifier = Modifier
+                                .size(sideBtnSize)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.38f))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                .pointerInput(isLiveTv, positionMs) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            when {
+                                                isLiveTv && onPrevChannel != null -> onPrevChannel()
+                                                isSeries -> {
+                                                    val prevEp = seriesEpisodes.firstOrNull { ep ->
+                                                        val curEp = parseEpisodeFromId(currentStreamTargetId)
+                                                            ?: parseEpisodeFromLabel(currentEpisodeLabel)
+                                                        ep.episodeNumber == (curEp ?: 0) - 1 && ep.seasonNumber == selectedPlayerSeason
+                                                    }
+                                                    if (prevEp != null) switchToEpisode(prevEp)
+                                                    else {
+                                                        seekToMs(positionMs - 10_000L)
+                                                        showOsd("Seek -10s")
+                                                    }
+                                                }
+                                                else -> {
+                                                    seekToMs(positionMs - 10_000L)
+                                                    showOsd("Seek -10s")
+                                                }
+                                            }
+                                        },
+                                        onLongPress = { if (!isLiveTv) stepFrame(-1) },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = "Previous",
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(if (compactTransport) 26.dp else 32.dp),
                             )
                         }
 
-                    if (isLiveTv && onPrevChannel != null) {
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.SkipPrevious,
-                            contentDescription = "Previous Channel",
-                            size = stepBtnSize,
-                            iconSize = if (compactTransport) 24.dp else 28.dp,
-                            onClick = onPrevChannel,
-                        )
-                    } else {
-                        // Back 10
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.Replay10,
-                            contentDescription = "Back 10s",
-                            size = stepBtnSize,
-                            iconSize = if (compactTransport) 24.dp else 30.dp,
-                            onClick = {
-                                seekToMs(positionMs - 10_000L)
-                                showOsd("Seek -10s")
-                            },
-                        )
-                    }
-
-                    // Play/Pause amber with glow
-                    Box(
-                        modifier = Modifier
-                            .size(playBtnSize)
-                            .shadow(
-                                elevation = 18.dp,
-                                shape = CircleShape,
-                                ambientColor = PlayerDesignTokens.Amber,
-                                spotColor = PlayerDesignTokens.Amber,
+                        // Center: play / pause (translucent dark circle, white icon)
+                        Box(
+                            modifier = Modifier
+                                .size(playBtnSize)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .clickable(onClick = togglePlayPause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(if (compactTransport) 36.dp else 46.dp),
                             )
-                            .clip(CircleShape)
-                            .background(PlayerDesignTokens.Amber)
-                            .border(2.dp, Color.White.copy(alpha = 0.40f), CircleShape)
-                            .clickable(onClick = togglePlayPause),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = PlayerDesignTokens.OnAmber,
-                            modifier = Modifier.size(if (compactTransport) 34.dp else 44.dp),
-                        )
-                    }
+                        }
 
-                    if (isLiveTv && onNextChannel != null) {
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.SkipNext,
-                            contentDescription = "Next Channel",
-                            size = stepBtnSize,
-                            iconSize = if (compactTransport) 24.dp else 28.dp,
-                            onClick = onNextChannel,
-                        )
-                    } else {
-                        // Forward 10
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.Forward10,
-                            contentDescription = "Forward 10s",
-                            size = stepBtnSize,
-                            iconSize = if (compactTransport) 24.dp else 30.dp,
-                            onClick = {
-                                val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-                                seekToMs((positionMs + 10_000L).coerceAtMost(maxDur))
-                                showOsd("Seek +10s")
-                            },
-                        )
-                    }
-
-                    if (!isLiveTv) {
-                        // Fast-forward / Next Frame
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.FastForward,
-                            contentDescription = "Fast-forward / Step Forward",
-                            size = stepBtnSize,
-                            iconSize = if (compactTransport) 22.dp else 26.dp,
-                            onClick = { stepFrame(1) },
-                        )
-                        // Stop
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.Stop,
-                            contentDescription = "Stop",
-                            size = outerBtnSize,
-                            iconSize = if (compactTransport) 20.dp else 24.dp,
-                            onClick = stopPlayback,
-                        )
-                    }
+                        // Right: next chapter / next channel / +10s (long-press: frame step forward)
+                        Box(
+                            modifier = Modifier
+                                .size(sideBtnSize)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.38f))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                .pointerInput(isLiveTv, positionMs, durationMs) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            when {
+                                                isLiveTv && onNextChannel != null -> onNextChannel()
+                                                isSeries && nextEpisode != null -> switchToEpisode(nextEpisode)
+                                                else -> {
+                                                    val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                                                    seekToMs((positionMs + 10_000L).coerceAtMost(maxDur))
+                                                    showOsd("Seek +10s")
+                                                }
+                                            }
+                                        },
+                                        onLongPress = { if (!isLiveTv) stepFrame(1) },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = "Next",
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(if (compactTransport) 26.dp else 32.dp),
+                            )
+                        }
                     }
                 }
 
-                // ─── Bottom Controls (Time row + 5dp Seekbar + Non-Scrolling Wrapped Feature Chips) ───
+                // ─── Bottom Controls (reference UI: chapter pills + icon row + pink seekbar) ───
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
                         .onGloballyPositioned { coords ->
                             bottomDeckTopPx = coords.boundsInRoot().top
                         },
@@ -2612,146 +2665,111 @@ fun VideoPlayerScreen(
                     val currentShown = if (isScrubbing) scrubPositionMs else positionMs
                     val tabularStyle = TextStyle(fontFeatureSettings = "tnum")
 
-                    // Time row (current left, total right, 15sp tabular numbers)
+                    // Chapter pills row: Prev Chapter | Console | ... | Crop | Next Chapter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = when {
-                                isLiveTv -> "LIVE"
-                                showRemaining -> "-${formatDuration((durationMs - currentShown).coerceAtLeast(0L))}"
-                                else -> formatDuration(currentShown)
-                            },
-                            color = if (showRemaining) PlayerDesignTokens.Amber else PlayerDesignTokens.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = tabularStyle,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !isLiveTv) { showRemaining = !showRemaining }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
-
-                        Text(
-                            text = if (isLiveTv) activeQualityBadge else formatDuration(durationMs),
-                            color = PlayerDesignTokens.TextSecondary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            style = tabularStyle,
-                        )
-                    }
-
-                    // Full-width 5dp Seekbar (Amber progress, White 18dp thumb w/ amber halo, A-B markers)
-                    if (!isLiveTv) {
-                        val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
-                        val aFrac = if (durationMs > 0L) loopStartMs?.let { it.toFloat() / sliderMax } else null
-                        val bFrac = if (durationMs > 0L) loopEndMs?.let { it.toFloat() / sliderMax } else null
-
-                        PotAmberSlider(
-                            value = currentShown.toFloat().coerceIn(0f, sliderMax),
-                            valueRange = 0f..sliderMax,
-                            onValueChange = { newVal ->
-                                isScrubbing = true
-                                scrubPositionMs = newVal.toLong()
-                            },
-                            onValueChangeFinished = {
-                                seekToMs(scrubPositionMs)
-                                isScrubbing = false
-                            },
-                            thumbHaloAlpha = 0.34f,
-                            abStartFrac = aFrac,
-                            abEndFrac = bFrac,
-                        )
-                    }
-
-                    // Non-scrolling wrapped grid/row of compact feature chips
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (!isLiveTv) {
-                            BottomBarChip(
-                                icon = Icons.Filled.Dns,
-                                label = "Sources (${sortedStreams.size})",
-                                active = showSettingsPanel && settingsTab == PlayerSettingsTab.SERVERS,
-                                onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isSeries) {
+                                val prevEpPill = seriesEpisodes.firstOrNull { ep ->
+                                    val curEp = parseEpisodeFromId(currentStreamTargetId)
+                                        ?: parseEpisodeFromLabel(currentEpisodeLabel)
+                                    ep.episodeNumber == (curEp ?: 0) - 1 && ep.seasonNumber == selectedPlayerSeason
+                                }
+                                ChapterPill(
+                                    label = "Prev Chapter",
+                                    enabled = prevEpPill != null,
+                                    onClick = { prevEpPill?.let(switchToEpisode) },
+                                )
+                            }
+                            ChapterPill(
+                                label = "Console",
+                                enabled = true,
+                                onClick = { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) },
                             )
                         }
-
-                        val eqActive = !eqState.isNeutral || eqState.presetId != "normal"
-                        BottomBarChip(
-                            icon = Icons.Filled.ColorLens,
-                            label = "EQ",
-                            active = eqActive,
-                            onClick = { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) },
-                        )
-
-                        val effectiveAudioMode = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc)
-                        BottomBarChip(
-                            icon = Icons.Filled.Audiotrack,
-                            label = if (effectiveAudioMode != "normal") "Audio • ${effectiveAudioMode.uppercase(Locale.US)}" else "Audio",
-                            active = effectiveAudioMode != "normal",
-                            onClick = { openSettingsAt(PlayerSettingsTab.AUDIO) },
-                        )
-
-                        val subActive = subtitleEnabled && (externalSubtitles.isNotEmpty() || customCues.isNotEmpty())
-                        BottomBarChip(
-                            icon = Icons.Filled.Subtitles,
-                            label = if (externalSubtitles.isNotEmpty()) "CC (${externalSubtitles.size})" else "CC",
-                            active = subActive,
-                            onClick = { openSettingsAt(PlayerSettingsTab.SUBTITLES) },
-                        )
-
-                        if (!useLibVlc && exoPlayer != null) {
-                            val hasVariants = exoPlayer.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.length > 1 }
-                            if (hasVariants) {
-                                BottomBarChip(
-                                    icon = Icons.Filled.HighQuality,
-                                    label = if (selectedVideoHeight <= 0) "Auto" else "${selectedVideoHeight}p",
-                                    active = selectedVideoHeight > 0,
-                                    onClick = {
-                                        vpSectionExpanded["vp_fit_speed"] = true
-                                        PrefsStore.setSectionExpanded("vp_fit_speed", true)
-                                        openSettingsAt(PlayerSettingsTab.VIDEO_EQ)
-                                    },
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChapterPill(
+                                label = "Crop",
+                                enabled = true,
+                                onClick = {
+                                    aspectIndex = (aspectIndex + 1) % ASPECT_MODES.size
+                                    showOsd("Fit: ${ASPECT_MODES[aspectIndex]}")
+                                },
+                            )
+                            if (isSeries && nextEpisode != null) {
+                                ChapterPill(
+                                    label = "Next Chapter",
+                                    enabled = true,
+                                    onClick = { switchToEpisode(nextEpisode) },
                                 )
                             }
                         }
+                    }
 
-                        BottomBarChip(
-                            icon = Icons.Filled.AspectRatio,
-                            label = ASPECT_MODES[aspectIndex],
-                            active = aspectIndex != 0,
+                    // Icon row: lock | rotate | speed | A-B | clock pill | part pill | ... | screenshot | fullscreen
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Lock controls
+                        OverlayRoundIconButton(
+                            icon = if (controlsLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = if (controlsLocked) "Unlock controls" else "Lock controls",
+                            size = 48.dp,
+                            tint = if (controlsLocked) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (controlsLocked) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (controlsLocked) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
                             onClick = {
-                                aspectIndex = (aspectIndex + 1) % ASPECT_MODES.size
-                                showOsd("Fit: ${ASPECT_MODES[aspectIndex]}")
+                                controlsLocked = !controlsLocked
+                                showOsd(if (controlsLocked) "Controls locked" else "Controls unlocked")
                             },
                         )
 
-                        if (!isLiveTv) {
-                            BottomBarChip(
-                                icon = Icons.Filled.Speed,
-                                label = "${playbackSpeed}x",
-                                active = playbackSpeed != 1.0f,
-                                onClick = {
-                                    vpSectionExpanded["vp_fit_speed"] = true
-                                    PrefsStore.setSectionExpanded("vp_fit_speed", true)
-                                    openSettingsAt(PlayerSettingsTab.VIDEO_EQ)
-                                },
-                            )
+                        // Rotate orientation
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.ScreenRotation,
+                            contentDescription = "Rotate",
+                            size = 48.dp,
+                            onClick = {
+                                activity?.let { act ->
+                                    act.requestedOrientation = if (act.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                    } else {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    }
+                                }
+                            },
+                        )
 
-                            val abActive = loopStartMs != null || loopEndMs != null
-                            BottomBarChip(
+                        // Speed cycle
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.Speed,
+                            contentDescription = "Speed ${playbackSpeed}x",
+                            size = 48.dp,
+                            tint = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                            onClick = {
+                                val idx = SPEED_OPTIONS.indexOf(playbackSpeed).let { if (it < 0) 2 else it }
+                                playbackSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+                                showOsd("Speed: ${playbackSpeed}x")
+                            },
+                        )
+
+                        // A-B loop
+                        if (!isLiveTv) {
+                            val abActiveIcon = loopStartMs != null || loopEndMs != null
+                            OverlayRoundIconButton(
                                 icon = Icons.Filled.Repeat,
-                                label = when {
-                                    loopStartMs != null && loopEndMs != null -> "A-B ON"
-                                    loopStartMs != null -> "A Set"
-                                    else -> "A-B"
-                                },
-                                active = abActive,
+                                contentDescription = "A-B Loop",
+                                size = 48.dp,
+                                tint = if (abActiveIcon) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                                containerColor = if (abActiveIcon) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                                borderColor = if (abActiveIcon) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
                                 onClick = {
                                     vpSectionExpanded["vp_ab_loop"] = true
                                     PrefsStore.setSectionExpanded("vp_ab_loop", true)
@@ -2760,37 +2778,170 @@ fun VideoPlayerScreen(
                             )
                         }
 
-                        BottomBarChip(
-                            icon = if (isMuted || volumePct == 0) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                            label = if (isMuted) "Muted" else "Vol $volumePct%",
-                            active = volumePopupOpen || volumePct > 100 || isMuted,
+                        // Clock + speed + percent pill
+                        val clockText = remember(clockTickMs) {
+                            SimpleDateFormat("h:mm a", Locale.US).format(Date(clockTickMs))
+                        }
+                        val pctShown = if (durationMs > 0L) ((currentShown * 100L) / durationMs).toInt() else 0
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(PlayerDesignTokens.TranslucentRound)
+                                .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.Brightness6, null, tint = PlayerDesignTokens.Pink, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "$clockText • ${playbackSpeed}x | $pctShown%",
+                                    color = PlayerDesignTokens.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = tabularStyle,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        // Part / episode pill (pink time)
+                        val partLabel = remember(currentEpisodeLabel, seriesEpisodes.size) {
+                            val epNum = parseEpisodeFromLabel(currentEpisodeLabel)
+                                ?: parseEpisodeFromId(currentStreamTargetId)
+                            if (epNum != null) "Part %02d".format(epNum) else "Part 01"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(PlayerDesignTokens.TranslucentRound)
+                                .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = formatDuration(currentShown),
+                                    color = PlayerDesignTokens.Pink,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = tabularStyle,
+                                )
+                                Text(
+                                    text = "• $partLabel",
+                                    color = PlayerDesignTokens.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        // Volume (opens anchored popup)
+                        Box(
                             modifier = Modifier.onGloballyPositioned { coords ->
-                                val rect = coords.boundsInRoot()
-                                volumeChipCenterX = rect.center.x
+                                volumeChipCenterX = coords.boundsInRoot().center.x
                             },
-                            onClick = {
-                                volumePopupOpen = !volumePopupOpen
-                            },
+                        ) {
+                            OverlayRoundIconButton(
+                                icon = if (isMuted || volumePct == 0) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                contentDescription = "Volume",
+                                size = 48.dp,
+                                tint = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                                containerColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                                borderColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                                onClick = { volumePopupOpen = !volumePopupOpen },
+                            )
+                        }
+
+                        // Sources
+                        if (!isLiveTv && sortedStreams.isNotEmpty()) {
+                            OverlayRoundIconButton(
+                                icon = Icons.Filled.Dns,
+                                contentDescription = "Sources (${sortedStreams.size})",
+                                size = 48.dp,
+                                onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
+                            )
+                        }
+
+                        // Screenshot
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.CameraAlt,
+                            contentDescription = "Screenshot",
+                            size = 48.dp,
+                            onClick = captureScreenshot,
                         )
 
-                        BottomBarChip(
-                            icon = Icons.Filled.SwapHoriz,
-                            label = if (useLibVlc) "Exo" else "VLC",
-                            active = false,
-                            onClick = {
-                                volumePopupOpen = false
-                                switchEngineKeepingPosition(!useLibVlc)
-                            },
-                        )
-
-                        BottomBarChip(
+                        // Fullscreen toggle
+                        OverlayRoundIconButton(
                             icon = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            label = if (isFullscreen) "Exit" else "Full",
-                            active = isFullscreen,
+                            contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                            size = 48.dp,
+                            tint = if (isFullscreen) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (isFullscreen) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (isFullscreen) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
                             onClick = {
                                 volumePopupOpen = false
                                 isFullscreen = !isFullscreen
                             },
+                        )
+                    }
+
+                    // Seekbar row: current time | pink slider | remaining/total time
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                isLiveTv -> "LIVE"
+                                showRemaining -> "-${formatDuration((durationMs - currentShown).coerceAtLeast(0L))}"
+                                else -> formatDuration(currentShown)
+                            },
+                            color = if (showRemaining) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = tabularStyle,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isLiveTv) { showRemaining = !showRemaining }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+
+                        if (!isLiveTv) {
+                            val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
+                            val aFrac = if (durationMs > 0L) loopStartMs?.let { it.toFloat() / sliderMax } else null
+                            val bFrac = if (durationMs > 0L) loopEndMs?.let { it.toFloat() / sliderMax } else null
+                            val bufferedFrac = if (durationMs > 0L) {
+                                (bufferedPositionMs.toFloat() / sliderMax).coerceIn(0f, 1f)
+                            } else 0f
+
+                            PotPinkSlider(
+                                value = currentShown.toFloat().coerceIn(0f, sliderMax),
+                                valueRange = 0f..sliderMax,
+                                onValueChange = { newVal ->
+                                    isScrubbing = true
+                                    scrubPositionMs = newVal.toLong()
+                                },
+                                onValueChangeFinished = {
+                                    seekToMs(scrubPositionMs)
+                                    isScrubbing = false
+                                },
+                                bufferedFraction = bufferedFrac,
+                                abStartFrac = aFrac,
+                                abEndFrac = bFrac,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
+                        Text(
+                            text = if (isLiveTv) activeQualityBadge else formatDuration(durationMs),
+                            color = PlayerDesignTokens.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = tabularStyle,
                         )
                     }
                 }
@@ -2907,8 +3058,30 @@ fun VideoPlayerScreen(
             }
         }
 
+        // ─── Locked controls indicator (tap to unlock) ───
+        if (controlsLocked && !isInPip && playbackError == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 16.dp)
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(PlayerDesignTokens.PinkTint)
+                    .border(1.dp, PlayerDesignTokens.Pink.copy(alpha = 0.7f), CircleShape)
+                    .clickable {
+                        controlsLocked = false
+                        controlsVisible = true
+                        showOsd("Controls unlocked")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Lock, "Unlock controls", tint = PlayerDesignTokens.Pink, modifier = Modifier.size(22.dp))
+            }
+        }
+
         // ─── Unified Compact Top Controls when playing a Web Embed stream ───
-        if (activeIsEmbed && playbackError == null && !isInPip && !showSettingsPanel) {
+        if (activeIsEmbed && playbackError == null && !isInPip && !showSettingsPanel && !controlsLocked) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -3328,6 +3501,62 @@ private fun OverlayRoundIconButton(
 }
 
 @Composable
+private fun ChapterPill(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(22.dp),
+        color = PlayerDesignTokens.TranslucentRound,
+        border = BorderStroke(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f)),
+        modifier = Modifier.height(44.dp).alpha(if (enabled) 1f else 0.45f),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+            Text(
+                text = label,
+                color = PlayerDesignTokens.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreMenuRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, null, tint = PlayerDesignTokens.TextPrimary, modifier = Modifier.size(20.dp))
+            Text(
+                text = label,
+                color = PlayerDesignTokens.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun BottomBarChip(
     icon: ImageVector,
     label: String,
@@ -3396,6 +3625,31 @@ private fun ErrorActionChip(
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+}
+
+private fun saveScreenshotBitmap(ctx: Context, bmp: Bitmap) {
+    try {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "MMH_$stamp.jpg"
+        val values = android.content.ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MyMovieHouse")
+            }
+        }
+        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        if (uri != null) {
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+        } else {
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MyMovieHouse")
+            dir.mkdirs()
+            FileOutputStream(File(dir, name)).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
+        }
+    } catch (_: Exception) {
     }
 }
 
@@ -3498,6 +3752,11 @@ private fun parseSeasonFromId(id: String?): Int? {
         (clean.startsWith("tmdb:") || clean.startsWith("mb:") || clean.startsWith("dr:")) && parts.size >= 4 -> parts[2].toIntOrNull()
         else -> null
     }
+}
+
+private fun parseEpisodeFromLabel(label: String?): Int? {
+    val m = Regex("""^S\d+E(\d+)""", RegexOption.IGNORE_CASE).find(label.orEmpty().trim()) ?: return null
+    return m.groupValues[1].toIntOrNull()
 }
 
 private fun parseEpisodeFromId(id: String?): Int? {

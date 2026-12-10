@@ -30,6 +30,11 @@ object PlayerDesignTokens {
     val SuccessSelected = Blue
     val Danger = Color(0xFFFF5C7A)
 
+    // Pink accent (reference player UI: seekbar fill, buffered track, active time)
+    val Pink = Color(0xFFF48FB1)
+    val PinkDeep = Color(0xFF8E24AA)
+    val PinkTint = Pink.copy(alpha = 0.16f)
+
     // Derived Tints
     val AmberTint = Amber.copy(alpha = 0.16f)
     val AmberTintStrong = Amber.copy(alpha = 0.24f)
