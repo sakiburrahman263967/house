@@ -2125,7 +2125,7 @@ fun VideoPlayerScreen(
                             tint = PlayerDesignTokens.TextPrimary,
                             onClick = { showMoreMenu = !showMoreMenu },
                         )
-                        this@Box.AnimatedVisibility(
+                        AnimatedVisibility(
                             visible = showMoreMenu,
                             enter = fadeIn(tween(150)),
                             exit = fadeOut(tween(150)),
