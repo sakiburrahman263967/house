@@ -247,6 +247,8 @@ fun HomeScreen(
         }
 
         // Main Content Area
+        val homeListState = rememberLazyListState()
+
         when (val s = state) {
             is HomeUiState.Loading -> {
                 Box(
@@ -278,7 +280,6 @@ fun HomeScreen(
             }
 
             is HomeUiState.Success -> {
-                val homeListState = rememberLazyListState()
                 LazyColumn(
                     state = homeListState,
                     modifier = Modifier.fillMaxSize(),
