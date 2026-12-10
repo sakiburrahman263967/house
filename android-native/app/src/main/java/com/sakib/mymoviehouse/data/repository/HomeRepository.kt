@@ -1390,7 +1390,7 @@ open class HomeRepository {
             if (inspectable.isNotEmpty()) {
                 onStreamsBatch?.invoke(inspectable)
             }
-            return@coroutineScope inspectable
+            return@supervisorScope inspectable
         }
 
         val isSeries = type.equals("series", true) || type.equals("tv", true)

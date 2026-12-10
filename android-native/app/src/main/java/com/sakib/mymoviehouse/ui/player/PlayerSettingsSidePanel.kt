@@ -695,7 +695,8 @@ fun PlayerSettingsSidePanel(
                             }
                         }
 
-                        // Stream Quality (HLS adaptive variants exposed as LibVLC video tracks)
+                        // Stream Quality (HLS adaptive variants exposed as LibVLC video tracks).
+                        // LibVLC Media.Track has no width/height fields, so label by track name/codec.
                         val videoTracks = vlcPlayer?.videoTracks?.toList().orEmpty()
                         if (videoTracks.size > 1) {
                             Spacer(Modifier.height(4.dp))
@@ -714,15 +715,15 @@ fun PlayerSettingsSidePanel(
                                     selected = selectedVideoHeight <= 0,
                                     onClick = { onSelectVideoQuality(-1, -1) },
                                 )
-                                videoTracks.forEach { t ->
-                                    val h = t.height
-                                    if (h > 0) {
-                                        PanelChoiceChip(
-                                            label = "${h}p",
-                                            selected = selectedVideoHeight == h,
-                                            onClick = { onSelectVideoQuality(t.id, h) },
-                                        )
-                                    }
+                                videoTracks.forEachIndexed { idx, t ->
+                                    val label = t.name?.takeIf { it.isNotBlank() }
+                                        ?: t.codec?.takeIf { it.isNotBlank() }
+                                        ?: "Track ${idx + 1}"
+                                    PanelChoiceChip(
+                                        label = label,
+                                        selected = selectedVideoHeight == t.id,
+                                        onClick = { onSelectVideoQuality(t.id, t.id) },
+                                    )
                                 }
                             }
                         }

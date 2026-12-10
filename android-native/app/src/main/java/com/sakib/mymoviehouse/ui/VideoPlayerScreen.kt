@@ -16,7 +16,6 @@ import android.graphics.drawable.Icon as AndroidIcon
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.view.PixelCopy
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Rational
@@ -1098,38 +1097,20 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Screenshot: capture current video frame (PixelCopy on surface view, fallback draw-to-bitmap)
+    // Screenshot: capture current video frame via draw-to-bitmap on the VLC layout.
+    // (PixelCopy needs a SurfaceView; LibVLC renders into VLCVideoLayout, so draw fallback is used.)
     val captureScreenshot: () -> Unit = {
-        val view = videoSurfaceView
+        val view: android.view.View? = videoSurfaceView
         if (view == null || view.width <= 0 || view.height <= 0) {
             showOsd("Screenshot unavailable")
         } else {
-            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            val fallbackDraw: () -> Unit = {
-                runCatching {
-                    val canvas = android.graphics.Canvas(bmp)
-                    view.draw(canvas)
-                    saveScreenshotBitmap(context, bmp)
-                    showOsd("Screenshot saved")
-                }.onFailure { showOsd("Screenshot failed") }
-            }
-            val done = runCatching {
-                PixelCopy.request(
-                    view,
-                    android.graphics.Rect(0, 0, view.width, view.height),
-                    bmp,
-                    { result ->
-                        if (result == PixelCopy.SUCCESS) {
-                            saveScreenshotBitmap(context, bmp)
-                            showOsd("Screenshot saved")
-                        } else {
-                            fallbackDraw()
-                        }
-                    },
-                    android.os.Handler(android.os.Looper.getMainLooper()),
-                )
-            }.isSuccess
-            if (!done) fallbackDraw()
+            val bmp: Bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            runCatching {
+                val canvas = android.graphics.Canvas(bmp)
+                view.draw(canvas)
+                saveScreenshotBitmap(context, bmp)
+                showOsd("Screenshot saved")
+            }.onFailure { showOsd("Screenshot failed") }
         }
     }
 
@@ -1367,13 +1348,18 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Buffered position poll for pink seekbar buffered track
+    // Buffered position poll for pink seekbar buffered track.
+    // LibVLC MediaPlayer has no `buffering` property; approximate buffered position
+    // from playback position while playing (seekbar buffered track follows playhead).
     LaunchedEffect(vlcHolder) {
         while (true) {
-            bufferedPositionMs = vlcHolder?.second?.buffering?.let { pct ->
-                val len = vlcHolder.second.length
-                if (len > 0L && pct > 0) (len * pct / 100L) else positionMs
-            } ?: positionMs
+            val mp = vlcHolder?.second
+            bufferedPositionMs = if (mp != null && mp.isPlaying) {
+                val t: Long = mp.time
+                if (t > 0L) t else positionMs
+            } else {
+                positionMs
+            }
             delay(1_000L)
         }
     }
@@ -2143,7 +2129,7 @@ fun VideoPlayerScreen(
                             visible = showMoreMenu,
                             enter = fadeIn(tween(150)),
                             exit = fadeOut(tween(150)),
-                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp),
+                            modifier = Modifier.padding(top = 56.dp),
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
