@@ -415,14 +415,19 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 AppLogger.trailer("fetching trailer title='$cleanTitle' id=${currentMeta?.imdbId ?: currentId} year=${year?.take(4)} season=$seasonNumber")
 
                 val metaCandidates = extractMetaTrailerFallbacks(currentMeta?.safeTrailers.orEmpty(), cleanTitle)
-                val timedOutcome = withTimeoutOrNull(8_000L) {
-                    // Priority 1: meta.trailers from Cinemeta/addons (ytId/url/source)
-                    // Priority 2: YouTubio addon search (title + "official trailer")
-                    // Priority 3: YouTube search fallback for titles without IMDb ID
-                    val ytOutcome = runCatching {
-                        YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
-                    }.getOrNull()
-                    metaCandidates to ytOutcome
+                // Priority 1: addon meta already has a trailer — resolve it
+                // immediately without waiting on the network (YouTubio) call.
+                val timedOutcome = if (metaCandidates.isNotEmpty()) {
+                        metaCandidates to null
+                } else {
+                        withTimeoutOrNull(8_000L) {
+                        // Priority 2: YouTubio addon search (title + "official trailer")
+                        // Priority 3: YouTube search fallback for titles without IMDb ID
+                        val ytOutcome = runCatching {
+                            YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
+                        }.getOrNull()
+                        metaCandidates to ytOutcome
+                        }
                 }
 
                 val exactCandidates = timedOutcome?.first ?: metaCandidates
