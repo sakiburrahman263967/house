@@ -72,11 +72,15 @@ fun CleanEmbedWebView(
     onTryNextSource: (() -> Unit)? = null,
     onProgressChanged: ((Int) -> Unit)? = null,
     onLoadingStateChanged: ((Boolean) -> Unit)? = null,
+    onDirectMediaCaptured: ((mediaUrl: String, mediaHeaders: Map<String, String>) -> Unit)? = null,
+    lightTheme: Boolean = true,
 ) {
+    val palette = PlayerDesignTokens.palette(lightTheme)
     val context = LocalContext.current
     var loadProgress by remember(url) { mutableIntStateOf(0) }
     var pageError by remember(url) { mutableStateOf<String?>(null) }
     var lastLoadedKey by remember { mutableStateOf("") }
+    val reportedMediaUrls = remember(url) { hashSetOf<String>() }
 
     val openInBrowser: () -> Unit = {
         runCatching {
@@ -138,6 +142,23 @@ fun CleanEmbedWebView(
                                     "utf-8",
                                     ByteArrayInputStream(ByteArray(0)),
                                 )
+                            }
+                            if (onDirectMediaCaptured != null &&
+                                (reqUrl.startsWith("http://", true) || reqUrl.startsWith("https://", true))
+                            ) {
+                                val lower = reqUrl.lowercase()
+                                val isDirectMedia = Regex("\\.(m3u8|mp4|mpd|mkv|webm)(\\?.*|#.*)?$").containsMatchIn(lower) ||
+                                    lower.contains("/master.m3u8") ||
+                                    lower.contains("/index.m3u8") ||
+                                    lower.contains("/playlist.m3u8")
+                                if (isDirectMedia && synchronized(reportedMediaUrls) { reportedMediaUrls.add(reqUrl) }) {
+                                    val reqHeaders = buildMap {
+                                        putAll(headers)
+                                        request?.requestHeaders?.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) put(k, v) }
+                                        if (!containsKey("Referer")) put("Referer", url)
+                                    }
+                                    view?.post { onDirectMediaCaptured(reqUrl, reqHeaders) }
+                                }
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
@@ -214,8 +235,8 @@ fun CleanEmbedWebView(
         if (loadProgress in 1..99) {
             LinearProgressIndicator(
                 progress = { loadProgress / 100f },
-                color = PlayerDesignTokens.Amber,
-                trackColor = Color.White.copy(alpha = 0.15f),
+                color = palette.Amber,
+                trackColor = palette.TrackInactive,
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter),
@@ -226,19 +247,19 @@ fun CleanEmbedWebView(
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .background(PlayerDesignTokens.Surface.copy(alpha = 0.85f), RoundedCornerShape(PlayerDesignTokens.RadiusCard))
+                    .background(palette.Surface.copy(alpha = 0.94f), RoundedCornerShape(PlayerDesignTokens.RadiusCard))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CircularProgressIndicator(
-                    color = PlayerDesignTokens.Amber,
+                    color = palette.Amber,
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.5.dp,
                 )
                 Text(
                     text = "Loading clean embed player...",
-                    color = PlayerDesignTokens.TextPrimary,
+                    color = palette.TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -251,24 +272,24 @@ fun CleanEmbedWebView(
                     .align(Alignment.Center)
                     .padding(24.dp),
                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-                color = PlayerDesignTokens.Surface,
-                border = BorderStroke(1.dp, PlayerDesignTokens.Danger.copy(alpha = 0.65f)),
+                color = palette.Surface,
+                border = BorderStroke(1.dp, palette.Danger.copy(alpha = 0.65f)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(Icons.Filled.ErrorOutline, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Filled.ErrorOutline, null, tint = palette.Danger, modifier = Modifier.size(28.dp))
                     Text(
                         text = pageError ?: "No playable video loaded on embed page",
-                        color = PlayerDesignTokens.TextPrimary,
+                        color = palette.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Try the next source or open this page in your browser.",
-                        color = PlayerDesignTokens.TextSecondary,
+                        color = palette.TextSecondary,
                         fontSize = 12.sp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -276,31 +297,31 @@ fun CleanEmbedWebView(
                             Surface(
                                 onClick = onTryNextSource,
                                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                color = PlayerDesignTokens.Amber,
+                                color = palette.Amber,
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Filled.SkipNext, null, tint = PlayerDesignTokens.OnAmber, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.SkipNext, null, tint = palette.OnAmber, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text("Try next source", color = PlayerDesignTokens.OnAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Try next source", color = palette.OnAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                         Surface(
                             onClick = openInBrowser,
                             shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = PlayerDesignTokens.SurfaceElevated,
-                            border = BorderStroke(1.dp, PlayerDesignTokens.Border),
+                            color = palette.SurfaceElevated,
+                            border = BorderStroke(1.dp, palette.Border),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.OpenInBrowser, null, tint = PlayerDesignTokens.TextPrimary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.OpenInBrowser, null, tint = palette.TextPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Open in browser", color = PlayerDesignTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Open in browser", color = palette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -320,17 +341,17 @@ fun CleanEmbedWebView(
                 Surface(
                     onClick = onTryNextSource,
                     shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                    color = PlayerDesignTokens.Amber,
+                    color = palette.Amber,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(Icons.Filled.SkipNext, null, tint = PlayerDesignTokens.OnAmber, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Filled.SkipNext, null, tint = palette.OnAmber, modifier = Modifier.size(15.dp))
                         Text(
                             text = "Try next source",
-                            color = PlayerDesignTokens.OnAmber,
+                            color = palette.OnAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -342,18 +363,18 @@ fun CleanEmbedWebView(
             Surface(
                 onClick = openInBrowser,
                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                color = PlayerDesignTokens.Surface.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, PlayerDesignTokens.Border),
+                color = palette.Surface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, palette.Border),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(Icons.Filled.OpenInBrowser, null, tint = PlayerDesignTokens.TextPrimary, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Filled.OpenInBrowser, null, tint = palette.TextPrimary, modifier = Modifier.size(15.dp))
                     Text(
                         text = "Open in browser",
-                        color = PlayerDesignTokens.TextPrimary,
+                        color = palette.TextPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

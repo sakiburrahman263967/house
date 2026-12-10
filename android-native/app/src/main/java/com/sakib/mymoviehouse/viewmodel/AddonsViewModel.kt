@@ -1,5 +1,7 @@
 package com.sakib.mymoviehouse.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
@@ -12,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.CloudStreamRepo
 import com.sakib.mymoviehouse.data.model.EmbyServerConfig
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
+import com.sakib.mymoviehouse.data.remote.CloudStreamVotingApi
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +56,13 @@ data class AddonsUiState(
     val loadingCs3Key: String? = null,
     val localProxyUrl: String = LocalCloudstreamProxy.baseUrl,
     val isLocalProxyRunning: Boolean = LocalCloudstreamProxy.isRunning,
+    val pluginVotes: Map<String, Int> = emptyMap(),
+    val votedUrls: Set<String> = emptySet(),
+    val votingUrl: String? = null,
+    val outdatedCs3Keys: Set<String> = emptySet(),
+    val installedCs3Versions: Map<String, Int> = emptyMap(),
+    val jsDelivrMirrorEnabled: Boolean = false,
+    val isBatchCs3Running: Boolean = false,
     // IPTV
     val iptvPlaylists: List<IptvPlaylist> = emptyList(),
 )
@@ -94,17 +104,23 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                     val c = async { runCatching { repository.fetchCloudStreamRepos() }.getOrNull() }
                     h.await() to c.await()
                 }
+                val csReposList = cs?.repos ?: emptyList()
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     addons = addons,
                     healthMap = health.associateBy { it.id },
                     ftpServers = ftp,
                     embyServers = emby,
-                    csRepos = cs?.repos ?: emptyList(),
+                    csRepos = csReposList,
                     csMasterEnabled = cs?.masterEnabled ?: true,
                     loadedCs3Keys = repository.getLoadedCs3Keys(),
                     localProxyUrl = LocalCloudstreamProxy.baseUrl,
                     isLocalProxyRunning = LocalCloudstreamProxy.isRunning,
+                    pluginVotes = CloudStreamVotingApi.getCachedVotesMap(),
+                    votedUrls = repository.getVotedCs3UrlsForRepos(csReposList),
+                    outdatedCs3Keys = repository.getOutdatedCs3Keys(csReposList),
+                    installedCs3Versions = repository.getInstalledCs3Versions(),
+                    jsDelivrMirrorEnabled = repository.isJsDelivrMirrorEnabled(),
                     iptvPlaylists = iptv,
                 )
             } catch (e: Exception) {
@@ -290,9 +306,12 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
     }
 
     fun toggleExpandedRepo(repoId: String) {
-        _uiState.value = _uiState.value.copy(
-            expandedRepoId = if (_uiState.value.expandedRepoId == repoId) null else repoId
-        )
+        val nextExpanded = if (_uiState.value.expandedRepoId == repoId) null else repoId
+        _uiState.value = _uiState.value.copy(expandedRepoId = nextExpanded)
+        if (nextExpanded != null) {
+            val repo = _uiState.value.csRepos.firstOrNull { it.id == nextExpanded } ?: return
+            loadVotesForRepo(repo)
+        }
     }
 
     fun onCsPluginSearchChanged(q: String) {
@@ -317,12 +336,49 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         }
     }
 
-    fun installOrUnloadCs3Plugin(plugin: CloudStreamPlugin) {
+    fun refreshCloudStreamRepos() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
+            runCatching { repository.refreshCloudStreamRepos() }
+                .onSuccess { res ->
+                    _uiState.value = _uiState.value.copy(
+                        isBatchCs3Running = false,
+                        csRepos = res.repos,
+                        outdatedCs3Keys = repository.getOutdatedCs3Keys(res.repos),
+                        installedCs3Versions = repository.getInstalledCs3Versions(),
+                        votedUrls = repository.getVotedCs3UrlsForRepos(res.repos),
+                        statusMessage = "Refreshed ${res.repos.size} CloudStream repositories.",
+                        isError = false,
+                    )
+                }
+                .onFailure { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isBatchCs3Running = false,
+                        statusMessage = ApiErrorParser.format(e, "Failed to refresh CloudStream repos"),
+                        isError = true,
+                    )
+                }
+        }
+    }
+
+    fun toggleJsDelivrMirror() {
+        val next = !repository.isJsDelivrMirrorEnabled()
+        repository.setJsDelivrMirrorEnabled(next)
+        _uiState.value = _uiState.value.copy(
+            jsDelivrMirrorEnabled = next,
+            statusMessage = if (next) "jsDelivr CDN mirror prioritized for GitHub repos & .cs3 plugins." else "Direct raw.githubusercontent.com downloads enabled (with jsDelivr fallback).",
+            isError = false,
+        )
+    }
+
+    fun installOrUnloadCs3Plugin(plugin: CloudStreamPlugin, forceUpdate: Boolean = false) {
         val key = plugin.pluginKey
-        if (_uiState.value.loadedCs3Keys.contains(key)) {
+        if (!forceUpdate && _uiState.value.loadedCs3Keys.contains(key)) {
             repository.unloadCs3Plugin(key)
             _uiState.value = _uiState.value.copy(
                 loadedCs3Keys = repository.getLoadedCs3Keys(),
+                outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
+                installedCs3Versions = repository.getInstalledCs3Versions(),
                 statusMessage = "Unloaded .cs3 extension: ${plugin.name}",
                 isError = false,
             )
@@ -334,16 +390,124 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                 statusMessage = null,
                 isError = false,
             )
-            val info = repository.loadCs3Plugin(plugin)
+            val info = repository.loadCs3Plugin(plugin, forceUpdate = forceUpdate)
             _uiState.value = _uiState.value.copy(
                 loadingCs3Key = null,
                 loadedCs3Keys = repository.getLoadedCs3Keys(),
+                outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
+                installedCs3Versions = repository.getInstalledCs3Versions(),
                 statusMessage = if (info.error == null) {
-                    "Loaded .cs3 via DexClassLoader: ${info.name} (${info.apiCount} providers)"
+                    val verb = if (forceUpdate) "Updated" else "Loaded"
+                    "$verb .cs3 v${info.version.coerceAtLeast(1)}: ${info.name} (${info.apiCount} providers)"
                 } else {
                     "${info.name}: ${info.error}"
                 },
                 isError = info.error != null,
+            )
+        }
+    }
+
+    fun updateAllOutdatedCs3() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
+            val res = repository.updateAllOutdatedCs3()
+            _uiState.value = _uiState.value.copy(
+                isBatchCs3Running = false,
+                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
+                installedCs3Versions = repository.getInstalledCs3Versions(),
+                statusMessage = when {
+                    res.succeeded == 0 && res.failed == 0 -> "All installed .cs3 plugins are already up to date."
+                    res.failed == 0 -> "Updated ${res.succeeded} outdated .cs3 plugin(s)."
+                    else -> "Updated ${res.succeeded}, failed ${res.failed}: ${res.errors.firstOrNull().orEmpty()}"
+                },
+                isError = res.failed > 0 && res.succeeded == 0,
+            )
+        }
+    }
+
+    fun downloadMissingCs3InRepo(repoId: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
+            val res = repository.downloadMissingCs3InRepo(repoId)
+            _uiState.value = _uiState.value.copy(
+                isBatchCs3Running = false,
+                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
+                installedCs3Versions = repository.getInstalledCs3Versions(),
+                statusMessage = when {
+                    res.succeeded == 0 && res.failed == 0 -> "No missing enabled .cs3 plugins left in this repository."
+                    res.failed == 0 -> "Downloaded & loaded ${res.succeeded} .cs3 extension(s)."
+                    else -> "Loaded ${res.succeeded}, ${res.failed} failed (${res.errors.firstOrNull().orEmpty()})"
+                },
+                isError = res.failed > 0 && res.succeeded == 0,
+            )
+        }
+    }
+
+    fun importLocalCs3(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
+            val info = repository.importLocalCs3(context, uri)
+            val refreshedRepos = LocalSourcesStore.getCloudStreamRepos()
+            _uiState.value = _uiState.value.copy(
+                isBatchCs3Running = false,
+                csRepos = refreshedRepos,
+                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                outdatedCs3Keys = repository.getOutdatedCs3Keys(refreshedRepos),
+                installedCs3Versions = repository.getInstalledCs3Versions(),
+                statusMessage = if (info.error == null) {
+                    "Imported & loaded local .cs3: ${info.name} (${info.apiCount} providers)"
+                } else {
+                    info.error
+                },
+                isError = info.error != null,
+            )
+        }
+    }
+
+    fun clearCs3OatCache(context: Context) {
+        viewModelScope.launch {
+            val cleared = withContext(Dispatchers.IO) { repository.clearCs3OatCache(context) }
+            _uiState.value = _uiState.value.copy(
+                statusMessage = if (cleared > 0) {
+                    "Cleared $cleared cached DEX/OAT artifacts. Reload extensions when needed."
+                } else {
+                    "DEX/OAT cache is already clean."
+                },
+                isError = false,
+            )
+        }
+    }
+
+    fun loadVotesForRepo(repo: CloudStreamRepo) {
+        viewModelScope.launch {
+            val votes = runCatching { repository.loadVotesForRepo(repo) }.getOrNull() ?: return@launch
+            _uiState.value = _uiState.value.copy(
+                pluginVotes = _uiState.value.pluginVotes + votes,
+                votedUrls = repository.getVotedCs3UrlsForRepos(_uiState.value.csRepos),
+            )
+        }
+    }
+
+    fun voteForCs3Plugin(plugin: CloudStreamPlugin) {
+        val url = plugin.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+        if (url == null) {
+            _uiState.value = _uiState.value.copy(
+                statusMessage = "Only remote repository extensions support community voting.",
+                isError = true,
+            )
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(votingUrl = url)
+            val result = repository.voteForCs3Plugin(plugin)
+            _uiState.value = _uiState.value.copy(
+                votingUrl = null,
+                pluginVotes = _uiState.value.pluginVotes + (url to result.count),
+                votedUrls = repository.getVotedCs3UrlsForRepos(_uiState.value.csRepos),
+                statusMessage = result.message,
+                isError = !result.success,
             )
         }
     }

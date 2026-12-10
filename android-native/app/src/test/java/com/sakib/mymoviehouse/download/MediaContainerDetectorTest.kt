@@ -126,4 +126,28 @@ class MediaContainerDetectorTest {
         val plainTextBytes = "Service temporarily unavailable or access denied by CDN".toByteArray()
         assertEquals(MediaContainer.TEXT, MediaContainerDetector.detectFromBytes(plainTextBytes))
     }
+
+    @Test
+    fun `validateCompletion allows 0s header duration when playable tracks exist`() {
+        val noTracks = MediaContainerDetector.validateCompletion(
+            actualBytes = 14_800_000L,
+            expectedTotalBytes = 14_800_000L,
+            detected = MediaContainer.MP4,
+            durationMs = 0L,
+            isImage = false,
+            hasPlayableTracks = false,
+        )
+        assertFalse(noTracks.valid)
+        assertEquals("File is not a valid video (0s duration)", noTracks.failureReason)
+
+        val validClip = MediaContainerDetector.validateCompletion(
+            actualBytes = 14_800_000L,
+            expectedTotalBytes = 14_800_000L,
+            detected = MediaContainer.MP4,
+            durationMs = 0L,
+            isImage = false,
+            hasPlayableTracks = true,
+        )
+        assertTrue(validClip.valid)
+    }
 }

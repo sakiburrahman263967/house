@@ -703,6 +703,92 @@ object DownloadManager {
         cancelDownload(context, downloadId, deleteFiles)
     }
 
+    suspend fun bulkDeleteDownloads(
+        context: Context,
+        ids: Set<String>,
+        deleteFiles: Boolean = true,
+    ): Int = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext 0
+        val appCtx = context.applicationContext
+        val serviceRunning = DownloadService.isServiceRunning()
+        ids.forEach { id ->
+            clearProgress(id)
+            if (serviceRunning) {
+                DownloadService.cancelDownload(appCtx, id)
+            }
+        }
+        if (serviceRunning) {
+            kotlinx.coroutines.delay(150)
+        }
+        val dao = DownloadDatabase.getInstance(appCtx).downloadDao()
+        var deletedCount = 0
+        ids.forEach { id ->
+            val item = dao.getDownloadById(id)
+            if (item != null) {
+                synchronized(reservedTargetPaths) {
+                    reservedTargetPaths.remove(item.targetFilePath)
+                }
+                if (deleteFiles) {
+                    StorageVolumeHelper.deleteStoredMedia(appCtx, item)
+                }
+                dao.deleteDownload(id)
+                deletedCount++
+            }
+        }
+        if (deletedCount > 0) {
+            emitSnackbar("Deleted $deletedCount download(s)")
+        }
+        deletedCount
+    }
+
+    fun startManualStreamDownload(
+        context: Context,
+        rawUrl: String,
+        title: String? = null,
+        referer: String? = null,
+        isHls: Boolean = false,
+    ): Result<DownloadItemEntity> {
+        val cleanUrl = rawUrl.trim()
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
+            !cleanUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            return Result.failure(IllegalArgumentException("Enter a valid http:// or https:// stream URL"))
+        }
+        val effectiveHls = isHls || cleanUrl.contains(".m3u8", ignoreCase = true)
+        val cleanReferer = referer?.trim()?.takeIf { it.isNotBlank() }
+        val headersJson = if (cleanReferer != null) {
+            com.google.gson.Gson().toJson(mapOf("Referer" to cleanReferer))
+        } else ""
+        val fallbackName = runCatching {
+            android.net.Uri.parse(cleanUrl).lastPathSegment
+                ?.substringBefore('?')
+                ?.substringBeforeLast('.')
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "Manual Stream"
+        val resolvedTitle = title?.trim()?.takeIf { it.isNotBlank() } ?: fallbackName
+        val stream = ResolvedStream(
+            playableUrl = cleanUrl,
+            rawUrl = cleanUrl,
+            headersJson = headersJson,
+            preferLibVlc = effectiveHls || cleanUrl.contains(".mkv", ignoreCase = true),
+            isHls = effectiveHls,
+            serverLabel = if (effectiveHls) "Manual HLS URL" else "Manual URL",
+            qualityBadge = if (effectiveHls) "HLS" else "HD",
+            addonLabel = "Manual URL",
+        )
+        val item = buildDownloadItem(
+            context = context,
+            stream = stream,
+            title = resolvedTitle,
+            type = "movie",
+            posterUrl = null,
+            forceUniqueFilename = true,
+            originalPageUrl = cleanUrl,
+        )
+        enqueueDownload(context, item)
+        return Result.success(item)
+    }
+
     fun pauseAll(context: Context) {
         val appCtx = context.applicationContext
         scope.launch {

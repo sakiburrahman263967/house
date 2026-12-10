@@ -1,6 +1,7 @@
 package com.sakib.mymoviehouse
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -237,6 +238,55 @@ class MainActivity : ComponentActivity() {
                                 DownloadsScreen(
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
                                     onOpenImageGallery = openImageGallery,
+                                    onPlayLocalUri = { uri, displayName ->
+                                        runCatching {
+                                            this@MainActivity.contentResolver.takePersistableUriPermission(
+                                                uri,
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                            )
+                                        }
+                                        livePipSession = null
+                                        currentPlayerSubtitles = emptyList()
+                                        currentPlayerStreams = emptyList()
+                                        val uriStr = uri.toString()
+                                        val lower = displayName.lowercase()
+                                        val preferVlc = lower.endsWith(".mkv") ||
+                                            lower.endsWith(".avi") ||
+                                            lower.endsWith(".ts") ||
+                                            lower.endsWith(".flv")
+                                        val route = buildString {
+                                            append("player?url=").append(Uri.encode(uriStr))
+                                            append("&rawUrl=").append(Uri.encode(uriStr))
+                                            append("&headers=")
+                                            append("&title=").append(Uri.encode(displayName.ifBlank { "Local Video" }))
+                                            append("&preferLibVlc=").append(preferVlc)
+                                            append("&live=false")
+                                            append("&mediaType=movie")
+                                            append("&resumeMs=0")
+                                        }
+                                        navController.navigate(route)
+                                    },
+                                    onPlayDirectUrl = { directUrl, title, referer, isHls ->
+                                        livePipSession = null
+                                        currentPlayerSubtitles = emptyList()
+                                        currentPlayerStreams = emptyList()
+                                        val cleanHeadersJson = if (referer.isNotBlank()) {
+                                            Gson().toJson(mapOf("Referer" to referer.trim()))
+                                        } else ""
+                                        val preferVlc = isHls || directUrl.contains(".mkv", ignoreCase = true) ||
+                                            directUrl.contains(".ts", ignoreCase = true)
+                                        val route = buildString {
+                                            append("player?url=").append(Uri.encode(directUrl.trim()))
+                                            append("&rawUrl=").append(Uri.encode(directUrl.trim()))
+                                            append("&headers=").append(Uri.encode(cleanHeadersJson))
+                                            append("&title=").append(Uri.encode(title.ifBlank { "Manual Stream" }))
+                                            append("&preferLibVlc=").append(preferVlc)
+                                            append("&live=false")
+                                            append("&mediaType=movie")
+                                            append("&resumeMs=0")
+                                        }
+                                        navController.navigate(route)
+                                    },
                                     onPlayOffline = { item: DownloadItemEntity ->
                                         if (isImageDownloadItem(item)) {
                                             openImageGallery(item)

@@ -107,8 +107,16 @@ object Film1kExtractor {
         pageUrl: String,
         movieTitle: String,
         fetcher: (suspend (url: String, headers: Map<String, String>) -> HttpResponseData)? = null,
+        webViewSniffer: (suspend (embedUrl: String, referer: String) -> List<WebViewExtractedLink>)? = null,
     ): Film1kExtractionReport {
         val actualFetcher = fetcher ?: ::defaultFetcher
+        val actualSniffer: (suspend (String, String) -> List<WebViewExtractedLink>)? = when {
+            webViewSniffer != null -> webViewSniffer
+            fetcher == null && CloudstreamWebViewExtractor.isInitialized() -> { embedUrl, ref ->
+                CloudstreamWebViewExtractor.extractVideoLinks(embedUrl, referer = ref, timeoutMs = 8_500L)
+            }
+            else -> null
+        }
         val initialHeaders = buildBrowserHeaders(referer = "https://www.film1k.com/")
         val detailsResp = runCatching { actualFetcher(pageUrl, initialHeaders) }
             .getOrElse { ex ->
@@ -281,6 +289,43 @@ object Film1kExtractor {
             }
         }
 
+        // If HTTP scraping only found embed wrappers (no direct MP4 or M3U8), run headless WebView sniffer fallback
+        if (actualSniffer != null &&
+            collected.values.none { it.type == Film1kSourceType.DIRECT_MP4 || it.type == Film1kSourceType.HLS_M3U8 }
+        ) {
+            val embedCands = collected.values
+                .filter { it.type == Film1kSourceType.EMBED_PAGE }
+                .take(2)
+            for (emb in embedCands) {
+                val sniffed = runCatching { actualSniffer(emb.url, emb.referer) }.getOrDefault(emptyList())
+                for (hit in sniffed) {
+                    val clean = normalizeUrl(hit.url, emb.url) ?: continue
+                    if (AdBlockHostList.isAdOrTrackerUrl(clean)) continue
+                    val lower = clean.lowercase(Locale.US)
+                    val detectedType = if (lower.contains(".m3u8") || lower.contains("mpegurl")) {
+                        Film1kSourceType.HLS_M3U8
+                    } else {
+                        Film1kSourceType.DIRECT_MP4
+                    }
+                    stepsUsed.add("webview_sniff")
+                    AppLogger.streams("Film1K resolver step=webview_sniff type=$detectedType host=${AppLogger.maskUrl(clean)}")
+                    collected.putIfAbsent(
+                        "$detectedType|$clean",
+                        Film1kExtractedCandidate(
+                            url = clean,
+                            type = detectedType,
+                            referer = hit.referer ?: emb.url,
+                            resolverStep = "webview_sniff",
+                            quality = inferQualityFromUrl(clean),
+                        )
+                    )
+                }
+                if (collected.values.any { it.type == Film1kSourceType.DIRECT_MP4 || it.type == Film1kSourceType.HLS_M3U8 }) {
+                    break
+                }
+            }
+        }
+
         // Deduplicate & order strictly: Direct MP4 -> HLS -> Embed
         val orderedCandidates = collected.values.sortedWith(
             compareBy<Film1kExtractedCandidate> {
@@ -345,12 +390,29 @@ object Film1kExtractor {
         if (html.isBlank()) return emptyList()
         val found = linkedMapOf<String, Film1kExtractedCandidate>()
 
-        fun addCandidate(rawUrl: String?, step: String, explicitQuality: String? = null) {
+        fun addCandidate(
+            rawUrl: String?,
+            step: String,
+            explicitQuality: String? = null,
+            explicitTypeHint: String? = null,
+        ) {
             val clean = normalizeUrl(rawUrl, baseUrl) ?: return
             if (AdBlockHostList.isAdOrTrackerUrl(clean)) return
             val lower = clean.lowercase(Locale.US)
-            val isM3u8 = lower.contains(".m3u8") || lower.contains("/master.txt") || lower.contains("mime=application/x-mpegurl")
-            val isMp4 = lower.contains(".mp4") || lower.contains(".m4v") || lower.contains(".mkv") || lower.contains(".webm")
+            val hint = explicitTypeHint.orEmpty().lowercase(Locale.US)
+            val isM3u8 = lower.contains(".m3u8") ||
+                lower.contains("/master.txt") ||
+                lower.contains("mime=application/x-mpegurl") ||
+                hint.contains("hls") ||
+                hint.contains("mpegurl") ||
+                hint.contains("m3u8")
+            val isMp4 = lower.contains(".mp4") ||
+                lower.contains(".m4v") ||
+                lower.contains(".mkv") ||
+                lower.contains(".webm") ||
+                hint == "mp4" ||
+                hint.contains("video/mp4") ||
+                hint.contains("video/webm")
             if (!isM3u8 && !isMp4) return
 
             val type = if (isM3u8) Film1kSourceType.HLS_M3U8 else Film1kSourceType.DIRECT_MP4
@@ -399,6 +461,17 @@ object Film1kExtractor {
                     }
                 }
             }
+            doc.select("a[href*='.mp4'], a[download][href]").forEach { a ->
+                val href = a.attr("href").ifBlank { a.attr("data-href") }
+                val clean = normalizeUrl(href, baseUrl)
+                if (clean != null && !AdBlockHostList.isAdOrTrackerUrl(clean)) {
+                    val lower = clean.lowercase(Locale.US)
+                    if (lower.contains(".mp4") || lower.contains(".m4v") || lower.contains(".mkv") || lower.contains(".m3u8")) {
+                        val txtQuality = Regex("(\\d{3,4}p|4k)", RegexOption.IGNORE_CASE).find(a.text())?.value
+                        addCandidate(clean, "download_anchor", txtQuality)
+                    }
+                }
+            }
         }
 
         // Collect all script payloads (raw + unpacked eval(p,a,c,k,e,d) + decoded base64)
@@ -422,14 +495,14 @@ object Film1kExtractor {
             // 2. JSON player setups (jwplayer/plyr/videojs) & script application/json
             jsonPlayerSetupRegex.findAll(body).forEach { match ->
                 val jsonText = match.groupValues.getOrNull(1).orEmpty()
-                extractFromPlayerJson(jsonText).forEach { (url, qual) ->
-                    addCandidate(url, if (stepTag == "raw_html") "json_player" else "$stepTag:json_player", qual)
+                extractFromPlayerJson(jsonText).forEach { (url, qual, typeHint) ->
+                    addCandidate(url, if (stepTag == "raw_html") "json_player" else "$stepTag:json_player", qual, typeHint)
                 }
             }
             scriptJsonRegex.findAll(body).forEach { match ->
                 val jsonText = match.groupValues.getOrNull(1).orEmpty()
-                extractFromPlayerJson(jsonText).forEach { (url, qual) ->
-                    addCandidate(url, if (stepTag == "raw_html") "json_script" else "$stepTag:json_script", qual)
+                extractFromPlayerJson(jsonText).forEach { (url, qual, typeHint) ->
+                    addCandidate(url, if (stepTag == "raw_html") "json_script" else "$stepTag:json_script", qual, typeHint)
                 }
             }
 
@@ -621,8 +694,8 @@ object Film1kExtractor {
         return Film1kApiParseResult(directs, nextEmbeds)
     }
 
-    private fun extractFromPlayerJson(rawJson: String): List<Pair<String, String?>> {
-        val results = mutableListOf<Pair<String, String?>>()
+    private fun extractFromPlayerJson(rawJson: String): List<Triple<String, String?, String?>> {
+        val results = mutableListOf<Triple<String, String?, String?>>()
         val trimmed = rawJson.trim()
         if (trimmed.isBlank()) return results
         // Try standard JSON parse first, then simple JSON normalization for JS object literals (unquoted keys)
@@ -643,15 +716,24 @@ object Film1kExtractor {
                     val label = listOf("label", "quality", "res", "size")
                         .firstNotNullOfOrNull { k -> obj.get(k)?.takeIf { it.isJsonPrimitive }?.asString }
                         ?: inheritedLabel
+                    val typeHint = listOf("type", "mime", "format")
+                        .firstNotNullOfOrNull { k -> obj.get(k)?.takeIf { it.isJsonPrimitive }?.asString }
                     listOf("file", "src", "url", "hls", "mp4").forEach { k ->
                         val v = obj.get(k)?.takeIf { it.isJsonPrimitive }?.asString
-                        if (!v.isNullOrBlank()) results.add(v to label)
+                        if (!v.isNullOrBlank()) {
+                            val keyHint = when (k) {
+                                "hls" -> "hls"
+                                "mp4" -> "mp4"
+                                else -> typeHint
+                            }
+                            results.add(Triple(v, label, keyHint))
+                        }
                     }
                     obj.entrySet().forEach { (k, child) ->
                         if (child.isJsonArray || child.isJsonObject) {
                             walk(child, label)
                         } else if (k.equals("sources", true) && child.isJsonPrimitive) {
-                            results.add(child.asString to label)
+                            results.add(Triple(child.asString, label, typeHint))
                         }
                     }
                 }

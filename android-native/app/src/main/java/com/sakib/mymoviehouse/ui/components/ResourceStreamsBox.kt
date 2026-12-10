@@ -89,6 +89,7 @@ import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.ui.PlayerDesignTokens
+import com.sakib.mymoviehouse.ui.PlayerPalette
 import java.util.Locale
 
 private data class ResourceSourceGroup(
@@ -128,7 +129,9 @@ fun ResourceStreamsBox(
     onDownloadStream: ((ResolvedStream) -> Unit)? = null,
     idleHintMessage: String? = null,
     isSeries: Boolean = false,
+    lightTheme: Boolean = false,
 ) {
+    val palette = PlayerDesignTokens.palette(lightTheme)
     val context = LocalContext.current
     val allDownloads by DownloadManager.observeAllDownloads(context).collectAsStateWithLifecycle(emptyList())
     val dlQuality by PrefsStore.downloadQuality.collectAsStateWithLifecycle()
@@ -239,10 +242,10 @@ fun ResourceStreamsBox(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-        color = PlayerDesignTokens.Surface,
+        color = palette.Surface,
         border = BorderStroke(
             1.dp,
-            if (selectedStreamUrl != null) PlayerDesignTokens.Blue.copy(alpha = 0.55f) else PlayerDesignTokens.Border,
+            if (selectedStreamUrl != null) palette.Blue.copy(alpha = 0.55f) else palette.Border,
         ),
     ) {
         Column {
@@ -250,7 +253,7 @@ fun ResourceStreamsBox(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(PlayerDesignTokens.SurfaceElevated)
+                    .background(palette.SurfaceElevated)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -268,7 +271,7 @@ fun ResourceStreamsBox(
                     ) {
                         if (isLoading || loadingSourcesCount > 0) {
                             CircularProgressIndicator(
-                                color = PlayerDesignTokens.Amber,
+                                color = palette.Amber,
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                             )
@@ -276,13 +279,13 @@ fun ResourceStreamsBox(
                             Icon(
                                 imageVector = Icons.Filled.CloudQueue,
                                 contentDescription = null,
-                                tint = PlayerDesignTokens.Amber,
+                                tint = palette.Amber,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                         Text(
                             text = if (isIdlePrompt) title else "$title (${displayedStreams.size})",
-                            color = PlayerDesignTokens.TextPrimary,
+                            color = palette.TextPrimary,
                             fontSize = PlayerDesignTokens.SectionFontSize,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -293,13 +296,13 @@ fun ResourceStreamsBox(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(PlayerDesignTokens.RadiusChip))
-                                    .background(PlayerDesignTokens.Surface)
-                                    .border(1.dp, PlayerDesignTokens.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
+                                    .background(palette.Surface)
+                                    .border(1.dp, palette.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                             ) {
                                 Text(
                                     text = "$okAddons/${addonStatuses.size} addons",
-                                    color = if (okAddons > 0) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
+                                    color = if (okAddons > 0) palette.Amber else palette.TextSecondary,
                                     fontSize = PlayerDesignTokens.SmallCaptionFontSize,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -309,7 +312,7 @@ fun ResourceStreamsBox(
                         if (loadingSourcesCount > 0) {
                             Text(
                                 text = "• $loadingSourcesCount loading",
-                                color = PlayerDesignTokens.Amber,
+                                color = palette.Amber,
                                 fontSize = PlayerDesignTokens.SmallCaptionFontSize,
                                 maxLines = 1,
                             )
@@ -325,10 +328,10 @@ fun ResourceStreamsBox(
                                 modifier = Modifier
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(PlayerDesignTokens.RadiusChip))
-                                    .background(if (groupBySource) PlayerDesignTokens.AmberTint else PlayerDesignTokens.Surface)
+                                    .background(if (groupBySource) palette.AmberTint else palette.Surface)
                                     .border(
                                         1.dp,
-                                        if (groupBySource) PlayerDesignTokens.Amber else PlayerDesignTokens.Border,
+                                        if (groupBySource) palette.Amber else palette.Border,
                                         RoundedCornerShape(PlayerDesignTokens.RadiusChip),
                                     )
                                     .clickable { groupBySource = !groupBySource }
@@ -342,12 +345,12 @@ fun ResourceStreamsBox(
                                     Icon(
                                         imageVector = Icons.Filled.Layers,
                                         contentDescription = "Group by source",
-                                        tint = if (groupBySource) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
+                                        tint = if (groupBySource) palette.Amber else palette.TextSecondary,
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
                                         text = if (groupBySource) "Grouped" else "By Source",
-                                        color = if (groupBySource) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
+                                        color = if (groupBySource) palette.Amber else palette.TextSecondary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -359,15 +362,15 @@ fun ResourceStreamsBox(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(PlayerDesignTokens.RadiusChip))
-                                .background(PlayerDesignTokens.Surface)
-                                .border(1.dp, PlayerDesignTokens.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
+                                .background(palette.Surface)
+                                .border(1.dp, palette.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
                                 .clickable { onRefreshAll() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
                                 contentDescription = "Refresh",
-                                tint = PlayerDesignTokens.TextSecondary,
+                                tint = palette.TextSecondary,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -376,15 +379,15 @@ fun ResourceStreamsBox(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(PlayerDesignTokens.RadiusChip))
-                                .background(PlayerDesignTokens.Surface)
-                                .border(1.dp, PlayerDesignTokens.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
+                                .background(palette.Surface)
+                                .border(1.dp, palette.Border, RoundedCornerShape(PlayerDesignTokens.RadiusChip))
                                 .clickable { onToggleExpand() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                 contentDescription = if (isExpanded) "Collapse" else "Expand",
-                                tint = PlayerDesignTokens.TextPrimary,
+                                tint = palette.TextPrimary,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -398,8 +401,8 @@ fun ResourceStreamsBox(
                             .fillMaxWidth()
                             .height(38.dp)
                             .clip(RoundedCornerShape(PlayerDesignTokens.RadiusCard))
-                            .background(PlayerDesignTokens.Background)
-                            .border(1.dp, PlayerDesignTokens.Border, RoundedCornerShape(PlayerDesignTokens.RadiusCard))
+                            .background(palette.Background)
+                            .border(1.dp, palette.Border, RoundedCornerShape(PlayerDesignTokens.RadiusCard))
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -407,14 +410,14 @@ fun ResourceStreamsBox(
                         Icon(
                             imageVector = Icons.Filled.Search,
                             contentDescription = null,
-                            tint = PlayerDesignTokens.TextSecondary,
+                            tint = palette.TextSecondary,
                             modifier = Modifier.size(16.dp),
                         )
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(
                                     text = "Search server, quality, language, source...",
-                                    color = PlayerDesignTokens.TextDisabled,
+                                    color = palette.TextDisabled,
                                     fontSize = PlayerDesignTokens.CaptionFontSize,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -424,9 +427,9 @@ fun ResourceStreamsBox(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
                                 singleLine = true,
-                                cursorBrush = SolidColor(PlayerDesignTokens.Amber),
+                                cursorBrush = SolidColor(palette.Amber),
                                 textStyle = TextStyle(
-                                    color = PlayerDesignTokens.TextPrimary,
+                                    color = palette.TextPrimary,
                                     fontSize = PlayerDesignTokens.CaptionFontSize,
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
@@ -436,7 +439,7 @@ fun ResourceStreamsBox(
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Clear search",
-                                tint = PlayerDesignTokens.TextSecondary,
+                                tint = palette.TextSecondary,
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clickable { searchQuery = "" },
@@ -458,7 +461,8 @@ fun ResourceStreamsBox(
                             ResourceFilterChip(
                                 label = if (qTag == "All") "All (${sortedStreams.size})" else qTag,
                                 selected = active,
-                                activeColor = PlayerDesignTokens.Amber,
+                                activeColor = palette.Amber,
+                                palette = palette,
                                 onClick = { qualityFilter = qTag },
                             )
                         }
@@ -472,7 +476,8 @@ fun ResourceStreamsBox(
                             ResourceFilterChip(
                                 label = lang,
                                 selected = active,
-                                activeColor = PlayerDesignTokens.Blue,
+                                activeColor = palette.Blue,
+                                palette = palette,
                                 onClick = { langFilter = if (active) null else lang },
                             )
                         }
@@ -487,8 +492,9 @@ fun ResourceStreamsBox(
                                 ResourceFilterChip(
                                     label = "${grp.label} (${grp.streams.size})",
                                     selected = active,
-                                    activeColor = PlayerDesignTokens.Blue,
+                                    activeColor = palette.Blue,
                                     leadingIcon = Icons.Filled.Extension,
+                                    palette = palette,
                                     onClick = { selectedSourceKey = if (active) null else grp.key },
                                 )
                             }
@@ -504,7 +510,7 @@ fun ResourceStreamsBox(
                 exit = shrinkVertically(),
             ) {
                 Column {
-                    HorizontalDivider(color = PlayerDesignTokens.Border, thickness = 1.dp)
+                    HorizontalDivider(color = palette.Border, thickness = 1.dp)
 
                     when {
                         isLoading && sortedStreams.isEmpty() && failedSources.isEmpty() -> {
@@ -520,14 +526,14 @@ fun ResourceStreamsBox(
                                             .fillMaxWidth()
                                             .height(PlayerDesignTokens.ResourceRowHeight)
                                             .clip(RoundedCornerShape(PlayerDesignTokens.RadiusCard))
-                                            .background(PlayerDesignTokens.SurfaceElevated)
-                                            .border(1.dp, PlayerDesignTokens.Border, RoundedCornerShape(PlayerDesignTokens.RadiusCard))
+                                            .background(palette.SurfaceElevated)
+                                            .border(1.dp, palette.Border, RoundedCornerShape(PlayerDesignTokens.RadiusCard))
                                             .padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         CircularProgressIndicator(
-                                            color = PlayerDesignTokens.Amber,
+                                            color = palette.Amber,
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
                                         )
@@ -537,14 +543,14 @@ fun ResourceStreamsBox(
                                                     .width(150.dp)
                                                     .height(12.dp)
                                                     .clip(RoundedCornerShape(4.dp))
-                                                    .background(PlayerDesignTokens.Border)
+                                                    .background(palette.Border)
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .width(96.dp)
                                                     .height(9.dp)
                                                     .clip(RoundedCornerShape(4.dp))
-                                                    .background(PlayerDesignTokens.Border.copy(alpha = 0.6f))
+                                                    .background(palette.Border.copy(alpha = 0.6f))
                                             )
                                         }
                                     }
@@ -563,13 +569,13 @@ fun ResourceStreamsBox(
                                 Icon(
                                     imageVector = Icons.Filled.Layers,
                                     contentDescription = null,
-                                    tint = PlayerDesignTokens.Amber.copy(alpha = 0.85f),
+                                    tint = palette.Amber.copy(alpha = 0.85f),
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = idleHintMessage.orEmpty(),
-                                    color = PlayerDesignTokens.TextSecondary,
+                                    color = palette.TextSecondary,
                                     fontSize = PlayerDesignTokens.BodyFontSize,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -586,7 +592,7 @@ fun ResourceStreamsBox(
                             ) {
                                 Text(
                                     text = if (sortedStreams.isEmpty()) "No playable resources found for this title." else "No streams match current filters.",
-                                    color = PlayerDesignTokens.TextSecondary,
+                                    color = palette.TextSecondary,
                                     fontSize = PlayerDesignTokens.BodyFontSize,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -599,12 +605,12 @@ fun ResourceStreamsBox(
                                                 selectedSourceKey = null
                                             },
                                             shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                            color = PlayerDesignTokens.SurfaceElevated,
-                                            border = BorderStroke(1.dp, PlayerDesignTokens.Border),
+                                            color = palette.SurfaceElevated,
+                                            border = BorderStroke(1.dp, palette.Border),
                                         ) {
                                             Text(
                                                 text = "Clear Filters",
-                                                color = PlayerDesignTokens.TextPrimary,
+                                                color = palette.TextPrimary,
                                                 fontSize = PlayerDesignTokens.CaptionFontSize,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -614,17 +620,17 @@ fun ResourceStreamsBox(
                                     Surface(
                                         onClick = onRefreshAll,
                                         shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                        color = PlayerDesignTokens.Amber,
+                                        color = palette.Amber,
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.OnAmber, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Filled.Refresh, null, tint = palette.OnAmber, modifier = Modifier.size(15.dp))
                                             Text(
                                                 text = "Retry",
-                                                color = PlayerDesignTokens.OnAmber,
+                                                color = palette.OnAmber,
                                                 fontSize = PlayerDesignTokens.CaptionFontSize,
                                                 fontWeight = FontWeight.Bold,
                                             )
@@ -650,6 +656,7 @@ fun ResourceStreamsBox(
                                             SourceGroupHeaderRow(
                                                 sourceName = grp.label,
                                                 count = grp.streams.size,
+                                                palette = palette,
                                             )
                                         }
                                         itemsIndexed(
@@ -667,6 +674,7 @@ fun ResourceStreamsBox(
                                                 downloadItem = dlItem,
                                                 sizeRangeSpec = activeRangeSpec,
                                                 isSeries = isSeries,
+                                                palette = palette,
                                             )
                                         }
                                     }
@@ -686,6 +694,7 @@ fun ResourceStreamsBox(
                                             downloadItem = dlItem,
                                             sizeRangeSpec = activeRangeSpec,
                                             isSeries = isSeries,
+                                            palette = palette,
                                         )
                                     }
                                 }
@@ -698,6 +707,7 @@ fun ResourceStreamsBox(
                                     ) { _, failed ->
                                         FailedSourceRow(
                                             status = failed,
+                                            palette = palette,
                                             onRetry = { onRetrySource(failed.id) },
                                         )
                                     }
@@ -708,11 +718,11 @@ fun ResourceStreamsBox(
 
                     // Sticky Footer: "Retry failed (n)" + "Auto-pick best"
                     if (!isIdlePrompt) {
-                    HorizontalDivider(color = PlayerDesignTokens.Border, thickness = 1.dp)
+                    HorizontalDivider(color = palette.Border, thickness = 1.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(PlayerDesignTokens.SurfaceElevated)
+                            .background(palette.SurfaceElevated)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -731,10 +741,10 @@ fun ResourceStreamsBox(
                                 }
                             },
                             shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = if (failedCount > 0) PlayerDesignTokens.DangerTint else PlayerDesignTokens.Surface,
+                            color = if (failedCount > 0) palette.DangerTint else palette.Surface,
                             border = BorderStroke(
                                 1.dp,
-                                if (failedCount > 0) PlayerDesignTokens.Danger.copy(alpha = 0.65f) else PlayerDesignTokens.Border,
+                                if (failedCount > 0) palette.Danger.copy(alpha = 0.65f) else palette.Border,
                             ),
                             modifier = Modifier.weight(1f).height(40.dp),
                         ) {
@@ -746,13 +756,13 @@ fun ResourceStreamsBox(
                                 Icon(
                                     imageVector = Icons.Filled.Refresh,
                                     contentDescription = null,
-                                    tint = if (failedCount > 0) PlayerDesignTokens.Danger else PlayerDesignTokens.TextSecondary,
+                                    tint = if (failedCount > 0) palette.Danger else palette.TextSecondary,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = "Retry failed ($failedCount)",
-                                    color = if (failedCount > 0) PlayerDesignTokens.Danger else PlayerDesignTokens.TextSecondary,
+                                    color = if (failedCount > 0) palette.Danger else palette.TextSecondary,
                                     fontSize = PlayerDesignTokens.CaptionFontSize,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -772,7 +782,7 @@ fun ResourceStreamsBox(
                             },
                             enabled = hasPlayable,
                             shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                            color = if (hasPlayable) PlayerDesignTokens.Amber else PlayerDesignTokens.Surface,
+                            color = if (hasPlayable) palette.Amber else palette.Surface,
                             modifier = Modifier.weight(1f).height(40.dp),
                         ) {
                             Row(
@@ -783,13 +793,13 @@ fun ResourceStreamsBox(
                                 Icon(
                                     imageVector = Icons.Filled.AutoAwesome,
                                     contentDescription = null,
-                                    tint = if (hasPlayable) PlayerDesignTokens.OnAmber else PlayerDesignTokens.TextDisabled,
+                                    tint = if (hasPlayable) palette.OnAmber else palette.TextDisabled,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = "Auto-pick best",
-                                    color = if (hasPlayable) PlayerDesignTokens.OnAmber else PlayerDesignTokens.TextDisabled,
+                                    color = if (hasPlayable) palette.OnAmber else palette.TextDisabled,
                                     fontSize = PlayerDesignTokens.CaptionFontSize,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -810,14 +820,15 @@ private fun ResourceFilterChip(
     label: String,
     selected: Boolean,
     activeColor: Color,
+    palette: PlayerPalette,
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-        color = if (selected) activeColor.copy(alpha = 0.18f) else PlayerDesignTokens.Surface,
-        border = BorderStroke(1.dp, if (selected) activeColor else PlayerDesignTokens.Border),
+        color = if (selected) activeColor.copy(alpha = 0.18f) else palette.Surface,
+        border = BorderStroke(1.dp, if (selected) activeColor else palette.Border),
         modifier = Modifier.height(34.dp),
     ) {
         Row(
@@ -829,13 +840,13 @@ private fun ResourceFilterChip(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = if (selected) activeColor else PlayerDesignTokens.TextSecondary,
+                    tint = if (selected) activeColor else palette.TextSecondary,
                     modifier = Modifier.size(12.dp),
                 )
             }
             Text(
                 text = label,
-                color = if (selected) activeColor else PlayerDesignTokens.TextSecondary,
+                color = if (selected) activeColor else palette.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -849,6 +860,7 @@ private fun ResourceFilterChip(
 private fun SourceGroupHeaderRow(
     sourceName: String,
     count: Int,
+    palette: PlayerPalette,
 ) {
     Row(
         modifier = Modifier
@@ -865,12 +877,12 @@ private fun SourceGroupHeaderRow(
             Icon(
                 imageVector = Icons.Filled.Extension,
                 contentDescription = null,
-                tint = PlayerDesignTokens.Amber,
+                tint = palette.Amber,
                 modifier = Modifier.size(13.dp),
             )
             Text(
                 text = sourceName,
-                color = PlayerDesignTokens.Amber,
+                color = palette.Amber,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -879,7 +891,7 @@ private fun SourceGroupHeaderRow(
         }
         Text(
             text = "$count resource${if (count == 1) "" else "s"}",
-            color = PlayerDesignTokens.TextSecondary,
+            color = palette.TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -895,6 +907,7 @@ private fun ResourceStreamRow(
     downloadItem: DownloadItemEntity?,
     sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
     isSeries: Boolean,
+    palette: PlayerPalette,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -947,10 +960,10 @@ private fun ResourceStreamRow(
             .fillMaxWidth()
             .heightIn(min = PlayerDesignTokens.ResourceRowHeight),
         shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-        color = if (isSelected) PlayerDesignTokens.BlueTint else PlayerDesignTokens.SurfaceElevated,
+        color = if (isSelected) palette.BlueTint else palette.SurfaceElevated,
         border = BorderStroke(
             width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) PlayerDesignTokens.Blue else PlayerDesignTokens.Border,
+            color = if (isSelected) palette.Blue else palette.Border,
         ),
     ) {
         Row(
@@ -974,13 +987,13 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = "Selected",
-                            tint = PlayerDesignTokens.Blue,
+                            tint = palette.Blue,
                             modifier = Modifier.size(16.dp),
                         )
                     }
                     Text(
                         text = stream.serverLabel,
-                        color = PlayerDesignTokens.TextPrimary,
+                        color = palette.TextPrimary,
                         fontSize = PlayerDesignTokens.RowTitleFontSize,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -990,12 +1003,12 @@ private fun ResourceStreamRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(PlayerDesignTokens.AmberTint)
+                            .background(palette.AmberTint)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = "From: $parentSourceName",
-                            color = PlayerDesignTokens.Amber,
+                            color = palette.Amber,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -1006,7 +1019,7 @@ private fun ResourceStreamRow(
 
                 Text(
                     text = metaLine.ifBlank { stream.detailsLine },
-                    color = PlayerDesignTokens.TextSecondary,
+                    color = palette.TextSecondary,
                     fontSize = PlayerDesignTokens.MetaCaptionFontSize,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1016,30 +1029,53 @@ private fun ResourceStreamRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(PlayerDesignTokens.Border.copy(alpha = 0.55f))
+                            .background(palette.Border.copy(alpha = 0.55f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = stream.disabledReason,
-                            color = PlayerDesignTokens.TextSecondary,
+                            color = palette.TextSecondary,
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else if (!stream.isDownloadable && !stream.downloadDisabledReason.isNullOrBlank()) {
+                } else if (!stream.isPlayable || stream.isEmbed || (!stream.isDownloadable && !stream.isHls && !stream.downloadDisabledReason.isNullOrBlank())) {
+                    val reasonText = if (!stream.isPlayable) {
+                        stream.disabledReason ?: stream.downloadDisabledReason
+                    } else {
+                        stream.downloadDisabledReason
+                    }
+                    if (!reasonText.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (stream.isEmbed) palette.AmberTint else palette.Border.copy(alpha = 0.45f)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "Not downloadable: $reasonText",
+                                color = if (stream.isEmbed) palette.Amber else palette.TextSecondary,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else if (stream.isHls && stream.isPlayable && !stream.isEmbed) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (stream.isEmbed) PlayerDesignTokens.AmberTint else PlayerDesignTokens.Border.copy(alpha = 0.45f)
-                            )
+                            .background(palette.AccentCyan.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = "Not downloadable: ${stream.downloadDisabledReason}",
-                            color = if (stream.isEmbed) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
+                            text = "HLS -> MP4 Downloadable",
+                            color = palette.AccentCyan,
                             fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1050,12 +1086,12 @@ private fun ResourceStreamRow(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(PlayerDesignTokens.AmberTint)
+                                    .background(palette.AmberTint)
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
                                 Text(
                                     text = "Maybe not real 4K",
-                                    color = PlayerDesignTokens.Amber,
+                                    color = palette.Amber,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -1066,12 +1102,12 @@ private fun ResourceStreamRow(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(PlayerDesignTokens.Border.copy(alpha = 0.55f))
+                                    .background(palette.Border.copy(alpha = 0.55f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
                                 Text(
                                     text = "Outside your range",
-                                    color = PlayerDesignTokens.Amber,
+                                    color = palette.Amber,
                                     fontSize = 10.sp,
                                     maxLines = 1,
                                 )
@@ -1085,13 +1121,13 @@ private fun ResourceStreamRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(PlayerDesignTokens.AmberTintStrong)
-                    .border(1.dp, PlayerDesignTokens.Amber.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .background(palette.AmberTintStrong)
+                    .border(1.dp, palette.Amber.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 8.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = stream.qualityBadge,
-                    color = PlayerDesignTokens.Amber,
+                    color = palette.Amber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -1103,8 +1139,8 @@ private fun ResourceStreamRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(PlayerDesignTokens.Surface)
-                    .border(1.dp, PlayerDesignTokens.Border, CircleShape)
+                    .background(palette.Surface)
+                    .border(1.dp, palette.Border, CircleShape)
                     .clickable(enabled = !linkToTake.isNullOrBlank()) {
                         val link = linkToTake ?: return@clickable
                         clipboardManager.setText(AnnotatedString(link))
@@ -1116,7 +1152,7 @@ private fun ResourceStreamRow(
                 Icon(
                     imageVector = Icons.Filled.ContentCopy,
                     contentDescription = "Copy link",
-                    tint = if (!linkToTake.isNullOrBlank()) PlayerDesignTokens.TextPrimary else PlayerDesignTokens.TextDisabled,
+                    tint = if (!linkToTake.isNullOrBlank()) palette.TextPrimary else palette.TextDisabled,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -1126,8 +1162,8 @@ private fun ResourceStreamRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(PlayerDesignTokens.Surface)
-                    .border(1.dp, PlayerDesignTokens.Border, CircleShape)
+                    .background(palette.Surface)
+                    .border(1.dp, palette.Border, CircleShape)
                     .clickable(enabled = !linkToTake.isNullOrBlank()) {
                         val link = linkToTake ?: return@clickable
                         AppLogger.streams("Open external link from addon=${stream.addonId} host=${AppLogger.maskUrl(link)}")
@@ -1146,7 +1182,7 @@ private fun ResourceStreamRow(
                 Icon(
                     imageVector = Icons.Filled.OpenInNew,
                     contentDescription = "Open link",
-                    tint = if (!linkToTake.isNullOrBlank()) PlayerDesignTokens.TextSecondary else PlayerDesignTokens.TextDisabled,
+                    tint = if (!linkToTake.isNullOrBlank()) palette.TextSecondary else palette.TextDisabled,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -1157,7 +1193,9 @@ private fun ResourceStreamRow(
             val isPaused = downloadItem?.status == DownloadStatus.PAUSED
             val isDone = downloadItem?.status == DownloadStatus.COMPLETED
             val isFailed = downloadItem?.status == DownloadStatus.FAILED
-            val isUnsupported = !stream.isDownloadable || stream.isEmbed || stream.isHls
+            val canDownloadStream = stream.isPlayable && !stream.isEmbed &&
+                (stream.isDownloadable || (stream.isHls && stream.playableUrl.startsWith("http", ignoreCase = true)))
+            val isUnsupported = !canDownloadStream
 
             Box(
                 modifier = Modifier
@@ -1166,20 +1204,20 @@ private fun ResourceStreamRow(
                     .background(
                         when {
                             isDone -> Color(0xFF10B981).copy(alpha = 0.18f)
-                            isDownloading || isQueued -> GlassColors.AccentCyan.copy(alpha = 0.18f)
-                            isFailed -> PlayerDesignTokens.DangerTint
+                            isDownloading || isQueued -> palette.AccentCyan.copy(alpha = 0.18f)
+                            isFailed -> palette.DangerTint
                             isUnsupported -> Color.Transparent
-                            else -> PlayerDesignTokens.Surface
+                            else -> palette.Surface
                         }
                     )
                     .border(
                         1.dp,
                         when {
                             isDone -> Color(0xFF10B981)
-                            isDownloading || isQueued -> GlassColors.AccentCyan
-                            isFailed -> PlayerDesignTokens.Danger
-                            isUnsupported -> PlayerDesignTokens.Border.copy(alpha = 0.4f)
-                            else -> PlayerDesignTokens.Border
+                            isDownloading || isQueued -> palette.AccentCyan
+                            isFailed -> palette.Danger
+                            isUnsupported -> palette.Border.copy(alpha = 0.4f)
+                            else -> palette.Border
                         },
                         CircleShape
                     )
@@ -1188,8 +1226,7 @@ private fun ResourceStreamRow(
                             isUnsupported -> {
                                 val reason = stream.downloadDisabledReason
                                     ?: stream.disabledReason
-                                    ?: if (stream.isHls) "HLS (.m3u8) cannot be direct-downloaded — use Copy or Open"
-                                    else "Embed cannot be direct-downloaded — use Copy or Open"
+                                    ?: "Embed or external link cannot be direct-downloaded — use Copy or Open"
                                 Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
                             }
                             isDownloading || isQueued -> showMenu = true
@@ -1206,7 +1243,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.Block,
                             contentDescription = "Direct download unsupported — tap for reason",
-                            tint = PlayerDesignTokens.TextSecondary.copy(alpha = 0.45f),
+                            tint = palette.TextSecondary.copy(alpha = 0.45f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1226,14 +1263,14 @@ private fun ResourceStreamRow(
                             CircularProgressIndicator(
                                 progress = { progressPct / 100f },
                                 modifier = Modifier.size(26.dp),
-                                color = GlassColors.AccentCyan,
+                                color = palette.AccentCyan,
                                 strokeWidth = 2.5.dp,
                             )
                             Text(
                                 text = "$progressPct",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = palette.TextPrimary,
                             )
                         }
                     }
@@ -1241,7 +1278,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.Schedule,
                             contentDescription = "Queued",
-                            tint = PlayerDesignTokens.Amber,
+                            tint = palette.Amber,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -1249,7 +1286,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.Pause,
                             contentDescription = "Paused • Tap to resume",
-                            tint = PlayerDesignTokens.Amber,
+                            tint = palette.Amber,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -1257,7 +1294,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Failed • Tap to retry",
-                            tint = PlayerDesignTokens.Danger,
+                            tint = palette.Danger,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -1265,7 +1302,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.FileDownload,
                             contentDescription = "Download source",
-                            tint = PlayerDesignTokens.Amber,
+                            tint = palette.Amber,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -1298,13 +1335,14 @@ private fun ResourceStreamRow(
 @Composable
 private fun FailedSourceRow(
     status: AddonScanStatus,
+    palette: PlayerPalette,
     onRetry: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-        color = PlayerDesignTokens.DangerTint,
-        border = BorderStroke(1.dp, PlayerDesignTokens.Danger.copy(alpha = 0.5f)),
+        color = palette.DangerTint,
+        border = BorderStroke(1.dp, palette.Danger.copy(alpha = 0.5f)),
     ) {
         Row(
             modifier = Modifier
@@ -1321,13 +1359,13 @@ private fun FailedSourceRow(
                 Icon(
                     imageVector = Icons.Filled.ErrorOutline,
                     contentDescription = null,
-                    tint = PlayerDesignTokens.Danger,
+                    tint = palette.Danger,
                     modifier = Modifier.size(16.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${status.name} failed",
-                        color = PlayerDesignTokens.TextPrimary,
+                        color = palette.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1335,7 +1373,7 @@ private fun FailedSourceRow(
                     )
                     Text(
                         text = status.error ?: "Source timed out",
-                        color = PlayerDesignTokens.Danger,
+                        color = palette.Danger,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1345,16 +1383,16 @@ private fun FailedSourceRow(
             Surface(
                 onClick = onRetry,
                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                color = PlayerDesignTokens.Surface,
-                border = BorderStroke(1.dp, PlayerDesignTokens.Danger.copy(alpha = 0.7f)),
+                color = palette.Surface,
+                border = BorderStroke(1.dp, palette.Danger.copy(alpha = 0.7f)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.TextPrimary, modifier = Modifier.size(13.dp))
-                    Text("Retry", color = PlayerDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.Refresh, null, tint = palette.TextPrimary, modifier = Modifier.size(13.dp))
+                    Text("Retry", color = palette.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

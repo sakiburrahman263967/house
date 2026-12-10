@@ -307,6 +307,7 @@ object MediaContainerDetector {
         detected: MediaContainer,
         durationMs: Long?,
         isImage: Boolean,
+        hasPlayableTracks: Boolean = false,
     ): CompletionValidationResult {
         if (actualBytes <= 0L) {
             return CompletionValidationResult(false, "Downloaded file is empty (0 bytes)")
@@ -338,7 +339,7 @@ object MediaContainerDetector {
         if (!isImage && detected.isImage) {
             return CompletionValidationResult(false, "Downloaded file is an image, not a video")
         }
-        if (!isImage && detected.isVideo && durationMs != null && durationMs <= 0L) {
+        if (!isImage && detected.isVideo && durationMs != null && durationMs <= 0L && !hasPlayableTracks) {
             return CompletionValidationResult(false, "File is not a valid video (0s duration)")
         }
         return CompletionValidationResult(true, null)

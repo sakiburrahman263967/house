@@ -304,28 +304,44 @@ class DownloadService : Service() {
             }
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
-            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, _ ->
-                val isImgItem = dlItem.sourceName.contains("image", ignoreCase = true) ||
-                    dlItem.targetFilePath.lowercase(java.util.Locale.US).let {
+            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, reportedExpectedBytes ->
+                val freshItem = runCatching { dao.getDownloadById(dlItem.id) }.getOrNull() ?: dlItem
+                val expectedBytes = reportedExpectedBytes.takeIf { it > 0L }
+                    ?: freshItem.totalBytes.takeIf { it > 0L }
+                    ?: rawStageFile.length()
+                val isImgItem = freshItem.sourceName.contains("image", ignoreCase = true) ||
+                    freshItem.targetFilePath.lowercase(java.util.Locale.US).let {
                         it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
                     }
                 val inspection = MediaFileInspector.inspectFile(
                     context = applicationContext,
                     file = rawStageFile,
-                    expectedBytes = dlItem.totalBytes,
+                    expectedBytes = expectedBytes,
                     isImage = isImgItem,
                 )
                 if (!inspection.valid) {
                     val failMsg = inspection.failureReason ?: "Downloaded file failed media validation"
                     AppLogger.dlError(
                         "dl-validate FAILED id=${dlItem.id} file=${rawStageFile.name} container=${inspection.container.formatLabel} " +
-                            "size=${inspection.fileSizeBytes}/${dlItem.totalBytes} dur=${inspection.durationMs}: $failMsg",
+                            "size=${inspection.fileSizeBytes}/$expectedBytes dur=${inspection.durationMs}: $failMsg",
                     )
                     dao.updateFailedWithKind(dlItem.id, failMsg, inspection.container.formatLabel)
                     false
                 } else {
                     val stageFile = StorageVolumeHelper.renameStagingFileForContainer(rawStageFile, inspection.container)
                     val finalSize = stageFile.length().coerceAtLeast(1L)
+                    if (freshItem.totalBytes != finalSize) {
+                        runCatching {
+                            dao.updateProbeMetadata(
+                                id = dlItem.id,
+                                totalBytes = finalSize,
+                                acceptRanges = freshItem.acceptRanges,
+                                etag = freshItem.etag,
+                                lastModified = freshItem.lastModified,
+                                streamUrl = freshItem.streamUrl,
+                            )
+                        }
+                    }
                     dao.updateMediaMetadata(
                         id = dlItem.id,
                         targetFilePath = stageFile.absolutePath,
@@ -572,6 +588,34 @@ class DownloadService : Service() {
                     )
                 )
                 return bestF1k.playableUrl
+            }
+        }
+
+        // 2b. XNXX / Xvideos / JAV / Eporner re-extraction
+        if (item.originalUrl.contains("txnhh.com", true) ||
+            item.originalUrl.contains("xnxx.com", true) ||
+            item.originalUrl.contains("xvideos.com", true) ||
+            item.originalUrl.contains("jav.guru", true) ||
+            item.originalUrl.contains("eporner.com", true)
+        ) {
+            val resolvedSite = runCatching {
+                DirectSiteScrapers.extractStreamsForUrl(item.originalUrl, item.title)
+                    .mapNotNull { StreamUrlResolver.resolve(it) }
+                    .filter { it.isPlayable && !it.isEmbed }
+            }.getOrDefault(emptyList())
+            val bestSite = resolvedSite.firstOrNull { !it.isHls && it.qualityBadge.equals(item.quality, true) }
+                ?: resolvedSite.firstOrNull { !it.isHls }
+                ?: resolvedSite.firstOrNull()
+            if (bestSite != null && !bestSite.playableUrl.equals(item.streamUrl, ignoreCase = true)) {
+                val mergedHeaders = (existingHeaders + bestSite.headers).toMutableMap()
+                dao.updateDownload(
+                    item.copy(
+                        streamUrl = bestSite.playableUrl,
+                        headersJson = gson.toJson(mergedHeaders),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                )
+                return bestSite.playableUrl
             }
         }
 

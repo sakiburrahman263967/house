@@ -1,6 +1,9 @@
 package com.sakib.mymoviehouse.ui
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -33,14 +36,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -55,7 +65,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -112,13 +126,15 @@ enum class CompletedMediaFilter(val label: String) {
     IMAGES("Images"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DownloadsScreen(
     onPlayOffline: (DownloadItemEntity) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenImageGallery: (DownloadItemEntity) -> Unit = {},
+    onPlayLocalUri: ((Uri, String) -> Unit)? = null,
+    onPlayDirectUrl: ((url: String, title: String, referer: String, isHls: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -148,6 +164,26 @@ fun DownloadsScreen(
         }
     }
 
+    val openLocalVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val displayName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                ?: "Local Video"
+            if (onPlayLocalUri != null) {
+                onPlayLocalUri.invoke(uri, displayName)
+            } else {
+                DownloadManager.emitSnackbar("Player unavailable for local file: $displayName")
+            }
+        }
+    }
+
     var storageInfo by remember { mutableStateOf<DeviceStorageInfo?>(null) }
     var detailSheetItem by remember { mutableStateOf<DownloadItemEntity?>(null) }
     var fileInfoTarget by remember { mutableStateOf<DownloadItemEntity?>(null) }
@@ -158,9 +194,13 @@ fun DownloadsScreen(
     var showVerifyConfirmDialog by remember { mutableStateOf(false) }
     var verifyStatusBanner by remember { mutableStateOf<String?>(null) }
     var expandedSeriesKeys by remember { mutableStateOf(setOf<String>()) }
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showManualStreamDialog by remember { mutableStateOf(false) }
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(activeDownloads.size, completedDownloads.size) {
         storageInfo = DownloadManager.getStorageInfo(context)
     }
 
@@ -195,10 +235,11 @@ fun DownloadsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -207,12 +248,14 @@ fun DownloadsScreen(
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = "Downloads",
                         color = Color.White,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     val speedMb = aggregateSpeed / (1024f * 1024f)
                     Text(
@@ -220,6 +263,8 @@ fun DownloadsScreen(
                         color = if (speedMb > 0.05f) GlassColors.AccentCyan else GlassColors.TextTertiary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -316,6 +361,158 @@ fun DownloadsScreen(
 
                 GlassPillButton(onClick = onOpenSettings) {
                     Icon(Icons.Filled.Settings, "Settings", tint = GlassColors.TextSecondary, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        // Quick Tools Strip: Open Local Video, Stream/Download URL, Multi-Select Bulk Delete
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlassPillButton(
+                onClick = { openLocalVideoLauncher.launch(arrayOf("video/*")) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Filled.FolderOpen, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
+                    Text("Play File", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            GlassPillButton(
+                onClick = { showManualStreamDialog = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Filled.Link, null, tint = GlassColors.Emerald, modifier = Modifier.size(14.dp))
+                    Text("+ URL", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            GlassPillButton(
+                onClick = {
+                    if (isMultiSelectMode) {
+                        isMultiSelectMode = false
+                        selectedIds = emptySet()
+                    } else {
+                        isMultiSelectMode = true
+                    }
+                },
+                containerColor = if (isMultiSelectMode) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                borderColor = if (isMultiSelectMode) GlassColors.Accent else GlassColors.GlassBorder,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isMultiSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                        contentDescription = null,
+                        tint = if (isMultiSelectMode) Color.White else GlassColors.TextSecondary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (isMultiSelectMode) "Cancel Select" else "Select",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        val allKnownItems = remember(activeDownloads, completedDownloads) { activeDownloads + completedDownloads }
+        val visibleTabItems = if (selectedTab == DownloadTab.DOWNLOADING) {
+            activeDownloads.filter { it.status != DownloadStatus.COMPLETED }
+        } else {
+            completedDownloads.filter { it.status == DownloadStatus.COMPLETED }
+        }
+
+        if (isMultiSelectMode) {
+            val selectedItemsList = allKnownItems.filter { selectedIds.contains(it.id) }
+            val selectedTotalBytes = selectedItemsList.sumOf { item ->
+                if (item.downloadedBytes > 0L) item.downloadedBytes else item.totalBytes.coerceAtLeast(0L)
+            }
+            val selectedMb = selectedTotalBytes / (1024f * 1024f)
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = 10.dp,
+                borderColor = GlassColors.AccentCyan.copy(alpha = 0.65f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f MB total size", selectedMb),
+                            color = GlassColors.AccentCyan,
+                            fontSize = 10.sp,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val visibleIds = visibleTabItems.map { it.id }.toSet()
+                        val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { selectedIds.contains(it) }
+                        GlassPillButton(
+                            onClick = {
+                                selectedIds = if (allVisibleSelected) {
+                                    selectedIds - visibleIds
+                                } else {
+                                    selectedIds + visibleIds
+                                }
+                            },
+                            enabled = visibleIds.isNotEmpty(),
+                        ) {
+                            Text(
+                                text = if (allVisibleSelected) "Clear" else "Select All",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = { showBulkDeleteConfirm = true },
+                            enabled = selectedIds.isNotEmpty(),
+                            containerColor = PlayerDesignTokens.Danger.copy(alpha = 0.22f),
+                            borderColor = if (selectedIds.isNotEmpty()) PlayerDesignTokens.Danger else GlassColors.GlassBorder,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(13.dp))
+                                Text(
+                                    "Delete (${selectedIds.size})",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -678,7 +875,14 @@ fun DownloadsScreen(
                         isUserMarkedWifiOnly = isUserMarkedWifi,
                         isAutoFallbackWifiOnly = isAutoFallbackWifi,
                         onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
-                        connections = connectionsMap[item.id] ?: item.connectionCount,
+                        connections = if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.PROBING) {
+                            connectionsMap[item.id] ?: item.connectionCount
+                        } else 0,
+                        isMultiSelectMode = isMultiSelectMode,
+                        isSelected = selectedIds.contains(item.id),
+                        onToggleSelect = {
+                            selectedIds = if (selectedIds.contains(item.id)) selectedIds - item.id else selectedIds + item.id
+                        },
                         onOpenDetails = {
                             if (item.status == DownloadStatus.COMPLETED && isImg) {
                                 onOpenImageGallery(item)
@@ -741,7 +945,14 @@ fun DownloadsScreen(
                                     isUserMarkedWifiOnly = epUserWifi,
                                     isAutoFallbackWifiOnly = epAutoWifi,
                                     onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(epItem.streamUrl) },
-                                    connections = connectionsMap[epItem.id] ?: epItem.connectionCount,
+                                    connections = if (epItem.status == DownloadStatus.DOWNLOADING || epItem.status == DownloadStatus.PROBING) {
+                                        connectionsMap[epItem.id] ?: epItem.connectionCount
+                                    } else 0,
+                                    isMultiSelectMode = isMultiSelectMode,
+                                    isSelected = selectedIds.contains(epItem.id),
+                                    onToggleSelect = {
+                                        selectedIds = if (selectedIds.contains(epItem.id)) selectedIds - epItem.id else selectedIds + epItem.id
+                                    },
                                     onOpenDetails = { detailSheetItem = epItem },
                                     onOpenFileInfo = { fileInfoTarget = epItem },
                                     onPlayOffline = {
@@ -766,7 +977,10 @@ fun DownloadsScreen(
 
         // Bottom Storage Bar
         storageInfo?.let { info ->
-            DeviceStorageBar(info = info)
+            DeviceStorageBar(
+                info = info,
+                hasFloatingBottomNav = (onBack == null),
+            )
         }
     }
 
@@ -775,6 +989,7 @@ fun DownloadsScreen(
         val sheetHostKey = NetworkBinder.extractNormalizedHost(item.streamUrl)
         val sheetUserWifi = sheetHostKey.isNotBlank() && wifiOnlyHosts.contains(sheetHostKey)
         val sheetAutoWifi = NetworkBinder.isHostAutoFallbackWifiOnly(item.streamUrl)
+        val isActivelyTransferring = item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.PROBING
         DownloadDetailBottomSheet(
             item = item,
             speedBps = speedMap[item.id] ?: 0L,
@@ -782,7 +997,7 @@ fun DownloadsScreen(
             isUserMarkedWifiOnly = sheetUserWifi,
             isAutoFallbackWifiOnly = sheetAutoWifi,
             onToggleWifiOnlyHost = { PrefsStore.toggleHostWifiOnly(item.streamUrl) },
-            activeConns = connectionsMap[item.id] ?: item.connectionCount,
+            activeConns = if (isActivelyTransferring) (connectionsMap[item.id] ?: item.connectionCount) else 0,
             onDismiss = { detailSheetItem = null },
             onOpenFileInfo = {
                 fileInfoTarget = item
@@ -909,6 +1124,227 @@ fun DownloadsScreen(
             }
         }
     }
+
+    // Bulk Delete Confirmation Dialog
+    if (showBulkDeleteConfirm && selectedIds.isNotEmpty()) {
+        val countToDelete = selectedIds.size
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showBulkDeleteConfirm = false }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Delete $countToDelete Selected Item(s)?",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "This removes the selected downloads and their saved local media files from storage.",
+                        color = GlassColors.TextSecondary,
+                        fontSize = 12.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassPillButton(
+                            onClick = { showBulkDeleteConfirm = false },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Cancel", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                val idsToDelete = selectedIds
+                                showBulkDeleteConfirm = false
+                                isMultiSelectMode = false
+                                selectedIds = emptySet()
+                                uiScope.launch {
+                                    DownloadManager.bulkDeleteDownloads(context, idsToDelete, deleteFiles = true)
+                                    storageInfo = DownloadManager.getStorageInfo(context)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            containerColor = PlayerDesignTokens.Danger.copy(alpha = 0.25f),
+                            borderColor = PlayerDesignTokens.Danger,
+                        ) {
+                            Text("Delete All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Manual Stream / Direct URL Modal
+    if (showManualStreamDialog) {
+        val initialClipboardUrl = remember {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipText = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+            if (clipText.startsWith("http://", true) || clipText.startsWith("https://", true)) clipText else ""
+        }
+        var urlInput by remember { mutableStateOf(initialClipboardUrl) }
+        var titleInput by remember { mutableStateOf("") }
+        var refererInput by remember { mutableStateOf("") }
+        var hlsOverride by remember {
+            mutableStateOf(initialClipboardUrl.contains(".m3u", ignoreCase = true))
+        }
+        var manualHlsTouched by remember { mutableStateOf(false) }
+        var modalError by remember { mutableStateOf<String?>(null) }
+
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showManualStreamDialog = false }) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Play or Download URL", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        GlassPillButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val pasted = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                                if (pasted.isNotBlank()) {
+                                    urlInput = pasted
+                                    modalError = null
+                                    if (!manualHlsTouched) {
+                                        hlsOverride = pasted.contains(".m3u", ignoreCase = true)
+                                    }
+                                }
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(12.dp))
+                                Text("Paste", color = GlassColors.AccentCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    val fieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = Color.Black.copy(alpha = 0.28f),
+                        unfocusedContainerColor = Color.Black.copy(alpha = 0.22f),
+                        focusedBorderColor = GlassColors.AccentCyan,
+                        unfocusedBorderColor = GlassColors.GlassBorder,
+                        cursorColor = GlassColors.AccentCyan,
+                    )
+
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = {
+                            urlInput = it
+                            modalError = null
+                            if (!manualHlsTouched) {
+                                hlsOverride = it.contains(".m3u", ignoreCase = true)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("https://example.com/video.mp4 or .m3u8", color = GlassColors.TextTertiary, fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors,
+                    )
+
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Title (optional)", color = GlassColors.TextTertiary, fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors,
+                    )
+
+                    OutlinedTextField(
+                        value = refererInput,
+                        onValueChange = { refererInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Referer header (optional)", color = GlassColors.TextTertiary, fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("HLS / m3u8 Stream", color = GlassColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Switch(
+                            checked = hlsOverride,
+                            onCheckedChange = {
+                                manualHlsTouched = true
+                                hlsOverride = it
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = GlassColors.AccentCyan),
+                        )
+                    }
+
+                    modalError?.let { err ->
+                        Text(err, color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassPillButton(
+                            onClick = {
+                                val trimmed = urlInput.trim()
+                                if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) {
+                                    modalError = "Enter a valid http:// or https:// stream URL"
+                                } else if (onPlayDirectUrl == null) {
+                                    modalError = "Direct playback callback unavailable"
+                                } else {
+                                    showManualStreamDialog = false
+                                    onPlayDirectUrl.invoke(trimmed, titleInput.trim(), refererInput.trim(), hlsOverride)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            containerColor = GlassColors.Emerald.copy(alpha = 0.22f),
+                            borderColor = GlassColors.Emerald,
+                        ) {
+                            Text("Play Now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+
+                        AccentPillButton(
+                            onClick = {
+                                val res = DownloadManager.startManualStreamDownload(
+                                    context = context,
+                                    rawUrl = urlInput,
+                                    title = titleInput,
+                                    referer = refererInput,
+                                    isHls = hlsOverride,
+                                )
+                                if (res.isSuccess) {
+                                    showManualStreamDialog = false
+                                } else {
+                                    modalError = res.exceptionOrNull()?.message ?: "Invalid stream URL"
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Download", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -923,6 +1359,9 @@ private fun DownloadItemCard(
     isAutoFallbackWifiOnly: Boolean,
     onToggleWifiOnlyHost: () -> Unit,
     connections: Int,
+    isMultiSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
     onOpenDetails: () -> Unit,
     onOpenFileInfo: () -> Unit,
     onPlayOffline: () -> Unit,
@@ -947,9 +1386,16 @@ private fun DownloadItemCard(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpenDetails() },
+            .clickable {
+                if (isMultiSelectMode && onToggleSelect != null) {
+                    onToggleSelect()
+                } else {
+                    onOpenDetails()
+                }
+            },
         contentPadding = 12.dp,
         shape = RoundedCornerShape(18.dp),
+        borderColor = if (isMultiSelectMode && isSelected) GlassColors.AccentCyan else GlassColors.GlassBorder,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -957,6 +1403,16 @@ private fun DownloadItemCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isMultiSelectMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                        contentDescription = if (isSelected) "Selected" else "Select",
+                        tint = if (isSelected) GlassColors.AccentCyan else GlassColors.TextTertiary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable { onToggleSelect?.invoke() },
+                    )
+                }
                 // Poster
                 Box(
                     modifier = Modifier
@@ -1414,17 +1870,33 @@ private fun SeriesGroupAccordionCard(
 }
 
 @Composable
-private fun DeviceStorageBar(info: DeviceStorageInfo) {
-    val totalGb = info.totalBytes / (1024f * 1024f * 1024f)
-    val freeGb = info.freeBytes / (1024f * 1024f * 1024f)
-    val appUsedGb = info.usedByDownloadsBytes / (1024f * 1024f * 1024f)
+private fun DeviceStorageBar(
+    info: DeviceStorageInfo,
+    hasFloatingBottomNav: Boolean = true,
+) {
+    val totalBytes = info.totalBytes.coerceAtLeast(1L)
+    val freeBytes = info.freeBytes.coerceIn(0L, totalBytes)
+    val appUsedBytes = info.usedByDownloadsBytes.coerceIn(0L, totalBytes)
+    val otherUsedBytes = (totalBytes - freeBytes - appUsedBytes).coerceAtLeast(0L)
+
+    val totalGb = totalBytes / (1024f * 1024f * 1024f)
+    val freeGb = freeBytes / (1024f * 1024f * 1024f)
+    val appUsedGb = appUsedBytes / (1024f * 1024f * 1024f)
+    val otherUsedGb = otherUsedBytes / (1024f * 1024f * 1024f)
+
+    val appWeight = (appUsedBytes.toFloat() / totalBytes.toFloat()).let {
+        if (appUsedBytes > 0L) it.coerceAtLeast(0.025f) else 0f
+    }
+    val otherWeight = (otherUsedBytes.toFloat() / totalBytes.toFloat()).coerceAtLeast(0.01f)
+    val freeWeight = (freeBytes.toFloat() / totalBytes.toFloat()).coerceAtLeast(0.01f)
 
     Surface(
         color = Color(0xFF090D18),
         border = BorderStroke(1.dp, GlassColors.GlassBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(bottom = if (hasFloatingBottomNav) 92.dp else 0.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1458,27 +1930,68 @@ private fun DeviceStorageBar(info: DeviceStorageInfo) {
                 )
             }
 
-            // Progress bar
-            val usedFraction = if (info.totalBytes > 0) {
-                ((info.totalBytes - info.freeBytes).toFloat() / info.totalBytes.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-
-            LinearProgressIndicator(
-                progress = { usedFraction },
+            // Segmented 3-Color Storage Breakdown Bar (App Downloads / Other Used / Free)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = GlassColors.Accent,
-                trackColor = GlassColors.GlassBorder,
-            )
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(GlassColors.GlassBorder),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                if (appWeight > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(appWeight)
+                            .fillMaxHeight()
+                            .background(GlassColors.AccentCyan),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(otherWeight)
+                        .fillMaxHeight()
+                        .background(PlayerDesignTokens.Amber),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(freeWeight)
+                        .fillMaxHeight()
+                        .background(Color(0xFF1E293B)),
+                )
+            }
 
-            Text(
-                text = String.format(Locale.US, "MyMovieHouse downloads: %.2f GB", appUsedGb),
-                color = GlassColors.TextTertiary,
-                fontSize = 10.sp,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StorageLegendDot(color = GlassColors.AccentCyan, label = String.format(Locale.US, "App %.2f GB", appUsedGb))
+                StorageLegendDot(color = PlayerDesignTokens.Amber, label = String.format(Locale.US, "Used %.1f GB", otherUsedGb))
+                StorageLegendDot(color = Color(0xFF475569), label = String.format(Locale.US, "Free %.1f GB", freeGb))
+            }
         }
+    }
+}
+
+@Composable
+private fun StorageLegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Text(
+            text = label,
+            color = GlassColors.TextTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -1556,7 +2069,13 @@ private fun DownloadDetailBottomSheet(
                 if (!item.errorMessage.isNullOrBlank()) {
                     DetailRow("Error Reason", item.errorMessage)
                 }
-                DetailRow("Active TCP Sockets", "$activeConns / ${item.connectionCount.coerceAtLeast(1)} (HTTP/1.1 Parallel Sockets)")
+                val configuredConns = item.connectionCount.coerceAtLeast(1)
+                val socketsText = if (activeConns > 0) {
+                    "$activeConns / $configuredConns (HTTP/1.1 Parallel Sockets)"
+                } else {
+                    "0 / $configuredConns (Idle • ${item.status.name.lowercase(Locale.US)})"
+                }
+                DetailRow("Active TCP Sockets", socketsText)
                 DetailRow("Target File", item.finalPath?.takeIf { it.isNotBlank() } ?: item.targetFilePath.substringAfterLast('/'))
                 if (speedBps > 0) {
                     DetailRow("Current Speed", String.format(Locale.US, "%.2f MB/s", speedBps / (1024f * 1024f)))

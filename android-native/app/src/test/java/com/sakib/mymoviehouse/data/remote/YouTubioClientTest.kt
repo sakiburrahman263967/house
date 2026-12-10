@@ -42,4 +42,21 @@ class YouTubioClientTest {
         val picked = YouTubioClient.pickBestTrailerMatch(items, title = "Surface", year = "2022")
         assertNull(picked)
     }
+
+    @Test
+    fun `pickBestTrailerMatch allows classic series like The Simpsons 1989 to match newer official trailer`() {
+        val items = listOf(
+            YouTubioMetaItem(id = "yt_id:simps36", name = "The Simpsons Season 36 Official Trailer (2024)"),
+            YouTubioMetaItem(id = "yt_id:simpsfan", name = "The Simpsons Movie Fan-Made Trailer"),
+        )
+
+        val picked = YouTubioClient.pickBestTrailerMatch(
+            metas = items,
+            title = "The Simpsons",
+            year = "1989",
+            isSeriesSeasonQuery = false,
+        )
+        assertNotNull(picked)
+        assertEquals("yt_id:simps36", picked?.id)
+    }
 }

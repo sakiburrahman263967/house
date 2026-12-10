@@ -5,8 +5,10 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.sakib.mymoviehouse.data.model.AddonConfig
+import com.sakib.mymoviehouse.data.model.CloudStreamPlugin
 import com.sakib.mymoviehouse.data.model.CloudStreamRepo
 import com.sakib.mymoviehouse.data.model.EmbyServerConfig
+import com.sakib.mymoviehouse.data.model.InstalledCs3PluginMeta
 import com.sakib.mymoviehouse.data.model.IptvChannel
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.util.AppLogger
@@ -27,6 +29,9 @@ object LocalSourcesStore {
     private const val KEY_EMBY_SERVERS = "emby_servers_v1"
     private const val KEY_CS_REPOS = "cloudstream_repos_v1"
     private const val KEY_CS_MASTER = "cloudstream_master_v1"
+    private const val KEY_CS_PLUGIN_META = "cloudstream_plugin_meta_v1"
+    private const val KEY_CS_VOTED_PLUGINS = "cloudstream_voted_plugins_v1"
+    private const val KEY_CS_JSDELIVR_MIRROR = "cloudstream_jsdelivr_mirror_v1"
     private const val KEY_IPTV_PLAYLISTS = "iptv_playlists_v1"
     private const val KEY_IPTV_CHANNELS = "iptv_channels_cache_v1"
     private const val KEY_IPTV_CHANNELS_BY_PL = "iptv_channels_by_playlist_v1"
@@ -703,6 +708,78 @@ object LocalSourcesStore {
         }
         saveCloudStreamRepos(updated)
         return updated
+    }
+
+    fun isJsDelivrMirrorEnabled(): Boolean = prefs?.getBoolean(KEY_CS_JSDELIVR_MIRROR, false) ?: false
+
+    fun setJsDelivrMirrorEnabled(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_CS_JSDELIVR_MIRROR, enabled)?.apply()
+        _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
+    }
+
+    fun getInstalledCs3MetaMap(): Map<String, InstalledCs3PluginMeta> {
+        val raw = prefs?.getString(KEY_CS_PLUGIN_META, null) ?: return emptyMap()
+        return runCatching {
+            val type = object : TypeToken<Map<String, InstalledCs3PluginMeta>>() {}.type
+            gson.fromJson<Map<String, InstalledCs3PluginMeta>>(raw, type) ?: emptyMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun getInstalledCs3Meta(pluginKey: String): InstalledCs3PluginMeta? =
+        getInstalledCs3MetaMap()[pluginKey]
+
+    fun saveInstalledCs3Meta(meta: InstalledCs3PluginMeta) {
+        val updated = getInstalledCs3MetaMap().toMutableMap()
+        updated[meta.pluginKey] = meta
+        prefs?.edit()?.putString(KEY_CS_PLUGIN_META, gson.toJson(updated))?.apply()
+    }
+
+    fun removeInstalledCs3Meta(pluginKey: String) {
+        val updated = getInstalledCs3MetaMap().toMutableMap()
+        if (updated.remove(pluginKey) != null) {
+            prefs?.edit()?.putString(KEY_CS_PLUGIN_META, gson.toJson(updated))?.apply()
+        }
+    }
+
+    fun getVotedPluginIds(): Set<String> =
+        prefs?.getStringSet(KEY_CS_VOTED_PLUGINS, emptySet())?.toSet() ?: emptySet()
+
+    fun hasVotedPlugin(voteId: String): Boolean =
+        getVotedPluginIds().contains(voteId)
+
+    fun markPluginVoted(voteId: String) {
+        val updated = getVotedPluginIds().toMutableSet()
+        updated.add(voteId)
+        prefs?.edit()?.putStringSet(KEY_CS_VOTED_PLUGINS, updated)?.apply()
+    }
+
+    fun upsertLocalImportedCs3Plugin(plugin: CloudStreamPlugin): List<CloudStreamRepo> {
+        val localRepoId = "cs-repo-local"
+        val current = getCloudStreamRepos().toMutableList()
+        val idx = current.indexOfFirst { it.id == localRepoId }
+        if (idx >= 0) {
+            val existing = current[idx]
+            val filtered = existing.plugins.filterNot { it.pluginKey == plugin.pluginKey }
+            current[idx] = existing.copy(
+                enabled = true,
+                plugins = listOf(plugin) + filtered,
+            )
+        } else {
+            current.add(
+                CloudStreamRepo(
+                    id = localRepoId,
+                    name = "Local Imported Extensions (.cs3)",
+                    url = "local://cs3-imports",
+                    rawUrl = "local://cs3-imports",
+                    description = "Manually imported .cs3 plugin archives stored privately on device.",
+                    enabled = true,
+                    builtin = false,
+                    plugins = listOf(plugin),
+                )
+            )
+        }
+        saveCloudStreamRepos(current)
+        return current
     }
 
     // ─── IPTV Playlists & Cached Channels ───

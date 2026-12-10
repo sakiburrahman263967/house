@@ -185,4 +185,45 @@ class HttpClientAndSeriesMergeTest {
         assertEquals(1, finalMerged.safeCast.size)
         assertEquals(2, finalMerged.safeSeasons.size)
     }
+
+    @Test
+    fun `mergeProgressiveMetaTasks ignores Bingecat promo stub and prioritizes Cinemeta title`() = runBlocking {
+        val bingecatAddon = AddonConfig(id = "bingecat-ai", name = "Bingecat AI", manifestUrl = "https://bingecat.com/manifest.json")
+        val cinemetaAddon = AddonConfig(id = "cinemeta", name = "Cinemeta", manifestUrl = "https://v3-cinemeta.strem.io/manifest.json")
+
+        val promoMeta = Meta(
+            id = "bingecat-onboarding",
+            type = "movie",
+            name = "Bingecat AI Assistant - Moafew21",
+            description = "AI-generated movie and series catalogs personalized for you",
+        )
+        val realMeta = Meta(
+            id = "tt0120653",
+            type = "movie",
+            name = "The Bible Collection: David",
+            description = "The story of King David.",
+        )
+
+        val emissions = mutableListOf<Meta>()
+        val finalMerged = StremioAddonManager.mergeProgressiveMetaTasks(
+            id = "tt0120653",
+            type = "movie",
+            perAddonTimeoutMs = 250L,
+            tasks = listOf(
+                bingecatAddon to {
+                    delay(5L)
+                    promoMeta
+                },
+                cinemetaAddon to {
+                    delay(30L)
+                    realMeta
+                },
+            ),
+            onPartial = { emissions.add(it) },
+        )
+
+        assertNotNull(finalMerged)
+        assertEquals(1, emissions.size)
+        assertEquals("The Bible Collection: David", finalMerged?.name)
+    }
 }

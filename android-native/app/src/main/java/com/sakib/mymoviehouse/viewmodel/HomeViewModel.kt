@@ -218,8 +218,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 AppStartupCoordinator.markHomeDataReady(fromCache = true, rowCount = 0)
             }
 
-            // Ensure no network/addon refresh runs before the first Home frame renders
-            AppStartupCoordinator.awaitFirstHomeFrame()
+            // Brief yield so first Home frame commits smoothly without blocking startup resource loading
+            AppStartupCoordinator.awaitFirstHomeFrame(timeoutMs = 180L)
             if (cachedHomeRows.isNotEmpty()) {
                 prewarmHomeMeta(cachedHomeRows)
             }
@@ -366,6 +366,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     val savedKeys = PrefsStore.getEnabledHomeSections()
                     val activeDefKeys = allCatalogDefs.map { it.catalogKey }.toSet()
                     val matchingSavedKeys = savedKeys.filter { it in activeDefKeys }
+                    val defaultCinemetaRows = sortDefaultAllRows(cachedHomeRows)
                     when {
                         hasSaved && savedKeys.isEmpty() -> emptyList()
                         hasSaved && matchingSavedKeys.isNotEmpty() -> {
@@ -373,9 +374,16 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                             val targetDefs = matchingSavedKeys.mapNotNull { defMap[it] }
                                 .filterNot { isAdultCatalog(it) }
                             if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
-                            else sortDefaultAllRows(cachedHomeRows)
+                            else defaultCinemetaRows
                         }
-                        else -> sortDefaultAllRows(cachedHomeRows)
+                        defaultCinemetaRows.isNotEmpty() -> defaultCinemetaRows
+                        else -> {
+                            val cinemetaDefs = allCatalogDefs.filter {
+                                DefaultHomeCatalogPolicy.isCinemetaCatalog(it) && !isAdultCatalog(it) && !it.hasRequiredExtra
+                            }.take(8)
+                            if (cinemetaDefs.isNotEmpty()) hydrateCatalogDefs(cinemetaDefs, homeMap)
+                            else emptyList()
+                        }
                     }
                 }
                 HomeCategoryFilter.MOVIES -> {
@@ -448,7 +456,14 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 else -> rest.add(cat)
             }
         }
-        return (film1k + aznude + rest).distinctBy { it.catalogKey }
+        return (film1k.distinctBy { it.type.lowercase() } +
+            aznude.distinctBy { it.type.lowercase() } +
+            rest.distinctBy {
+                val canon = (it.pluginName ?: it.name)
+                    .lowercase()
+                    .replace(Regex("\\(18\\+\\)|[^a-z0-9]"), "")
+                "${it.type.lowercase()}:${canon.ifBlank { it.catalogKey }}"
+            }).distinctBy { it.catalogKey }
     }
 
     private fun featuredAdultCatalogs(defs: List<Catalog>): List<Catalog> {
@@ -662,50 +677,8 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         PrefsStore.removeWatchProgress(id)
     }
 
-    private fun sortDefaultAllRows(rows: List<Catalog>): List<Catalog> {
-        val nonAdult = rows.filterNot { isAdultCatalog(it) }
-        val sorted = nonAdult.sortedWith(
-            compareByDescending<Catalog> { isPrioritySource(it) }
-                .thenByDescending { rowPriorityScore(it) }
-        )
-        val regularMovies = sorted.filter {
-            it.type.equals("movie", ignoreCase = true) && !isCloudStreamCatalog(it)
-        }
-        val regularSeries = sorted.filter {
-            (it.type.equals("series", ignoreCase = true) || it.type.equals("tv", ignoreCase = true)) && !isCloudStreamCatalog(it)
-        }
-
-        val leadRows = buildList {
-            regularMovies.firstOrNull()?.let { add(it) }
-            regularSeries.firstOrNull()?.let { add(it) }
-        }
-        val tailMovies = regularMovies.drop(1)
-        val tailSeries = regularSeries.drop(1)
-        val usedKeys = (regularMovies + regularSeries).map { it.catalogKey }.toSet()
-        val extraMix = sorted.filter { it.catalogKey !in usedKeys }
-
-        return (leadRows + tailMovies + tailSeries + extraMix)
-            .distinctBy { it.catalogKey }
-    }
-
-    private fun isPrioritySource(cat: Catalog): Boolean {
-        val id = cat.addonId.orEmpty()
-        return id.equals("cinemeta", ignoreCase = true)
-    }
-
-    private fun rowPriorityScore(cat: Catalog): Int {
-        val name = "${cat.name} ${cat.id}".lowercase()
-        return when {
-            name.contains("latest") -> 3
-            name.contains("trending") || name.contains("new") || cat.id.equals("year", ignoreCase = true) -> 2
-            name.contains("popular") || name.contains("top") -> 1
-            else -> 0
-        }
-    }
-
-    private fun isCloudStreamCatalog(cat: Catalog): Boolean =
-        cat.addonId?.startsWith("cloudstream", ignoreCase = true) == true ||
-            cat.sourceType.equals("cloudstream", ignoreCase = true)
+    private fun sortDefaultAllRows(rows: List<Catalog>): List<Catalog> =
+        DefaultHomeCatalogPolicy.selectDefaultAllRows(rows)
 
     private fun isAdultCatalog(cat: Catalog): Boolean = cat.isAdult
 }

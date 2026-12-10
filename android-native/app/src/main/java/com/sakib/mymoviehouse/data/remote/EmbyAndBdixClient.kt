@@ -33,6 +33,7 @@ class EmbyAndBdixClient {
         isSeries: Boolean,
         season: Int,
         episode: Int,
+        includeBdix: Boolean = true,
     ): List<Stream> = coroutineScope {
         val embyJobs = embyServers.filter { it.enabled }.map { server ->
             async {
@@ -41,20 +42,24 @@ class EmbyAndBdixClient {
                 }.getOrDefault(emptyList())
             }
         }
-        val ctgJob = async { runCatching { searchCtgMovies(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
-        val discJob = async { runCatching { searchDiscoveryFtp(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
-        val circleJob = async { runCatching { searchCircleSam(title, year, isSeries) }.getOrDefault(emptyList()) }
-        val cloudJob = async { runCatching { searchCloudMedia(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
-        val ghuriJob = async { runCatching { searchGhuriFtp(title, imdbId, year) }.getOrDefault(emptyList()) }
-        val ibcclJob = async { runCatching { searchIbcclFtp(title, year) }.getOrDefault(emptyList()) }
-
-        (embyJobs.awaitAll().flatten() +
+        val bdixStreams = if (includeBdix) {
+            val ctgJob = async { runCatching { searchCtgMovies(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
+            val discJob = async { runCatching { searchDiscoveryFtp(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
+            val circleJob = async { runCatching { searchCircleSam(title, year, isSeries) }.getOrDefault(emptyList()) }
+            val cloudJob = async { runCatching { searchCloudMedia(title, year, isSeries, season, episode) }.getOrDefault(emptyList()) }
+            val ghuriJob = async { runCatching { searchGhuriFtp(title, imdbId, year) }.getOrDefault(emptyList()) }
+            val ibcclJob = async { runCatching { searchIbcclFtp(title, year) }.getOrDefault(emptyList()) }
             ctgJob.await() +
-            discJob.await() +
-            circleJob.await() +
-            cloudJob.await() +
-            ghuriJob.await() +
-            ibcclJob.await())
+                discJob.await() +
+                circleJob.await() +
+                cloudJob.await() +
+                ghuriJob.await() +
+                ibcclJob.await()
+        } else {
+            emptyList()
+        }
+
+        (embyJobs.awaitAll().flatten() + bdixStreams)
             .distinctBy { it.url }
     }
 

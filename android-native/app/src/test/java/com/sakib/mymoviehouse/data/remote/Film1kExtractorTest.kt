@@ -178,4 +178,66 @@ class Film1kExtractorTest {
         assertTrue(AdBlockHostList.isSameOrSubdomain("https://cdn.film1k.xyz/e/abc", "https://film1k.xyz/play"))
         assertFalse(AdBlockHostList.isSameOrSubdomain("https://badredirect.com/offer", "https://film1k.xyz/play"))
     }
+
+    @Test
+    fun `extractDirectSourcesFromHtml handles download anchors and mime-hinted JSON without literal extensions`() {
+        val html = """
+            <html><body>
+              <a href="https://dl.example.com/get/video_1080p.mp4?token=abc" download>Download 1080p</a>
+              <script>
+                player.setup({
+                  "sources": [
+                    { "url": "https://cdn.example.net/stream/token999", "type": "application/x-mpegURL", "label": "HD" },
+                    { "url": "https://cdn.example.net/dl/file888", "mime": "video/mp4", "label": "720p" }
+                  ]
+                });
+              </script>
+            </body></html>
+        """.trimIndent()
+
+        val found = Film1kExtractor.extractDirectSourcesFromHtml(html, "https://embed.example.net/e/1")
+        assertTrue(found.any { it.type == Film1kSourceType.DIRECT_MP4 && it.url == "https://dl.example.com/get/video_1080p.mp4?token=abc" })
+        assertTrue(found.any { it.type == Film1kSourceType.HLS_M3U8 && it.url == "https://cdn.example.net/stream/token999" })
+        assertTrue(found.any { it.type == Film1kSourceType.DIRECT_MP4 && it.url == "https://cdn.example.net/dl/file888" })
+    }
+
+    @Test
+    fun `extractForPage uses webViewSniffer when embed hops contain no direct HTTP sources`() = runBlocking {
+        val report = Film1kExtractor.extractForPage(
+            pageUrl = "https://www.film1k.com/js-protected-post/",
+            movieTitle = "JS Protected Movie",
+            fetcher = { url, _ ->
+                when (url) {
+                    "https://www.film1k.com/js-protected-post/" -> Film1kExtractor.HttpResponseData(
+                        statusCode = 200,
+                        finalUrl = url,
+                        body = """<iframe src="https://lulustream.com/e/xyz999"></iframe>""",
+                    )
+                    else -> Film1kExtractor.HttpResponseData(
+                        statusCode = 200,
+                        finalUrl = url,
+                        body = "<html><body><div id='player'></div></body></html>",
+                    )
+                }
+            },
+            webViewSniffer = { embedUrl, _ ->
+                if (embedUrl == "https://lulustream.com/e/xyz999") {
+                    listOf(
+                        WebViewExtractedLink(
+                            url = "https://cdn.lulustream.com/hls/master.m3u8",
+                            referer = embedUrl,
+                        )
+                    )
+                } else emptyList()
+            },
+        )
+
+        assertEquals(null, report.failureReason)
+        assertTrue(report.resolverSteps.contains("webview_sniff"))
+        val resolved = report.streams.mapNotNull { StreamUrlResolver.resolve(it) }
+        val sorted = StreamUrlResolver.sortStreamsForResourceBox(resolved)
+        assertEquals("https://cdn.lulustream.com/hls/master.m3u8", sorted.first().playableUrl)
+        assertTrue(sorted.first().isHls)
+        assertFalse(sorted.first().isEmbed)
+    }
 }

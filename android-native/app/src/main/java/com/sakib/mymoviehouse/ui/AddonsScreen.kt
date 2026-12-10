@@ -1,10 +1,14 @@
 package com.sakib.mymoviehouse.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sakib.mymoviehouse.data.model.AddIptvPlaylistRequest
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
 import com.sakib.mymoviehouse.data.model.AddonInfo
+import com.sakib.mymoviehouse.data.model.CloudStreamPlugin
 import com.sakib.mymoviehouse.data.model.CloudStreamRepo
 import com.sakib.mymoviehouse.data.model.IptvPlaylist
 import com.sakib.mymoviehouse.data.model.PRESET_ADDONS
@@ -433,24 +439,33 @@ private fun InstalledAddonCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudStreamTab(
     state: AddonsUiState,
     viewModel: AddonsViewModel,
 ) {
+    val context = LocalContext.current
     var repoUrl by remember { mutableStateOf("") }
+    val importCs3Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLocalCs3(context, uri)
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Master Switch + Local Proxy Status
+        // Master Switch + Engine Controls
         item(key = "cs_master", contentType = "cs_master_card") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = if (state.csMasterEnabled) GlassColors.Emerald.copy(alpha = 0.45f) else GlassColors.Rose.copy(alpha = 0.4f),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -460,7 +475,7 @@ private fun CloudStreamTab(
                             Text("CloudStream (.cs3) & BDIX Engine", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text(
                                 if (state.csMasterEnabled) {
-                                    "On-device DexClassLoader (${state.loadedCs3Keys.size} .cs3 loaded) + BDIX mirrors"
+                                    "DexClassLoader (${state.loadedCs3Keys.size} loaded) • ${state.installedCs3Versions.size} installed"
                                 } else "Paused",
                                 color = GlassColors.TextTertiary,
                                 fontSize = 11.sp,
@@ -472,16 +487,99 @@ private fun CloudStreamTab(
                             colors = SwitchDefaults.colors(checkedTrackColor = GlassColors.Emerald),
                         )
                     }
+
                     Text(
                         text = if (state.isLocalProxyRunning) {
                             "Local Proxy Active: ${state.localProxyUrl} (100% On-Device)"
                         } else {
-                            "Local Engine Ready • Tap 'Load .cs3' inside any repo to activate bytecode plugins"
+                            "Local Engine Ready • Tap 'Load .cs3' or import local archives"
                         },
                         color = GlassColors.AccentCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .clickable { viewModel.toggleJsDelivrMirror() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Prioritize jsDelivr CDN Mirror", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Speeds up GitHub raw repos & .cs3 downloads", color = GlassColors.TextTertiary, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = state.jsDelivrMirrorEnabled,
+                            onCheckedChange = { viewModel.toggleJsDelivrMirror() },
+                            colors = SwitchDefaults.colors(checkedTrackColor = GlassColors.AccentCyan),
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassPillButton(
+                            onClick = { viewModel.refreshCloudStreamRepos() },
+                            enabled = !state.isBatchCs3Running,
+                        ) {
+                            Text(
+                                text = if (state.isBatchCs3Running) "Syncing..." else "Refresh Repos",
+                                color = GlassColors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        GlassPillButton(
+                            onClick = { importCs3Launcher.launch(arrayOf("*/*")) },
+                            enabled = !state.isBatchCs3Running,
+                        ) {
+                            Text(
+                                text = "+ Import .cs3",
+                                color = GlassColors.Emerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        if (state.outdatedCs3Keys.isNotEmpty()) {
+                            GlassPillButton(
+                                onClick = { viewModel.updateAllOutdatedCs3() },
+                                enabled = !state.isBatchCs3Running,
+                                containerColor = GlassColors.Gold.copy(alpha = 0.22f),
+                                borderColor = GlassColors.Gold,
+                            ) {
+                                Text(
+                                    text = "Update Outdated (${state.outdatedCs3Keys.size})",
+                                    color = GlassColors.Gold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+
+                        GlassPillButton(
+                            onClick = { viewModel.clearCs3OatCache(context) },
+                            enabled = !state.isBatchCs3Running,
+                        ) {
+                            Text(
+                                text = "Clear OAT Cache",
+                                color = GlassColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -532,7 +630,7 @@ private fun CloudStreamTab(
             }
         }
 
-        // Custom Repo URL
+        // Custom Repo URL / Shortcode
         item(key = "cs_custom_form", contentType = "cs_custom_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -540,7 +638,7 @@ private fun CloudStreamTab(
                     GlassInputField(
                         value = repoUrl,
                         onValueChange = { repoUrl = it },
-                        placeholder = "https://raw.githubusercontent.com/.../repo.json",
+                        placeholder = "repo.json URL, cloudstreamrepo://, or !shortcode",
                     )
                     AccentPillButton(
                         onClick = {
@@ -550,7 +648,7 @@ private fun CloudStreamTab(
                         enabled = !state.isSubmitting && repoUrl.isNotBlank(),
                     ) {
                         Text(
-                            if (state.isSubmitting) "Fetching Repo..." else "Add Repository",
+                            if (state.isSubmitting) "Resolving Repo..." else "Add Repository",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -573,12 +671,21 @@ private fun CloudStreamTab(
                 pluginSearch = state.csPluginSearch,
                 loadedCs3Keys = state.loadedCs3Keys,
                 loadingCs3Key = state.loadingCs3Key,
+                installedCs3Versions = state.installedCs3Versions,
+                outdatedCs3Keys = state.outdatedCs3Keys,
+                pluginVotes = state.pluginVotes,
+                votedUrls = state.votedUrls,
+                votingUrl = state.votingUrl,
+                isBatchRunning = state.isBatchCs3Running,
                 onSearchChanged = { viewModel.onCsPluginSearchChanged(it) },
                 onToggleRepo = { viewModel.toggleCloudStreamRepo(repo.id) },
                 onToggleExpand = { viewModel.toggleExpandedRepo(repo.id) },
                 onRemoveRepo = { viewModel.removeCloudStreamRepo(repo.id) },
                 onTogglePlugin = { pluginKey -> viewModel.toggleCloudStreamPlugin(repo.id, pluginKey) },
                 onLoadCs3 = { plugin -> viewModel.installOrUnloadCs3Plugin(plugin) },
+                onUpdateCs3 = { plugin -> viewModel.installOrUnloadCs3Plugin(plugin, forceUpdate = true) },
+                onVotePlugin = { plugin -> viewModel.voteForCs3Plugin(plugin) },
+                onDownloadMissing = { viewModel.downloadMissingCs3InRepo(repo.id) },
                 onEnableAll = { viewModel.enableAllCloudStreamPlugins(repo.id) },
                 onDisableAll = { viewModel.disableAllCloudStreamPlugins(repo.id) },
             )
@@ -586,6 +693,7 @@ private fun CloudStreamTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudStreamRepoCard(
     repo: CloudStreamRepo,
@@ -593,12 +701,21 @@ private fun CloudStreamRepoCard(
     pluginSearch: String,
     loadedCs3Keys: Set<String>,
     loadingCs3Key: String?,
+    installedCs3Versions: Map<String, Int>,
+    outdatedCs3Keys: Set<String>,
+    pluginVotes: Map<String, Int>,
+    votedUrls: Set<String>,
+    votingUrl: String?,
+    isBatchRunning: Boolean,
     onSearchChanged: (String) -> Unit,
     onToggleRepo: () -> Unit,
     onToggleExpand: () -> Unit,
     onRemoveRepo: () -> Unit,
     onTogglePlugin: (String) -> Unit,
-    onLoadCs3: (com.sakib.mymoviehouse.data.model.CloudStreamPlugin) -> Unit,
+    onLoadCs3: (CloudStreamPlugin) -> Unit,
+    onUpdateCs3: (CloudStreamPlugin) -> Unit,
+    onVotePlugin: (CloudStreamPlugin) -> Unit,
+    onDownloadMissing: () -> Unit,
     onEnableAll: () -> Unit,
     onDisableAll: () -> Unit,
 ) {
@@ -657,7 +774,10 @@ private fun CloudStreamRepoCard(
                     onValueChange = onSearchChanged,
                     placeholder = "Filter extensions (e.g. DhakaFlix, ICC, Cine)...",
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     GlassPillButton(onClick = onEnableAll) {
                         Text(
                             "Enable All",
@@ -676,6 +796,22 @@ private fun CloudStreamRepoCard(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
+                    if (!repo.url.startsWith("local://")) {
+                        GlassPillButton(
+                            onClick = onDownloadMissing,
+                            enabled = !isBatchRunning,
+                            containerColor = GlassColors.Accent.copy(alpha = 0.22f),
+                            borderColor = GlassColors.Accent,
+                        ) {
+                            Text(
+                                if (isBatchRunning) "Downloading..." else "Download Missing (.cs3)",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
 
                 val filteredPlugins = repo.plugins.filter {
@@ -686,42 +822,160 @@ private fun CloudStreamRepoCard(
                     filteredPlugins.forEach { plugin ->
                         val isLoadedCs3 = loadedCs3Keys.contains(plugin.pluginKey)
                         val isLoadingThis = loadingCs3Key == plugin.pluginKey
-                        Row(
+                        val isOutdated = outdatedCs3Keys.contains(plugin.pluginKey)
+                        val installedVer = installedCs3Versions[plugin.pluginKey]
+                        val pUrl = plugin.url
+                        val voteCount = if (pUrl != null) pluginVotes[pUrl] else null
+                        val hasVoted = pUrl != null && votedUrls.contains(pUrl)
+                        val isVoting = pUrl != null && votingUrl == pUrl
+                        val (statusLabel, statusColor) = when (plugin.status) {
+                            0 -> "Down" to GlassColors.Rose
+                            2 -> "Slow" to GlassColors.Gold
+                            3 -> "Beta" to GlassColors.AccentCyan
+                            else -> "OK" to GlassColors.Emerald
+                        }
+                        val sizeText = plugin.fileSize?.takeIf { it > 0L }?.let { bytes ->
+                            if (bytes >= 1024L * 1024L) {
+                                String.format(java.util.Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
+                            } else {
+                                "${(bytes / 1024L).coerceAtLeast(1L)}KB"
+                            }
+                        }
+
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.04f))
                                 .clickable { onTogglePlugin(plugin.pluginKey) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(plugin.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${(plugin.language ?: "MULTI").uppercase()} • ${if (plugin.enabled) "ON" else "OFF"}",
-                                    color = if (plugin.enabled) GlassColors.TextTertiary else GlassColors.Rose,
-                                    fontSize = 10.sp,
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            plugin.name,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(PillShape)
+                                                .background(statusColor.copy(alpha = 0.18f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(statusLabel, color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        val verToDisplay = if (plugin.version > 0) plugin.version else installedVer
+                                        if (verToDisplay != null && verToDisplay > 0) {
+                                            Text(
+                                                "v$verToDisplay",
+                                                color = GlassColors.TextTertiary,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                    val metaParts = buildList {
+                                        add((plugin.language ?: "MULTI").uppercase())
+                                        add(if (plugin.enabled) "ON" else "OFF")
+                                        if (plugin.authors.isNotEmpty()) {
+                                            add(plugin.authors.take(2).joinToString(", "))
+                                        }
+                                        if (sizeText != null) add(sizeText)
+                                    }
+                                    Text(
+                                        metaParts.joinToString(" • "),
+                                        color = if (plugin.enabled) GlassColors.TextTertiary else GlassColors.Rose,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                if (isOutdated) {
+                                    GlassPillButton(
+                                        onClick = { onUpdateCs3(plugin) },
+                                        enabled = !isLoadingThis,
+                                        containerColor = GlassColors.Gold.copy(alpha = 0.22f),
+                                        borderColor = GlassColors.Gold,
+                                    ) {
+                                        Text(
+                                            text = if (isLoadingThis) "Updating..." else "Update",
+                                            color = GlassColors.Gold,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+
+                                if (!plugin.url.isNullOrBlank() || isLoadedCs3) {
+                                    GlassPillButton(
+                                        onClick = { onLoadCs3(plugin) },
+                                        enabled = !isLoadingThis,
+                                        containerColor = if (isLoadedCs3) GlassColors.Emerald.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                                        borderColor = if (isLoadedCs3) GlassColors.Emerald else GlassColors.GlassBorder,
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isLoadingThis -> "Loading..."
+                                                isLoadedCs3 -> "Loaded .cs3"
+                                                else -> "Load .cs3"
+                                            },
+                                            color = if (isLoadedCs3) GlassColors.Emerald else GlassColors.AccentCyan,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
                             }
+
                             if (!plugin.url.isNullOrBlank()) {
-                                GlassPillButton(
-                                    onClick = { onLoadCs3(plugin) },
-                                    enabled = !isLoadingThis,
-                                    containerColor = if (isLoadedCs3) GlassColors.Emerald.copy(alpha = 0.22f) else GlassColors.GlassFill,
-                                    borderColor = if (isLoadedCs3) GlassColors.Emerald else GlassColors.GlassBorder,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = when {
-                                            isLoadingThis -> "Loading..."
-                                            isLoadedCs3 -> "Loaded .cs3"
-                                            else -> "Load .cs3"
-                                        },
-                                        color = if (isLoadedCs3) GlassColors.Emerald else GlassColors.AccentCyan,
+                                        text = plugin.description?.takeIf { it.isNotBlank() } ?: plugin.tvTypes.take(3).joinToString(" • ").ifBlank { "CloudStream Provider" },
+                                        color = GlassColors.TextTertiary,
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                                     )
+                                    GlassPillButton(
+                                        onClick = { onVotePlugin(plugin) },
+                                        enabled = !isVoting,
+                                        containerColor = if (hasVoted) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                                        borderColor = if (hasVoted) GlassColors.Accent else GlassColors.GlassBorder,
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isVoting -> "..."
+                                                voteCount != null -> "▲ $voteCount"
+                                                else -> "▲ Vote"
+                                            },
+                                            color = if (hasVoted) Color.White else GlassColors.TextSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

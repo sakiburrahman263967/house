@@ -1267,9 +1267,7 @@ fun DetailScreen(
                         onToggleExpand = { viewModel.toggleResourcesBoxExpanded() },
                         onSelectStream = { stream ->
                             viewModel.selectStream(stream)
-                            viewModel.stopTrailer()
-                            val titleText = buildPlayTitle(meta?.displayTitle, state.selectedEpisodeLabel)
-                            onPlayStream(stream, titleText, meta, state.selectedEpisodeLabel, state.subtitles, state.streams)
+                            startPlaybackGuarded(stream)
                         },
                         onRetrySource = { sourceId -> viewModel.retryFailedSource(sourceId) },
                         onRefreshAll = { viewModel.refreshStreams() },
@@ -2227,7 +2225,9 @@ private fun MovieDownloadBottomSheet(
 
                     if (showAllSources) {
                         val downloadableAltStreams = remember(loadedStreams) {
-                            loadedStreams.filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }
+                            val mp4s = loadedStreams.filter { it.isPlayable && it.isDownloadable && !it.isEmbed && !it.isHls }
+                            if (mp4s.isNotEmpty()) mp4s
+                            else loadedStreams.filter { it.isPlayable && !it.isEmbed && it.isHls }
                         }
                         LazyColumn(
                             modifier = Modifier.height(140.dp),
@@ -2275,8 +2275,8 @@ private fun MovieDownloadBottomSheet(
                     val emptyMsg = epFetchError
                         ?: if (planned.status == EpisodePlanStatus.SKIPPED_STRICT_RANGE) {
                             "${planned.reason} — disable Strict or widen GB range."
-                        } else if (loadedStreams.any { it.isPlayable && (it.isHls || it.isEmbed) }) {
-                            "No downloadable MP4 sources found (only embed/HLS)."
+                        } else if (loadedStreams.any { it.isPlayable && it.isEmbed && !it.isHls }) {
+                            "No downloadable video sources found (only web embeds)."
                         } else {
                             planned.reason.ifBlank { "No downloadable sources found." }
                         }

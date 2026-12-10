@@ -516,6 +516,44 @@ object HttpClients {
         }
     }
 
+    suspend fun getRedirectLocation(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String? = withContext(Dispatchers.IO) {
+        val noRedirectClient = standardClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("User-Agent", "CloudStream/3.0.0")
+        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        runCatching {
+            noRedirectClient.newCall(reqBuilder.build()).execute().use { response ->
+                response.header("Location")
+            }
+        }.getOrNull()
+    }
+
+    suspend fun postEmpty(
+        url: String,
+        useFastLan: Boolean = true,
+        headers: Map<String, String> = emptyMap(),
+    ): String? = withContext(Dispatchers.IO) {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .post("".toRequestBody(null))
+            .header("User-Agent", "CloudStream/3.0.0")
+        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        val client = if (useFastLan) fastLanClient else standardClient
+        runCatching {
+            client.newCall(reqBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                response.body?.string()
+            }
+        }.getOrNull()
+    }
+
     private fun parseCacheControlMaxAge(header: String?): Long? {
         if (header.isNullOrBlank()) return null
         val match = Regex("max-age=(\\d+)", RegexOption.IGNORE_CASE).find(header) ?: return null

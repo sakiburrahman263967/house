@@ -160,4 +160,13 @@ class StreamUrlResolverTest {
         assertFalse(sorted[2].isDownloadable)
         assertNotNull(sorted[2].downloadDisabledReason)
     }
+
+    @Test
+    fun `isEmbedUrl identifies expanded JS embed hosts while sparing direct media files`() {
+        assertTrue(StreamUrlResolver.isEmbedUrl("https://lulustream.com/e/abc123"))
+        assertTrue(StreamUrlResolver.isEmbedUrl("https://vidhidepro.com/v/xyz"))
+        assertTrue(StreamUrlResolver.isEmbedUrl("https://dropload.io/abc999"))
+        assertFalse(StreamUrlResolver.isEmbedUrl("https://lulustream.com/e/video_720p.mp4?token=1"))
+        assertFalse(StreamUrlResolver.isEmbedUrl("https://vidhide.com/hls/master.m3u8"))
+    }
 }

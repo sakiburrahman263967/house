@@ -279,14 +279,27 @@ class RustDownloadAdapter(
                     val outFile = File(outcome.path)
                     val finalSize = outFile.takeIf { it.exists() }?.length()
                         ?: latestTotalBytes.coerceAtLeast(0L)
+                    val resolvedExpected = latestTotalBytes.takeIf { it > 0L } ?: finalSize
+                    if (resolvedExpected > 0L && item.totalBytes != resolvedExpected) {
+                        runCatching {
+                            downloadDao.updateProbeMetadata(
+                                id = item.id,
+                                totalBytes = resolvedExpected,
+                                acceptRanges = item.acceptRanges,
+                                etag = item.etag,
+                                lastModified = item.lastModified,
+                                streamUrl = item.streamUrl,
+                            )
+                        }
+                    }
                     if (onFinalizeStage != null) {
-                        onFinalizeStage.invoke(item, outFile, finalSize)
+                        onFinalizeStage.invoke(item.copy(totalBytes = resolvedExpected), outFile, resolvedExpected)
                     } else {
                         val head = ByteArray(4096)
                         val readLen = runCatching { outFile.inputStream().use { it.read(head) } }.getOrDefault(0)
                         val detected = MediaContainerDetector.detectFromBytes(head, readLen.coerceAtLeast(0))
                         val isImg = item.sourceName.contains("image", ignoreCase = true)
-                        val check = MediaContainerDetector.validateCompletion(finalSize, item.totalBytes, detected, null, isImg)
+                        val check = MediaContainerDetector.validateCompletion(finalSize, resolvedExpected, detected, null, isImg)
                         if (!check.valid) {
                             downloadDao.updateFailedWithKind(
                                 item.id,

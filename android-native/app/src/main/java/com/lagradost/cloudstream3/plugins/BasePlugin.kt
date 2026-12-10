@@ -2,6 +2,8 @@
 
 package com.lagradost.cloudstream3.plugins
 
+import android.content.Context
+import android.content.res.Resources
 import com.lagradost.cloudstream3.CloudstreamRuntimeRegistry
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.utils.ExtractorApi
@@ -11,7 +13,16 @@ import com.lagradost.cloudstream3.utils.ExtractorApi
 annotation class CloudstreamPlugin
 
 abstract class BasePlugin {
+    open var filename: String? = null
+
     open fun load() {}
+
+    @Throws(Throwable::class)
+    open fun load(context: Context) {
+        load()
+    }
+
+    open fun beforeUnload() {}
 
     protected fun registerMainAPI(api: MainAPI) {
         CloudstreamRuntimeRegistry.registeredApis.add(api)
@@ -21,3 +32,9 @@ abstract class BasePlugin {
         CloudstreamRuntimeRegistry.registeredExtractors.add(extractor)
     }
 }
+
+abstract class Plugin : BasePlugin() {
+    var resources: Resources? = null
+    var openSettings: ((context: Context) -> Unit)? = null
+}
+

@@ -193,7 +193,9 @@ object StremioAddonManager {
         forceRefresh: Boolean = false,
         onPartial: suspend (Meta) -> Unit,
     ): Meta? {
-        val enabledAddons = LocalSourcesStore.getAddons().filter { it.enabled }
+        val enabledAddons = LocalSourcesStore.getAddons().filter {
+            it.enabled && !it.id.equals("bingecat-ai", ignoreCase = true)
+        }
         val baseId = id.substringBefore(":")
         val tasks: List<Pair<AddonConfig, suspend () -> Meta?>> = buildList {
             enabledAddons.forEach { addon ->
@@ -257,7 +259,7 @@ object StremioAddonManager {
 
         repeat(tasks.size) {
             val (addon, meta) = channel.receive()
-            if (meta != null) {
+            if (meta != null && !StremioAddonClient.isPromoStubMeta(meta)) {
                 collected.add(addon to meta)
                 val mergedNow = mergeMetaResults(collected)
                 val shouldEmit = latestMerged == null || isMeaningfullyRicher(latestMerged!!, mergedNow)
@@ -278,11 +280,13 @@ object StremioAddonManager {
     }
 
     internal fun mergeMetaResults(results: List<Pair<AddonConfig, Meta>>): Meta {
-        val primary = results.firstOrNull { (addon, _) ->
+        val cleanResults = results.filterNot { (_, m) -> StremioAddonClient.isPromoStubMeta(m) }
+            .ifEmpty { results }
+        val primary = cleanResults.firstOrNull { (addon, _) ->
             addon.id.equals("cinemeta", ignoreCase = true) ||
                 addon.manifestUrl.contains("cinemeta", ignoreCase = true)
-        }?.second ?: results.first().second
-        val mergedVideos = results.flatMap { (addon, meta) ->
+        }?.second ?: cleanResults.first().second
+        val mergedVideos = cleanResults.flatMap { (addon, meta) ->
             val isCinemeta = addon.id.equals("cinemeta", ignoreCase = true) ||
                 addon.manifestUrl.contains("cinemeta", ignoreCase = true)
             meta.safeVideos.map { v -> isCinemeta to v }
@@ -302,7 +306,7 @@ object StremioAddonManager {
                 compareBy<Video> { it.season ?: 1 }
                     .thenBy { it.episode ?: it.number ?: 0 }
             )
-        val mergedSeasons = results.flatMap { it.second.safeSeasons }
+        val mergedSeasons = cleanResults.flatMap { it.second.safeSeasons }
             .sortedWith(
                 compareByDescending<Season> { it.episodeCount }
                     .thenByDescending { if (!it.name.isNullOrBlank()) 1 else 0 }
@@ -312,17 +316,18 @@ object StremioAddonManager {
                 compareBy<Season> { if (it.seasonNumber > 0) 0 else 1 }
                     .thenBy { it.seasonNumber }
             )
-        val mergedTrailers = results.flatMap { it.second.safeTrailers }
+        val mergedTrailers = cleanResults.flatMap { it.second.safeTrailers }
             .distinctBy { it.source?.trim().orEmpty() }
             .filter { !it.source.isNullOrBlank() }
 
-        val mergedTitle = results.firstNotNullOfOrNull { it.second.validTitleOrNull }
+        val mergedTitle = primary.validTitleOrNull
+            ?: cleanResults.firstNotNullOfOrNull { it.second.validTitleOrNull }
         val mergedPoster = primary.bestPoster
-            ?: results.firstNotNullOfOrNull { it.second.bestPoster }
+            ?: cleanResults.firstNotNullOfOrNull { it.second.bestPoster }
         return primary.copy(
             imdbId = primary.imdbId?.takeIf { it.isNotBlank() }
-                ?: results.firstNotNullOfOrNull { it.second.imdbId?.takeIf { s -> s.isNotBlank() } },
-            tmdbId = primary.tmdbId ?: results.firstNotNullOfOrNull { it.second.tmdbId },
+                ?: cleanResults.firstNotNullOfOrNull { it.second.imdbId?.takeIf { s -> s.isNotBlank() } },
+            tmdbId = primary.tmdbId ?: cleanResults.firstNotNullOfOrNull { it.second.tmdbId },
             name = mergedTitle ?: primary.name,
             title = primary.title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
                 ?: mergedTitle
@@ -331,17 +336,17 @@ object StremioAddonManager {
             background = primary.background?.takeIf { it.isNotBlank() }
                 ?: primary.backdrop?.takeIf { it.isNotBlank() }
                 ?: primary.backdropPath?.let(::normalizeMetaImageUrl)
-                ?: results.firstNotNullOfOrNull { it.second.bestBackdrop },
+                ?: cleanResults.firstNotNullOfOrNull { it.second.bestBackdrop },
             description = primary.description?.takeIf { it.isNotBlank() }
-                ?: results.firstNotNullOfOrNull { it.second.description?.takeIf { s -> s.isNotBlank() } },
+                ?: cleanResults.firstNotNullOfOrNull { it.second.description?.takeIf { s -> s.isNotBlank() } },
             genres = primary.safeGenres.ifEmpty {
-                results.firstNotNullOfOrNull { it.second.safeGenres.takeIf { g -> g.isNotEmpty() } }.orEmpty()
+                cleanResults.firstNotNullOfOrNull { it.second.safeGenres.takeIf { g -> g.isNotEmpty() } }.orEmpty()
             },
             cast = primary.safeCast.ifEmpty {
-                results.firstNotNullOfOrNull { it.second.safeCast.takeIf { c -> c.isNotEmpty() } }.orEmpty()
+                cleanResults.firstNotNullOfOrNull { it.second.safeCast.takeIf { c -> c.isNotEmpty() } }.orEmpty()
             },
             director = primary.safeDirector.ifEmpty {
-                results.firstNotNullOfOrNull { it.second.safeDirector.takeIf { d -> d.isNotEmpty() } }.orEmpty()
+                cleanResults.firstNotNullOfOrNull { it.second.safeDirector.takeIf { d -> d.isNotEmpty() } }.orEmpty()
             },
             seasons = mergedSeasons,
             videos = mergedVideos,
@@ -361,11 +366,26 @@ object StremioAddonManager {
     suspend fun searchEnabledAddons(query: String): List<Meta> =
         client.searchEnabledAddons(LocalSourcesStore.getAddons(), query)
 
-    suspend fun fetchCinemetaCatalogs(): List<Catalog> =
-        fetchAddonHomeCatalogs().filter {
-            it.addonId.equals("cinemeta", ignoreCase = true) ||
-                it.baseUrl?.contains("cinemeta", ignoreCase = true) == true
+    suspend fun fetchCinemetaCatalogs(forceRefresh: Boolean = false): List<Catalog> {
+        val cinemetaAddons = LocalSourcesStore.getAddons().filter {
+            it.enabled && (
+                it.id.equals("cinemeta", ignoreCase = true) ||
+                    it.manifestUrl.contains("cinemeta", ignoreCase = true) ||
+                    it.name.contains("cinemeta", ignoreCase = true)
+                )
+        }.ifEmpty {
+            listOf(
+                AddonConfig(
+                    id = "cinemeta",
+                    name = "Cinemeta",
+                    manifestUrl = "https://v3-cinemeta.strem.io/manifest.json",
+                    enabled = true,
+                    builtin = true,
+                )
+            )
         }
+        return client.fetchAddonHomeCatalogs(cinemetaAddons, forceRefresh = forceRefresh)
+    }
 
     suspend fun searchCinemeta(query: String): List<Meta> =
         client.searchCinemeta(query)
@@ -389,6 +409,7 @@ object StremioAddonManager {
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         forceRefresh: Boolean = false,
         isPrefetch: Boolean = false,
+        allowAdultAddons: Boolean = false,
     ): List<Stream> = client.fetchRawStreamsWithStatus(
         addons = LocalSourcesStore.getAddons(),
         type = type,
@@ -397,6 +418,7 @@ object StremioAddonManager {
         onStreamsBatch = onStreamsBatch,
         forceRefresh = forceRefresh,
         isPrefetch = isPrefetch,
+        allowAdultAddons = allowAdultAddons,
     )
 
     suspend fun fetchStreamsFromSingleAddon(

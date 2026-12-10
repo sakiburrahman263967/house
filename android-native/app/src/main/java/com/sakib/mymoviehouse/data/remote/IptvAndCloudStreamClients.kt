@@ -461,11 +461,41 @@ class IptvClient {
  */
 class CloudStreamClient {
 
+    private val rawGhRegex =
+        Regex("^https://raw\\.githubusercontent\\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/(?:refs/heads/)?(.*)$", RegexOption.IGNORE_CASE)
+
+    fun toJsDelivrUrl(rawUrl: String): String {
+        val match = rawGhRegex.find(rawUrl.trim()) ?: return rawUrl
+        val user = match.groupValues[1]
+        val repo = match.groupValues[2]
+        val rest = match.groupValues[3]
+        return "https://cdn.jsdelivr.net/gh/$user/$repo@$rest"
+    }
+
+    fun buildDownloadCandidates(url: String, preferJsDelivr: Boolean = LocalSourcesStore.isJsDelivrMirrorEnabled()): List<String> {
+        val cdn = toJsDelivrUrl(url)
+        return if (cdn == url) {
+            listOf(url)
+        } else if (preferJsDelivr) {
+            listOf(cdn, url)
+        } else {
+            listOf(url, cdn)
+        }
+    }
+
     fun normalizeRepoUrl(rawUrl: String): String {
         var url = rawUrl.trim()
             .replace(Regex("^(?:cloudstreamrepo|csrepo|cloudstream|cs3)://", RegexOption.IGNORE_CASE), "https://")
+            .replace(Regex("^https?://cs\\.repo/\\??", RegexOption.IGNORE_CASE), "https://")
             .replace(Regex("/manifest\\.json$", RegexOption.IGNORE_CASE), "")
             .trimEnd('/')
+
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true) &&
+            url.contains(".")
+        ) {
+            url = "https://$url"
+        }
 
         if (url.contains("/refs/heads/") && !url.endsWith(".json", ignoreCase = true)) {
             return "$url/repo.json"
@@ -489,9 +519,29 @@ class CloudStreamClient {
         return url
     }
 
+    suspend fun resolveRepoInput(rawInput: String): String {
+        val trimmed = rawInput.trim()
+        if (trimmed.matches(Regex("^[a-zA-Z0-9!_-]+$"))) {
+            val resolvedLocation = if (trimmed.startsWith("!")) {
+                val code = trimmed.removePrefix("!")
+                val loc = HttpClients.getRedirectLocation("https://py.md/$code")
+                loc?.takeIf { !it.startsWith("https://py.md/404") && it.trimEnd('/') != "https://py.md" }
+            } else {
+                val loc = HttpClients.getRedirectLocation("https://cutt.ly/$trimmed")
+                loc?.takeIf { !it.startsWith("https://cutt.ly/404") && it.trimEnd('/') != "https://cutt.ly" }
+            }
+            if (resolvedLocation.isNullOrBlank()) {
+                throw IllegalStateException("Shortcode '$trimmed' did not resolve to a repository URL")
+            }
+            return normalizeRepoUrl(resolvedLocation)
+        }
+        return normalizeRepoUrl(trimmed)
+    }
+
     suspend fun fetchRepo(repoUrl: String, existingId: String? = null, existingBuiltin: Boolean = false): CloudStreamRepo {
-        val clean = normalizeRepoUrl(repoUrl)
-        val candidates = buildList {
+        val clean = resolveRepoInput(repoUrl)
+        val preferCdn = LocalSourcesStore.isJsDelivrMirrorEnabled()
+        val baseCandidates = buildList {
             add(clean)
             if (clean.contains("/builds/")) {
                 add(clean.replace("/builds/", "/master/"))
@@ -500,14 +550,15 @@ class CloudStreamClient {
                 add(clean.replace("/master/", "/builds/"))
                 add(clean.replace("/master/", "/main/"))
             }
-        }.distinct()
+        }
+        val candidates = baseCandidates.flatMap { buildDownloadCandidates(it, preferCdn) }.distinct()
 
         var body: String? = null
         var resolvedUrl = clean
         for (cand in candidates) {
             body = HttpClients.getString(cand, headers = mapOf("User-Agent" to "CloudStream/3.0.0"))
             if (!body.isNullOrBlank()) {
-                resolvedUrl = cand
+                resolvedUrl = if (cand.startsWith("https://cdn.jsdelivr.net/")) clean else cand
                 break
             }
         }
@@ -536,7 +587,12 @@ class CloudStreamClient {
                 for (pUrlEl in pluginLists) {
                     val rawPUrl = pUrlEl.takeIf { it.isJsonPrimitive }?.asString ?: continue
                     val fullPUrl = resolveUrl(resolvedUrl, rawPUrl)
-                    val pBody = HttpClients.getString(fullPUrl, headers = mapOf("User-Agent" to "CloudStream/3.0.0")) ?: continue
+                    var pBody: String? = null
+                    for (cand in buildDownloadCandidates(fullPUrl, preferCdn)) {
+                        pBody = HttpClients.getString(cand, headers = mapOf("User-Agent" to "CloudStream/3.0.0"))
+                        if (!pBody.isNullOrBlank()) break
+                    }
+                    if (pBody.isNullOrBlank()) continue
                     val pEl = runCatching { JsonParser.parseString(pBody) }.getOrNull() ?: continue
                     if (pEl.isJsonArray) {
                         parsedPlugins.addAll(parsePluginArray(pEl.asJsonArray))
@@ -563,7 +619,7 @@ class CloudStreamClient {
         var changed = false
         val updated = repos.map { repo ->
             async {
-                if (repo.plugins.isEmpty()) {
+                if (repo.plugins.isEmpty() && !repo.url.startsWith("local://")) {
                     runCatching {
                         val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
                         changed = true
@@ -585,6 +641,31 @@ class CloudStreamClient {
         updated
     }
 
+    suspend fun refreshRepos(repos: List<CloudStreamRepo>): List<CloudStreamRepo> = coroutineScope {
+        val updated = repos.map { repo ->
+            async {
+                if (!repo.enabled || repo.url.startsWith("local://")) {
+                    repo
+                } else {
+                    runCatching {
+                        val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
+                        val prevEnabled = repo.plugins.associate { it.pluginKey to it.enabled }
+                        val mergedPlugins = fetched.plugins.map { plugin ->
+                            plugin.copy(enabled = prevEnabled[plugin.pluginKey] ?: plugin.enabled)
+                        }
+                        repo.copy(
+                            name = repo.name.ifBlank { fetched.name },
+                            description = fetched.description?.takeIf { it.isNotBlank() } ?: repo.description,
+                            plugins = mergedPlugins,
+                        )
+                    }.getOrDefault(repo)
+                }
+            }
+        }.awaitAll()
+        LocalSourcesStore.saveCloudStreamRepos(updated)
+        updated
+    }
+
     private fun parsePluginArray(arr: com.google.gson.JsonArray): List<CloudStreamPlugin> {
         return arr.mapNotNull { el ->
             if (!el.isJsonObject) return@mapNotNull null
@@ -599,6 +680,19 @@ class CloudStreamClient {
             val tvTypes = o.getAsJsonArray("tvTypes")
                 ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
                 .orEmpty()
+            val version = o.get("version")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                ?.let { runCatching { it.asInt }.getOrDefault(0) } ?: 0
+            val apiVersion = o.get("apiVersion")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                ?.let { runCatching { it.asInt }.getOrDefault(1) } ?: 1
+            val status = o.get("status")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                ?.let { runCatching { it.asInt }.getOrDefault(1) } ?: 1
+            val authors = o.getAsJsonArray("authors")
+                ?.mapNotNull { if (it.isJsonPrimitive) it.asString else null }
+                .orEmpty()
+            val fileSize = o.get("fileSize")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                ?.let { runCatching { it.asLong }.getOrNull() }
+            val fileHash = o.get("fileHash")?.takeIf { !it.isJsonNull }?.asString
+            val description = o.get("description")?.takeIf { !it.isJsonNull }?.asString
             CloudStreamPlugin(
                 internalName = internal,
                 name = name,
@@ -607,6 +701,13 @@ class CloudStreamClient {
                 language = lang,
                 tvTypes = tvTypes,
                 enabled = true,
+                version = version,
+                apiVersion = apiVersion,
+                status = status,
+                authors = authors,
+                fileSize = fileSize,
+                fileHash = fileHash,
+                description = description,
             )
         }
     }

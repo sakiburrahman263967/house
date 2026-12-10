@@ -7,13 +7,19 @@ import com.sakib.mymoviehouse.data.local.LocalSourcesStore
 import com.sakib.mymoviehouse.data.local.PersistentApiCache
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
+import com.sakib.mymoviehouse.data.remote.CloudStreamClient
 import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
+import com.sakib.mymoviehouse.data.remote.IptvClient
+import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.download.StorageVolumeHelper
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates non-blocking app initialization, startup milestones under log tag `START`,
- * and deferred background warmups after the first Home frame.
+ * and fast parallel resource preloading as soon as storage initializes.
  */
 object AppStartupCoordinator {
 
@@ -39,6 +45,7 @@ object AppStartupCoordinator {
     private val cachedHomeLogged = AtomicBoolean(false)
     private val firstFrameLogged = AtomicBoolean(false)
     private val deferredWarmupsStarted = AtomicBoolean(false)
+    private val resourcePreloadStarted = AtomicBoolean(false)
 
     private val _dbReady = MutableStateFlow(false)
     val dbReady: StateFlow<Boolean> = _dbReady.asStateFlow()
@@ -68,6 +75,8 @@ object AppStartupCoordinator {
             _dbReady.value = true
             coreStorageDeferred.complete(Unit)
             AppLogger.start("cache_db_ready t=+${elapsedMs()}ms")
+            // Kick off immediate background preload of all streaming resources (non-blocking)
+            scheduleAllResourcePreload(appCtx)
         }
     }
 
@@ -95,10 +104,53 @@ object AppStartupCoordinator {
         }
     }
 
-    suspend fun awaitFirstHomeFrame(timeoutMs: Long = 1600L) {
+    suspend fun awaitFirstHomeFrame(timeoutMs: Long = 240L) {
         if (firstHomeFrameDeferred.isCompleted) return
         withTimeoutOrNull(timeoutMs) {
             firstHomeFrameDeferred.await()
+        }
+    }
+
+    private fun scheduleAllResourcePreload(appCtx: Context) {
+        if (!resourcePreloadStarted.compareAndSet(false, true)) return
+        scope.launch {
+            runCatching { CloudstreamPluginLoader.init(appCtx) }
+            runCatching { LocalCloudstreamProxy.ensureStarted() }
+            coroutineScope {
+                val cinemetaJob = async {
+                    withTimeoutOrNull(5_000L) {
+                        runCatching { StremioAddonManager.fetchCinemetaCatalogs(forceRefresh = false) }
+                    }
+                }
+                val manifestsJob = async {
+                    withTimeoutOrNull(5_500L) {
+                        runCatching { StremioAddonManager.fetchCatalogDefinitions(forceRefresh = false) }
+                    }
+                }
+                val csReposAndPluginsJob = async {
+                    withTimeoutOrNull(7_000L) {
+                        runCatching {
+                            if (LocalSourcesStore.isCloudStreamMasterEnabled()) {
+                                val csClient = CloudStreamClient()
+                                val repos = csClient.hydrateReposIfNeeded(LocalSourcesStore.getCloudStreamRepos())
+                                CloudstreamPluginLoader.ensureEnabledPluginsLoaded(repos, maxToLoad = 12)
+                            }
+                        }
+                    }
+                }
+                val iptvJob = async {
+                    withTimeoutOrNull(5_000L) {
+                        runCatching {
+                            val playlists = LocalSourcesStore.getIptvPlaylists()
+                            if (playlists.any { it.enabled } && LocalSourcesStore.getCachedIptvChannels().isEmpty()) {
+                                IptvClient().refreshAllChannels(forceRefresh = false)
+                            }
+                        }
+                    }
+                }
+                awaitAll(cinemetaJob, manifestsJob, csReposAndPluginsJob, iptvJob)
+            }
+            AppLogger.start("all_resources_preloaded t=+${elapsedMs()}ms")
         }
     }
 
@@ -108,6 +160,7 @@ object AppStartupCoordinator {
             runCatching { CloudstreamPluginLoader.init(appCtx) }
             runCatching { LocalCloudstreamProxy.ensureStarted() }
             runCatching { StorageVolumeHelper.cleanupOrphanStagingFiles(appCtx) }
+            scheduleAllResourcePreload(appCtx)
             AppLogger.start("deferred_warmups_dispatched t=+${elapsedMs()}ms")
         }
     }
