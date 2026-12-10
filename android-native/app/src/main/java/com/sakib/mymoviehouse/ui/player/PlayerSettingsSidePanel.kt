@@ -70,10 +70,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.C
-import androidx.media3.common.TrackGroup
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.exoplayer.ExoPlayer
 import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.Episode
 import com.sakib.mymoviehouse.data.model.Season
@@ -349,7 +345,7 @@ fun PlayerSettingsSidePanel(
     playbackSpeed: Float,
     onSelectSpeed: (Float) -> Unit,
     selectedVideoHeight: Int,
-    onSelectVideoQuality: (TrackGroup?, Int, Int) -> Unit,
+    onSelectVideoQuality: (Int, Int) -> Unit,
     positionMs: Long,
     loopStartMs: Long?,
     loopEndMs: Long?,
@@ -358,17 +354,13 @@ fun PlayerSettingsSidePanel(
     onClearLoop: () -> Unit,
     formatDurationFn: (Long) -> String,
     // Audio state & actions
-    useLibVlc: Boolean,
     vlcPlayer: MediaPlayer?,
-    exoPlayer: ExoPlayer?,
     volumePct: Int,
     isMuted: Boolean,
     audioMode: String,
     onChangeVolume: (Int) -> Unit,
     onToggleMute: () -> Unit,
     onSelectAudioMode: (String) -> Unit,
-    onSwitchToExoKeepingPosition: () -> Unit,
-    onSwitchEngine: (Boolean) -> Unit,
     onOpenExternalPlayer: () -> Unit,
     // Subtitles state & actions
     externalSubtitles: List<SubtitleTrack>,
@@ -382,7 +374,6 @@ fun PlayerSettingsSidePanel(
     onDisableSubtitles: () -> Unit,
     onSelectOnlineSub: (SubtitleTrack) -> Unit,
     onSelectEmbeddedVlcSub: (Int, String) -> Unit,
-    onSelectEmbeddedExoSub: (TrackGroup, Int, String) -> Unit,
     onChangeSubtitleOffset: (Float) -> Unit,
     onChangeSubtitleSize: (String) -> Unit,
     // Servers / Resources
@@ -659,7 +650,7 @@ fun PlayerSettingsSidePanel(
                     PanelAccordionCard(
                         title = "Fit & Speed",
                         summary = "${aspectModes[aspectIndex]} • ${playbackSpeed}x" +
-                            if (!useLibVlc && selectedVideoHeight > 0) " • ${selectedVideoHeight}p" else "",
+                            if (selectedVideoHeight > 0) " • ${selectedVideoHeight}p" else "",
                         isExpanded = sectionExpandedMap["vp_fit_speed"] ?: false,
                         onToggle = { onToggleSection("vp_fit_speed") },
                     ) {
@@ -705,36 +696,33 @@ fun PlayerSettingsSidePanel(
                             }
                         }
 
-                        if (!useLibVlc && exoPlayer != null) {
-                            val videoGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO && it.length > 1 }
-                            if (videoGroups.isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "Stream Quality",
-                                    color = PlayerDesignTokens.TextSecondary,
-                                    fontSize = PlayerDesignTokens.SmallCaptionFontSize,
-                                    fontWeight = FontWeight.SemiBold,
+                        // Stream Quality (HLS adaptive variants exposed as LibVLC video tracks)
+                        val videoTracks = vlcPlayer?.videoTracks?.toList().orEmpty()
+                        if (videoTracks.size > 1) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Stream Quality",
+                                color = PlayerDesignTokens.TextSecondary,
+                                fontSize = PlayerDesignTokens.SmallCaptionFontSize,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                PanelChoiceChip(
+                                    label = "Auto",
+                                    selected = selectedVideoHeight <= 0,
+                                    onClick = { onSelectVideoQuality(-1, -1) },
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    PanelChoiceChip(
-                                        label = "Auto",
-                                        selected = selectedVideoHeight <= 0,
-                                        onClick = { onSelectVideoQuality(null, -1, -1) },
-                                    )
-                                    videoGroups.forEach { grp ->
-                                        for (i in 0 until grp.length) {
-                                            val fmt = grp.getTrackFormat(i)
-                                            if (fmt.height > 0) {
-                                                PanelChoiceChip(
-                                                    label = "${fmt.height}p",
-                                                    selected = selectedVideoHeight == fmt.height,
-                                                    onClick = { onSelectVideoQuality(grp.mediaTrackGroup, i, fmt.height) },
-                                                )
-                                            }
-                                        }
+                                videoTracks.forEach { t ->
+                                    val h = t.height
+                                    if (h > 0) {
+                                        PanelChoiceChip(
+                                            label = "${h}p",
+                                            selected = selectedVideoHeight == h,
+                                            onClick = { onSelectVideoQuality(t.id, h) },
+                                        )
                                     }
                                 }
                             }
@@ -802,7 +790,7 @@ fun PlayerSettingsSidePanel(
                 }
 
                 PlayerSettingsTab.AUDIO -> {
-                    val effectiveMode = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc)
+                    val effectiveMode = AudioEffectsHelper.effectiveMode(audioMode)
                     PanelAccordionCard(
                         title = "Volume & Gain Boost",
                         summary = if (isMuted) "MUTED" else if (volumePct > 100) "$volumePct% Boost" else "$volumePct%",
@@ -827,31 +815,19 @@ fun PlayerSettingsSidePanel(
                         val modes = listOf(
                             Triple("normal", "Clean / Standard", "Pure original audio"),
                             Triple("bass", "Deep Bass Boost", "+11 dB punch + limiter"),
-                            Triple("8d", "8D Spatial Mode", "8s rotating stereo pan + room"),
-                            Triple("hall", "Big Cinema Hall", "Large-hall reverb + virtualizer"),
+                            Triple("8d", "8D Spatial Mode", "Stereo widening spatial effect"),
+                            Triple("hall", "Big Cinema Hall", "Concert-hall reverb effect"),
                         )
                         modes.forEach { (mId, mTitle, mSub) ->
-                            val supported = AudioEffectsHelper.isModeSupported(mId, useLibVlc)
-                            val sel = supported && effectiveMode == mId
+                            val sel = effectiveMode == mId
                             Surface(
-                                onClick = {
-                                    if (supported) onSelectAudioMode(mId)
-                                },
-                                enabled = supported,
+                                onClick = { onSelectAudioMode(mId) },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-                                color = when {
-                                    sel -> PlayerDesignTokens.AmberTint
-                                    !supported -> PlayerDesignTokens.Surface
-                                    else -> PlayerDesignTokens.SurfaceElevated
-                                },
+                                color = if (sel) PlayerDesignTokens.AmberTint else PlayerDesignTokens.SurfaceElevated,
                                 border = BorderStroke(
                                     1.dp,
-                                    when {
-                                        sel -> PlayerDesignTokens.Amber
-                                        !supported -> PlayerDesignTokens.Border.copy(alpha = 0.6f)
-                                        else -> PlayerDesignTokens.Border
-                                    },
+                                    if (sel) PlayerDesignTokens.Amber else PlayerDesignTokens.Border,
                                 ),
                             ) {
                                 Row(
@@ -862,39 +838,17 @@ fun PlayerSettingsSidePanel(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = mTitle,
-                                            color = when {
-                                                sel -> PlayerDesignTokens.Amber
-                                                !supported -> PlayerDesignTokens.TextDisabled
-                                                else -> PlayerDesignTokens.TextPrimary
-                                            },
+                                            color = if (sel) PlayerDesignTokens.Amber else PlayerDesignTokens.TextPrimary,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = if (supported) mSub else "Needs Exo",
-                                            color = if (supported) PlayerDesignTokens.TextSecondary else PlayerDesignTokens.TextDisabled,
+                                            text = mSub,
+                                            color = PlayerDesignTokens.TextSecondary,
                                             fontSize = 12.sp,
                                         )
                                     }
-                                    if (!supported) {
-                                        Surface(
-                                            onClick = {
-                                                onSelectAudioMode(mId)
-                                                onSwitchToExoKeepingPosition()
-                                            },
-                                            shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                            color = PlayerDesignTokens.AmberTint,
-                                            border = BorderStroke(1.dp, PlayerDesignTokens.Amber),
-                                        ) {
-                                            Text(
-                                                text = "Needs Exo • Switch",
-                                                color = PlayerDesignTokens.Amber,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                            )
-                                        }
-                                    } else if (sel) {
+                                    if (sel) {
                                         Icon(Icons.Filled.CheckCircle, null, tint = PlayerDesignTokens.Amber, modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -904,48 +858,22 @@ fun PlayerSettingsSidePanel(
 
                     PanelAccordionCard(
                         title = "Audio Tracks",
-                        summary = if (useLibVlc) "LibVLC Tracks" else "ExoPlayer Tracks",
+                        summary = "LibVLC Tracks",
                         isExpanded = sectionExpandedMap["vp_audio_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_audio_tracks") },
                     ) {
-                        if (useLibVlc) {
-                            val tracks = vlcPlayer?.audioTracks?.toList().orEmpty()
-                            val currentId = vlcPlayer?.audioTrack ?: -1
-                            if (tracks.isEmpty()) {
-                                Text("Single / Default Track Active", color = PlayerDesignTokens.TextSecondary, fontSize = 13.sp)
-                            } else {
-                                tracks.forEach { t ->
-                                    val sel = t.id == currentId
-                                    TrackSelectionRow(
-                                        label = formatLanguageName(t.name).ifBlank { "Audio ${t.id}" },
-                                        selected = sel,
-                                        onClick = { vlcPlayer?.setAudioTrack(t.id) },
-                                    )
-                                }
-                            }
+                        val tracks = vlcPlayer?.audioTracks?.toList().orEmpty()
+                        val currentId = vlcPlayer?.audioTrack ?: -1
+                        if (tracks.isEmpty()) {
+                            Text("Single / Default Track Active", color = PlayerDesignTokens.TextSecondary, fontSize = 13.sp)
                         } else {
-                            val audioGroups = exoPlayer?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }.orEmpty()
-                            if (audioGroups.isEmpty()) {
-                                Text("Single / Default Track Active", color = PlayerDesignTokens.TextSecondary, fontSize = 13.sp)
-                            } else {
-                                audioGroups.forEachIndexed { gIdx, group ->
-                                    for (i in 0 until group.length) {
-                                        val fmt = group.getTrackFormat(i)
-                                        val selected = group.isTrackSelected(i)
-                                        val label = formatLanguageName(fmt.label ?: fmt.language ?: "Track ${gIdx + 1}.${i + 1}")
-                                        TrackSelectionRow(
-                                            label = label,
-                                            selected = selected,
-                                            onClick = {
-                                                exoPlayer?.let { player ->
-                                                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-                                                        .build()
-                                                }
-                                            },
-                                        )
-                                    }
-                                }
+                            tracks.forEach { t ->
+                                val sel = t.id == currentId
+                                TrackSelectionRow(
+                                    label = formatLanguageName(t.name).ifBlank { "Audio ${t.id}" },
+                                    selected = sel,
+                                    onClick = { vlcPlayer?.setAudioTrack(t.id) },
+                                )
                             }
                         }
                     }
@@ -1056,30 +984,15 @@ fun PlayerSettingsSidePanel(
                         isExpanded = sectionExpandedMap["vp_sub_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_sub_tracks") },
                     ) {
-                        if (useLibVlc) {
-                            val currentSpu = vlcPlayer?.spuTrack ?: -1
-                            vlcPlayer?.spuTracks?.toList().orEmpty().forEach { t ->
-                                val sel = subtitleEnabled && customCuesCount == 0 && t.id == currentSpu
-                                val name = formatLanguageName(t.name).ifBlank { "Track ${t.id}" }
-                                TrackSelectionRow(
-                                    label = name,
-                                    selected = sel,
-                                    onClick = { onSelectEmbeddedVlcSub(t.id, name) },
-                                )
-                            }
-                        } else {
-                            exoPlayer?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_TEXT }.orEmpty().forEach { grp ->
-                                for (i in 0 until grp.length) {
-                                    val fmt = grp.getTrackFormat(i)
-                                    val sel = subtitleEnabled && customCuesCount == 0 && grp.isTrackSelected(i)
-                                    val name = formatLanguageName(fmt.label ?: fmt.language)
-                                    TrackSelectionRow(
-                                        label = name,
-                                        selected = sel,
-                                        onClick = { onSelectEmbeddedExoSub(grp.mediaTrackGroup, i, name) },
-                                    )
-                                }
-                            }
+                        val currentSpu = vlcPlayer?.spuTrack ?: -1
+                        vlcPlayer?.spuTracks?.toList().orEmpty().forEach { t ->
+                            val sel = subtitleEnabled && customCuesCount == 0 && t.id == currentSpu
+                            val name = formatLanguageName(t.name).ifBlank { "Track ${t.id}" }
+                            TrackSelectionRow(
+                                label = name,
+                                selected = sel,
+                                onClick = { onSelectEmbeddedVlcSub(t.id, name) },
+                            )
                         }
 
                         externalSubtitles.forEach { sub ->
@@ -1268,45 +1181,16 @@ fun PlayerSettingsSidePanel(
 
                     PanelAccordionCard(
                         title = "Playback Engine",
-                        summary = if (useLibVlc) "LibVLC HW" else "ExoPlayer",
+                        summary = "LibVLC HW",
                         isExpanded = sectionExpandedMap["vp_engine_switch"] ?: false,
                         onToggle = { onToggleSection("vp_engine_switch") },
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                onClick = { if (useLibVlc) onSwitchEngine(false) },
-                                shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                color = if (!useLibVlc) PlayerDesignTokens.AmberTint else PlayerDesignTokens.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (!useLibVlc) PlayerDesignTokens.Amber else PlayerDesignTokens.Border),
-                                modifier = Modifier.weight(1f).height(40.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "Use Exo",
-                                        color = if (!useLibVlc) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                            Surface(
-                                onClick = { if (!useLibVlc) onSwitchEngine(true) },
-                                shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                                color = if (useLibVlc) PlayerDesignTokens.AmberTint else PlayerDesignTokens.SurfaceElevated,
-                                border = BorderStroke(1.dp, if (useLibVlc) PlayerDesignTokens.Amber else PlayerDesignTokens.Border),
-                                modifier = Modifier.weight(1f).height(40.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "LibVLC HW",
-                                        color = if (useLibVlc) PlayerDesignTokens.Amber else PlayerDesignTokens.TextSecondary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-
+                        Text(
+                            text = "Unified LibVLC engine — hardware decoding for MKV, AVI, TS, DTS, TrueHD, HEVC and HLS.",
+                            color = PlayerDesignTokens.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
                         Surface(
                             onClick = onOpenExternalPlayer,
                             shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
@@ -1417,27 +1301,6 @@ fun PlayerSettingsSidePanel(
                                 color = if (isMuted) PlayerDesignTokens.Danger else PlayerDesignTokens.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = { onSwitchEngine(!useLibVlc) },
-                        shape = RoundedCornerShape(PlayerDesignTokens.RadiusChip),
-                        color = PlayerDesignTokens.AmberTint,
-                        border = BorderStroke(1.dp, PlayerDesignTokens.Amber),
-                        modifier = Modifier.weight(1f).height(44.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(Icons.Filled.SwapHoriz, null, tint = PlayerDesignTokens.Amber, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (useLibVlc) "Use Exo" else "Use LibVLC",
-                                color = PlayerDesignTokens.Amber,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }

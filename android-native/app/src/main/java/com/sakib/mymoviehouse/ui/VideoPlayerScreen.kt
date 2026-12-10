@@ -20,7 +20,6 @@ import android.view.PixelCopy
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Rational
-import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -150,25 +149,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.sakib.mymoviehouse.R
 import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddonScanStatus
@@ -194,7 +176,6 @@ import com.sakib.mymoviehouse.ui.player.PlayerSettingsSidePanel
 import com.sakib.mymoviehouse.ui.player.PlayerSettingsTab
 import com.sakib.mymoviehouse.ui.player.PotAmberSlider
 import com.sakib.mymoviehouse.ui.player.PotPinkSlider
-import com.sakib.mymoviehouse.ui.player.PotExoAudioProcessor
 import com.sakib.mymoviehouse.ui.player.VideoColorEffectApplier
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
@@ -217,7 +198,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-const val DUMMY_VIDEO_URL = "https://storage.googleapis.com/exoplayer-test-media-0/play.mp3"
+const val DUMMY_VIDEO_URL = "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
 
 private enum class PlayerOverlayPopup {
     NONE,
@@ -228,15 +209,14 @@ private val ASPECT_MODES = listOf("Fit", "Fill", "16:9", "4:3", "21:9")
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
 /**
- * PotPlayer-style Dual-Engine (LibVLC HW + Media3 ExoPlayer) Landscape Video Player:
+ * PotPlayer-style Unified LibVLC Landscape Video Player (single engine):
  * - UI1: Transparent top/bottom gradients over unobstructed fullscreen video, anchored Volume popup, 44dp bottom chip bar
  * - UI2: 39% width right-side Settings Panel with sticky header/tabs/footer and persisted collapsible accordions
  * - UI3: Unified self-scrolling Resources Box with search, filters, skeleton loading, Retry failed & Auto-pick best
  * - Live GPU TextureView shader/ColorMatrix effects (Presets + Brightness/Contrast/Saturation/Gamma/Hue/Sharpness)
- * - Real Audio DSP: 0-200% Boost, +11dB Bass Boost + Limiter, 8D Rotating Stereo Pan, Big Cinema Hall Reverb + Virtualizer
+ * - Real Audio DSP via LibVLC: 0-200% Boost, +11dB Bass Boost EQ, 8D Stereo Widening, Big Cinema Hall Reverb filter
  */
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoPlayerScreen(
@@ -341,22 +321,14 @@ fun VideoPlayerScreen(
     }
 
     var externalSubtitles by remember(subtitlesJson) { mutableStateOf(parseSubtitlesJson(subtitlesJson)) }
-    val initialPreferVlc = remember(activeStreamUrl, preferLibVlcInitially, initialStreamObj) {
-        initialStreamObj?.preferLibVlc ?: (
-            preferLibVlcInitially ||
-                activeStreamUrl.contains(".mkv", ignoreCase = true) ||
-                activeStreamUrl.contains(".avi", ignoreCase = true) ||
-                activeStreamUrl.contains(".ts", ignoreCase = true) ||
-                activeStreamUrl.contains("/emby/Videos/", ignoreCase = true)
-            )
-    }
 
-    var useLibVlc by remember(activeStreamUrl, initialPreferVlc) { mutableStateOf(initialPreferVlc) }
+    // Unified single engine: LibVLC plays every format (MKV/AVI/TS/FLV/DTS/TrueHD/HEVC/HLS/MP4).
+    // `preferLibVlcInitially` / stream `preferLibVlc` hints are kept for route compatibility but no longer switch engines.
     var isFullscreen by remember(streamUrl) { mutableStateOf(true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(!activeIsEmbed) }
-    var playbackError by remember(activeStreamUrl, useLibVlc, activeIsEmbed, reloadNonce) { mutableStateOf<String?>(null) }
+    var playbackError by remember(activeStreamUrl, activeIsEmbed, reloadNonce) { mutableStateOf<String?>(null) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(resumePositionMs) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -481,8 +453,7 @@ fun VideoPlayerScreen(
     var loopEndMs by remember { mutableStateOf<Long?>(null) }
     var selectedVideoHeight by remember { mutableIntStateOf(-1) }
 
-    // Surface references for GPU video effects
-    var exoPlayerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    // Surface reference for GPU video effects
     var vlcLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
 
     val srtPickerLauncher = rememberLauncherForActivityResult(
@@ -523,9 +494,9 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ─── Engine 1: LibVLC (Hardware MKV/AC3/HEVC/DTS/FTP/Emby + SAF content:// via ParcelFileDescriptor) ───
-    val vlcSession = remember(vlcPlayableUrl, useLibVlc, activeIsEmbed, reloadNonce) {
-        if (activeIsEmbed || !useLibVlc || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
+    // ─── Unified Engine: LibVLC (Hardware MKV/AC3/HEVC/DTS/FTP/Emby/HLS + SAF content:// via ParcelFileDescriptor) ───
+    val vlcSession = remember(vlcPlayableUrl, activeIsEmbed, reloadNonce) {
+        if (activeIsEmbed || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
         else {
             val options = arrayListOf(
                 "--aout=opensles",
@@ -568,181 +539,57 @@ fun VideoPlayerScreen(
     }
     val vlcHolder = remember(vlcSession) { vlcSession?.let { it.first to it.second } }
 
-    // ─── Engine 2: Media3 ExoPlayer w/ Custom AudioProcessor + TextureView ───
-    val exoAudioProcessor = remember { PotExoAudioProcessor() }
-    val exoAudioFxHolder = remember { AudioEffectsHelper.ExoAudioFxSessionHolder() }
-
-    val exoPlayer = remember(activeStreamUrl, useLibVlc, activeIsEmbed, activeHeaders, externalSubtitles, reloadNonce) {
-        if (activeIsEmbed || useLibVlc || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) null
-        else {
-            val ua = activeHeaders["User-Agent"] ?: activeHeaders["user-agent"] ?: "MyMovieHouse-Android/2.0 (ExoPlayer)"
-            val cleanHeaders = activeHeaders.toMutableMap().apply {
-                activeHeaders["X-Emby-Token"]?.let { tok ->
-                    put("X-Emby-Authorization", "MediaBrowser Token=\"$tok\"")
-                }
-            }
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(20_000)
-                .setReadTimeoutMs(30_000)
-                .setUserAgent(ua)
-            if (cleanHeaders.isNotEmpty()) {
-                httpFactory.setDefaultRequestProperties(cleanHeaders)
-            }
-
-            val subConfigs = externalSubtitles.mapIndexedNotNull { idx, sub ->
-                if (sub.url.isBlank()) null
-                else {
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                        .setMimeType(guessSubtitleMime(sub.url))
-                        .setLanguage(sub.lang)
-                        .setLabel(formatLanguageName(sub.name))
-                        .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                        .build()
-                }
-            }
-
-            val mediaUri = if (activeStreamUrl.startsWith("/")) {
-                Uri.fromFile(File(activeStreamUrl))
-            } else {
-                Uri.parse(activeStreamUrl)
-            }
-            val mediaItem = MediaItem.Builder()
-                .setUri(mediaUri)
-                .setSubtitleConfigurations(subConfigs)
-                .build()
-
-            val renderersFactory = object : DefaultRenderersFactory(context) {
-                override fun buildAudioSink(
-                    ctx: Context,
-                    enableFloatOutput: Boolean,
-                    enableAudioTrackPlaybackParams: Boolean,
-                ): AudioSink {
-                    return DefaultAudioSink.Builder(ctx)
-                        .setEnableFloatOutput(enableFloatOutput)
-                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(arrayOf(exoAudioProcessor))
-                        .build()
-                }
-            }
-
-            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-
-            ExoPlayer.Builder(context, renderersFactory)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-                .build()
-                .apply {
-                    setMediaItem(mediaItem)
-                    prepare()
-                    if (resumeAnchorMs > 0L && !isLiveTv) {
-                        seekTo(resumeAnchorMs)
-                    }
-                    playWhenReady = true
-                    repeatMode = Player.REPEAT_MODE_OFF
-                }
+    // Apply LibVLC Volume + Audio Mode (EQ / filters)
+    LaunchedEffect(volumePct, isMuted, audioMode, vlcHolder) {
+        vlcHolder?.second?.let { mp ->
+            runCatching { mp.setVolume(if (isMuted) 0 else volumePct.coerceIn(0, 200)) }
+            AudioEffectsHelper.applyLibVlcAudioMode(
+                mediaPlayer = mp,
+                audioMode = AudioEffectsHelper.effectiveMode(audioMode),
+            )
         }
     }
 
-    var exoAudioSessionId by remember(exoPlayer) { mutableIntStateOf(C.AUDIO_SESSION_ID_UNSET) }
-
-    // Keep Exo AudioProcessor synced immediately on audioMode changes
-    LaunchedEffect(audioMode, useLibVlc) {
-        exoAudioProcessor.audioMode = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc = false)
-    }
-
-    // Apply Exo volume immediately without recreating audio effects session
-    LaunchedEffect(exoPlayer, volumePct, isMuted) {
-        exoPlayer?.volume = if (isMuted) 0f else (volumePct / 100f).coerceIn(0f, 1f)
-    }
-
-    // Attach / re-attach Android AudioEffects cleanly whenever session ID or audioMode changes
-    DisposableEffect(exoPlayer, exoAudioSessionId, audioMode, useLibVlc) {
-        val exo = exoPlayer
-        if (exo == null || useLibVlc) {
-            onDispose { exoAudioFxHolder.release() }
-        } else {
-            val sid = if (exoAudioSessionId != C.AUDIO_SESSION_ID_UNSET && exoAudioSessionId != 0) {
-                exoAudioSessionId
-            } else {
-                exo.audioSessionId
-            }
-            exo.volume = if (isMuted) 0f else (volumePct / 100f).coerceIn(0f, 1f)
-            if (sid != C.AUDIO_SESSION_ID_UNSET && sid != 0) {
-                exoAudioFxHolder.attach(
-                    sessionId = sid,
-                    volumePct = volumePct,
-                    isMuted = isMuted,
-                    audioMode = audioMode,
-                )
-            }
-            onDispose {
-                exoAudioFxHolder.release()
-            }
-        }
-    }
-
-    // Apply LibVLC Volume + Equalizer Audio Mode
-    LaunchedEffect(volumePct, isMuted, audioMode, useLibVlc, vlcHolder) {
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                runCatching { mp.setVolume(if (isMuted) 0 else volumePct.coerceIn(0, 200)) }
-                AudioEffectsHelper.applyLibVlcAudioMode(
-                    mediaPlayer = mp,
-                    audioMode = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc = true),
-                )
-            }
-        }
-    }
-
-    // Apply Video Color/Shader effects immediately on ANY change, whether playing OR paused, Exo OR LibVLC
+    // Apply Video Color/Shader effects immediately on ANY change, whether playing OR paused
     val applyVideoEffectsNow: () -> Unit = {
-        val container: ViewGroup? = if (useLibVlc) vlcLayoutRef else exoPlayerViewRef
-        VideoColorEffectApplier.applyToContainer(container, displayedEqState)
+        VideoColorEffectApplier.applyToContainer(vlcLayoutRef, displayedEqState)
     }
     SideEffect {
         applyVideoEffectsNow()
     }
-    LaunchedEffect(displayedEqState, useLibVlc, vlcLayoutRef, exoPlayerViewRef, isPlaying, playbackError, activeStreamUrl) {
+    LaunchedEffect(displayedEqState, vlcLayoutRef, isPlaying, playbackError, activeStreamUrl) {
         applyVideoEffectsNow()
     }
 
-    // Sync SPU Subtitle Delay, Aspect Ratio & Speed to active engine
-    LaunchedEffect(subtitleOffsetSec, useLibVlc, vlcHolder) {
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                runCatching { mp.setSpuDelay((subtitleOffsetSec * 1_000_000f).toLong()) }
+    // Sync SPU Subtitle Delay, Aspect Ratio & Speed to LibVLC
+    LaunchedEffect(subtitleOffsetSec, vlcHolder) {
+        vlcHolder?.second?.let { mp ->
+            runCatching { mp.setSpuDelay((subtitleOffsetSec * 1_000_000f).toLong()) }
+        }
+    }
+
+    LaunchedEffect(aspectIndex, vlcHolder) {
+        vlcHolder?.second?.let { mp ->
+            val mode = ASPECT_MODES[aspectIndex]
+            if (mode == "21:9") {
+                mp.setAspectRatio("235:100")
+                mp.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT)
+            } else {
+                mp.setAspectRatio(null)
+                mp.setVideoScale(
+                    when (mode) {
+                        "Fill" -> MediaPlayer.ScaleType.SURFACE_FILL
+                        "16:9" -> MediaPlayer.ScaleType.SURFACE_16_9
+                        "4:3" -> MediaPlayer.ScaleType.SURFACE_4_3
+                        else -> MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+                    }
+                )
             }
         }
     }
 
-    LaunchedEffect(aspectIndex, useLibVlc, vlcHolder) {
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                val mode = ASPECT_MODES[aspectIndex]
-                if (mode == "21:9") {
-                    mp.setAspectRatio("235:100")
-                    mp.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT)
-                } else {
-                    mp.setAspectRatio(null)
-                    mp.setVideoScale(
-                        when (mode) {
-                            "Fill" -> MediaPlayer.ScaleType.SURFACE_FILL
-                            "16:9" -> MediaPlayer.ScaleType.SURFACE_16_9
-                            "4:3" -> MediaPlayer.ScaleType.SURFACE_4_3
-                            else -> MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(playbackSpeed, useLibVlc, vlcHolder, exoPlayer) {
-        if (useLibVlc) {
-            vlcHolder?.second?.setRate(playbackSpeed)
-        } else {
-            exoPlayer?.setPlaybackSpeed(playbackSpeed)
-        }
+    LaunchedEffect(playbackSpeed, vlcHolder) {
+        vlcHolder?.second?.setRate(playbackSpeed)
     }
 
     // Auto-dismiss OSD & Gesture HUD
@@ -765,67 +612,36 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ─── Engine Action Helpers ───
+    // ─── Engine Action Helpers (LibVLC unified) ───
     val captureCurrentPositionMs: () -> Long = {
-        val rawPos = if (useLibVlc) {
-            vlcHolder?.second?.time?.takeIf { it > 0 } ?: positionMs
-        } else {
-            exoPlayer?.currentPosition?.takeIf { it > 0 } ?: positionMs
-        }
+        val rawPos = vlcHolder?.second?.time?.takeIf { it > 0 } ?: positionMs
         rawPos.coerceAtLeast(0L)
-    }
-
-    val switchEngineKeepingPosition: (Boolean) -> Unit = { targetLibVlc ->
-        if (!isLiveTv) {
-            resumeAnchorMs = captureCurrentPositionMs()
-        }
-        playbackError = null
-        isBuffering = true
-        useLibVlc = targetLibVlc
-        showOsd(if (targetLibVlc) "Engine: LibVLC HW" else "Engine: ExoPlayer")
     }
 
     val seekToMs: (Long) -> Unit = { target ->
         val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
         val safeTarget = target.coerceIn(0L, maxDur)
-        if (useLibVlc) {
-            vlcHolder?.second?.setTime(safeTarget)
-        } else {
-            exoPlayer?.seekTo(safeTarget)
-        }
+        vlcHolder?.second?.setTime(safeTarget)
         positionMs = safeTarget
         applyVideoEffectsNow()
     }
 
     val togglePlayPause: () -> Unit = {
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                if (mp.isPlaying) {
-                    mp.pause()
-                    isPlaying = false
-                } else {
-                    mp.play()
-                    isPlaying = true
-                }
-            }
-        } else {
-            exoPlayer?.let { exo ->
-                if (exo.isPlaying) exo.pause() else exo.play()
+        vlcHolder?.second?.let { mp ->
+            if (mp.isPlaying) {
+                mp.pause()
+                isPlaying = false
+            } else {
+                mp.play()
+                isPlaying = true
             }
         }
     }
 
     val stopPlayback: () -> Unit = {
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                mp.pause()
-                mp.setTime(0L)
-            }
-        } else {
-            exoPlayer?.let { exo ->
-                exo.pause()
-                exo.seekTo(0L)
-            }
+        vlcHolder?.second?.let { mp ->
+            mp.pause()
+            mp.setTime(0L)
         }
         isPlaying = false
         positionMs = 0L
@@ -834,15 +650,9 @@ fun VideoPlayerScreen(
 
     val stepFrame: (Int) -> Unit = { dir ->
         val stepMs = 42L * dir
-        if (useLibVlc) {
-            vlcHolder?.second?.let { mp ->
-                if (mp.isPlaying) mp.pause()
-                isPlaying = false
-            }
-        } else {
-            exoPlayer?.let { exo ->
-                if (exo.isPlaying) exo.pause()
-            }
+        vlcHolder?.second?.let { mp ->
+            if (mp.isPlaying) mp.pause()
+            isPlaying = false
         }
         seekToMs(positionMs + stepMs)
         showOsd(if (dir > 0) "Frame +1" else "Frame -1")
@@ -866,9 +676,6 @@ fun VideoPlayerScreen(
         activeQualityBadge = if (target.playableUrl == DUMMY_VIDEO_URL) "" else target.qualityBadge
         activeSizeBadge = target.sizeBadge
         activeIsEmbed = target.isEmbed
-        if (!target.isEmbed) {
-            useLibVlc = target.preferLibVlc
-        }
         playbackError = null
         isBuffering = !target.isEmbed && target.playableUrl != DUMMY_VIDEO_URL
         reloadNonce++
@@ -1060,7 +867,7 @@ fun VideoPlayerScreen(
                 backdropUrl = backdropUrl,
                 streamUrl = activeStreamUrl,
                 rawUrl = activeRawUrl,
-                preferLibVlc = useLibVlc,
+                preferLibVlc = true,
                 headersJson = if (activeHeaders.isEmpty()) "" else Gson().toJson(activeHeaders),
                 episodeLabel = currentEpisodeLabel,
                 positionMs = positionMs,
@@ -1380,26 +1187,26 @@ fun VideoPlayerScreen(
         }
     }
 
-    val handleEngineFailure: (String, Boolean) -> Unit = { rawErr, failedWithLibVlc ->
+    val handleEngineFailure: (String) -> Unit = { rawErr ->
         val failingUrl = activeStreamUrl
         val targetTag = if (isOfflineLocal) "offline" else AppLogger.maskUrl(failingUrl)
-        val engineName = if (failedWithLibVlc) "libvlc" else "exo"
         if (!activeIsEmbed &&
             !isLiveTv &&
             !autoEngineFallbackTriedForUrl &&
             failingUrl != DUMMY_VIDEO_URL &&
             failingUrl.isNotBlank()
         ) {
+            // Unified engine: one fresh LibVLC retry (new session via reloadNonce) before giving up
             autoEngineFallbackTriedForUrl = true
-            AppLogger.player("engine_failed engine=$engineName target=$targetTag reason=$rawErr action=auto_fallback")
+            AppLogger.player("engine_failed engine=libvlc target=$targetTag reason=$rawErr action=retry_fresh_session")
             coroutineScope.launch(Dispatchers.Main.immediate) {
                 if (!isLiveTv) {
                     resumeAnchorMs = captureCurrentPositionMs()
                 }
                 playbackError = null
                 isBuffering = true
-                useLibVlc = !failedWithLibVlc
-                showOsd(if (!failedWithLibVlc) "Retrying with LibVLC HW..." else "Retrying with ExoPlayer...")
+                reloadNonce++
+                showOsd("Retrying...")
             }
         } else {
             coroutineScope.launch {
@@ -1411,7 +1218,7 @@ fun VideoPlayerScreen(
                 } else {
                     rawErr
                 }
-                AppLogger.playerError("playback_failed engine=$engineName target=$targetTag diagnostic=$diagnostic")
+                AppLogger.playerError("playback_failed engine=libvlc target=$targetTag diagnostic=$diagnostic")
                 withContext(Dispatchers.Main.immediate) {
                     isBuffering = false
                     isPlaying = false
@@ -1446,7 +1253,7 @@ fun VideoPlayerScreen(
                         runCatching { mp.setVolume(if (isMuted) 0 else volumePct.coerceIn(0, 200)) }
                         AudioEffectsHelper.applyLibVlcAudioMode(
                             mp,
-                            AudioEffectsHelper.effectiveMode(audioMode, useLibVlc = true),
+                            AudioEffectsHelper.effectiveMode(audioMode),
                         )
                         if (!seekedInitial && resumeAnchorMs > 0L && !isLiveTv) {
                             seekedInitial = true
@@ -1476,7 +1283,7 @@ fun VideoPlayerScreen(
                     MediaPlayer.Event.EncounteredError -> {
                         isBuffering = false
                         isPlaying = false
-                        handleEngineFailure("LibVLC could not open this media ($activeServerLabel).", true)
+                        handleEngineFailure("LibVLC could not open this media ($activeServerLabel).")
                     }
                 }
             }
@@ -1512,91 +1319,18 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ExoPlayer lifecycle & events (tracks live AudioSessionId + re-applies effects cleanly)
-    DisposableEffect(exoPlayer) {
-        val exo = exoPlayer
-        if (exo != null) {
-            val listener = object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                    applyVideoEffectsNow()
-                }
-
-                override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                    exoAudioSessionId = audioSessionId
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    isBuffering = playbackState == Player.STATE_BUFFERING
-                    if (playbackState == Player.STATE_READY) {
-                        playbackError = null
-                        durationMs = exo.duration.coerceAtLeast(0L)
-                        exoAudioSessionId = exo.audioSessionId
-                        recordFirstStartIfNeeded("exo")
-                        applyVideoEffectsNow()
-                    }
-                }
-
-                override fun onRenderedFirstFrame() {
-                    recordFirstStartIfNeeded("exo")
-                    applyVideoEffectsNow()
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    isBuffering = false
-                    val rawMsg = error.localizedMessage ?: "ExoPlayer codec/network error"
-                    handleEngineFailure(rawMsg, false)
-                }
-            }
-            exo.addListener(listener)
-            onDispose {
-                val curPos = exo.currentPosition.coerceAtLeast(0L)
-                val curDur = exo.duration.coerceAtLeast(0L)
-                saveVodProgressIfEligible(
-                    isLiveTv = isLiveTv,
-                    mediaId = baseSeriesId ?: mediaId,
-                    mediaType = mediaType,
-                    title = currentTitle,
-                    posterUrl = posterUrl,
-                    backdropUrl = backdropUrl,
-                    streamUrl = activeStreamUrl,
-                    rawUrl = activeRawUrl,
-                    preferLibVlc = false,
-                    headersJson = if (activeHeaders.isEmpty()) "" else Gson().toJson(activeHeaders),
-                    episodeLabel = currentEpisodeLabel,
-                    positionMs = curPos,
-                    durationMs = curDur,
-                )
-                exo.removeListener(listener)
-                exo.release()
-            }
-        } else {
-            onDispose { }
-        }
-    }
-
     // Periodic VOD progress poll, A-B loop guard, & auto-save
-    LaunchedEffect(useLibVlc, vlcHolder, exoPlayer, isScrubbing, loopStartMs, loopEndMs) {
+    LaunchedEffect(vlcHolder, isScrubbing, loopStartMs, loopEndMs) {
         var tick = 0
         while (true) {
             if (!isScrubbing) {
-                val currentPos = if (useLibVlc) {
-                    vlcHolder?.second?.let { mp ->
-                        val t = mp.time
-                        if (t >= 0) positionMs = t
-                        val d = mp.length
-                        if (d > 0) durationMs = d
-                        t
-                    } ?: positionMs
-                } else {
-                    exoPlayer?.let { exo ->
-                        val p = exo.currentPosition.coerceAtLeast(0L)
-                        positionMs = p
-                        val d = exo.duration
-                        if (d > 0) durationMs = d
-                        p
-                    } ?: positionMs
-                }
+                val currentPos = vlcHolder?.second?.let { mp ->
+                    val t = mp.time
+                    if (t >= 0) positionMs = t
+                    val d = mp.length
+                    if (d > 0) durationMs = d
+                    t
+                } ?: positionMs
 
                 val lStart = loopStartMs
                 val lEnd = loopEndMs
@@ -1615,7 +1349,7 @@ fun VideoPlayerScreen(
                     backdropUrl = backdropUrl,
                     streamUrl = activeStreamUrl,
                     rawUrl = activeRawUrl,
-                    preferLibVlc = useLibVlc,
+                    preferLibVlc = true,
                     headersJson = if (activeHeaders.isEmpty()) "" else Gson().toJson(activeHeaders),
                     episodeLabel = currentEpisodeLabel,
                     positionMs = positionMs,
@@ -1635,16 +1369,12 @@ fun VideoPlayerScreen(
     }
 
     // Buffered position poll for pink seekbar buffered track
-    LaunchedEffect(useLibVlc, vlcHolder, exoPlayer) {
+    LaunchedEffect(vlcHolder) {
         while (true) {
-            bufferedPositionMs = if (useLibVlc) {
-                vlcHolder?.second?.buffering?.let { pct ->
-                    val len = vlcHolder.second.length
-                    if (len > 0L && pct > 0) (len * pct / 100L) else positionMs
-                } ?: positionMs
-            } else {
-                exoPlayer?.bufferedPosition?.takeIf { it > 0L } ?: positionMs
-            }
+            bufferedPositionMs = vlcHolder?.second?.buffering?.let { pct ->
+                val len = vlcHolder.second.length
+                if (len > 0L && pct > 0) (len * pct / 100L) else positionMs
+            } ?: positionMs
             delay(1_000L)
         }
     }
@@ -1808,11 +1538,11 @@ fun VideoPlayerScreen(
         val totalWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val totalHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-        // ─── Unified Video Surface: Web Embed, LibVLC, or Media3 ExoPlayer with Touch Gestures ───
+        // ─── Unified Video Surface: Web Embed or LibVLC with Touch Gestures ───
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isLiveTv, activeIsEmbed, durationMs, useLibVlc, vlcHolder, exoPlayer, volumePopupOpen, showSettingsPanel) {
+                .pointerInput(isLiveTv, activeIsEmbed, durationMs, vlcHolder, volumePopupOpen, showSettingsPanel) {
                     detectTapGestures(
                         onTap = {
                             when {
@@ -1848,7 +1578,7 @@ fun VideoPlayerScreen(
                         },
                     )
                 }
-                .pointerInput(isLiveTv, activeIsEmbed, durationMs, positionMs, useLibVlc, vlcHolder, exoPlayer) {
+                .pointerInput(isLiveTv, activeIsEmbed, durationMs, positionMs, vlcHolder) {
                     if (!isLiveTv && !activeIsEmbed) {
                         var totalDragX = 0f
                         var dragStartPosMs = 0L
@@ -1949,7 +1679,7 @@ fun VideoPlayerScreen(
                     onProgressChanged = { embedLoadProgress = it },
                     onLoadingStateChanged = { loading -> isBuffering = loading },
                 )
-            } else if (useLibVlc && vlcHolder != null) {
+            } else if (vlcHolder != null) {
                 val mp = vlcHolder.second
                 AndroidView(
                     factory = { ctx ->
@@ -1968,37 +1698,6 @@ fun VideoPlayerScreen(
                     update = { layout ->
                         vlcLayoutRef = layout
                         VideoColorEffectApplier.applyToContainer(layout, displayedEqState)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else if (exoPlayer != null) {
-                val resizeMode = when (ASPECT_MODES[aspectIndex]) {
-                    "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    "16:9", "21:9" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    "4:3" -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
-                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-                AndroidView(
-                    factory = { ctx ->
-                        (LayoutInflater.from(ctx).inflate(R.layout.pot_exo_player_view, null) as PlayerView).apply {
-                            player = exoPlayer
-                            useController = false
-                            this.resizeMode = resizeMode
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                            exoPlayerViewRef = this
-                            videoSurfaceView = this
-                            VideoColorEffectApplier.applyToContainer(this, displayedEqState)
-                        }
-                    },
-                    update = { view ->
-                        view.player = exoPlayer
-                        view.resizeMode = resizeMode
-                        exoPlayerViewRef = view
-                        videoSurfaceView = view
-                        VideoColorEffectApplier.applyToContainer(view, displayedEqState)
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2234,9 +1933,14 @@ fun VideoPlayerScreen(
                                 )
                             }
                             ErrorActionChip(
-                                icon = Icons.Filled.SwapHoriz,
-                                label = if (useLibVlc) "Try ExoPlayer" else "Switch to LibVLC HW",
-                                onClick = { switchEngineKeepingPosition(!useLibVlc) },
+                                icon = Icons.Filled.Refresh,
+                                label = "Retry Engine",
+                                onClick = {
+                                    if (!isLiveTv) resumeAnchorMs = captureCurrentPositionMs()
+                                    playbackError = null
+                                    isBuffering = true
+                                    reloadNonce++
+                                },
                             )
                             ErrorActionChip(
                                 icon = Icons.Filled.OpenInNew,
@@ -2334,11 +2038,9 @@ fun VideoPlayerScreen(
                         } else null
                     }
                     val engineTag = when {
-                        isLiveTv && useLibVlc -> "LIVE • VLC"
-                        isLiveTv -> "LIVE TV"
-                        useLibVlc -> "LibVLC HW"
-                        activeStreamUrl.contains(".m3u8", true) -> "HLS • Exo"
-                        else -> "ExoPlayer"
+                        isLiveTv -> "LIVE • VLC"
+                        activeStreamUrl.contains(".m3u8", true) -> "HLS • VLC"
+                        else -> "LibVLC HW"
                     }
                     val pillText = buildString {
                         append(currentTitle)
@@ -2375,9 +2077,9 @@ fun VideoPlayerScreen(
                         onClick = launchExternalPlayer,
                     )
 
-                    // Engine toggle pill (HW+ style)
+                    // HW+ badge pill (unified LibVLC hardware decoding indicator)
                     Surface(
-                        onClick = { switchEngineKeepingPosition(!useLibVlc) },
+                        onClick = { showOsd("LibVLC HW decoding") },
                         shape = RoundedCornerShape(24.dp),
                         color = PlayerDesignTokens.TranslucentRound,
                         border = BorderStroke(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f)),
@@ -2385,7 +2087,7 @@ fun VideoPlayerScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
                             Text(
-                                text = if (useLibVlc) "HW+" else "Exo",
+                                text = "HW+",
                                 color = PlayerDesignTokens.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2406,7 +2108,7 @@ fun VideoPlayerScreen(
                     )
 
                     // Audio (round)
-                    val effAudioTop = AudioEffectsHelper.effectiveMode(audioMode, useLibVlc)
+                    val effAudioTop = AudioEffectsHelper.effectiveMode(audioMode)
                     OverlayRoundIconButton(
                         icon = Icons.Filled.Audiotrack,
                         contentDescription = "Audio",
@@ -3207,16 +2909,10 @@ fun VideoPlayerScreen(
                         showOsd("Speed: ${spd}x")
                     },
                     selectedVideoHeight = selectedVideoHeight,
-                    onSelectVideoQuality = { group, trackIdx, height ->
+                    onSelectVideoQuality = { trackId, height ->
                         selectedVideoHeight = height
-                        exoPlayer?.let { player ->
-                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
-                                if (group == null || height <= 0) {
-                                    clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                } else {
-                                    setOverrideForType(TrackSelectionOverride(group, trackIdx))
-                                }
-                            }.build()
+                        if (trackId >= 0) {
+                            vlcHolder?.second?.setVideoTrack(trackId)
                         }
                         showOsd(if (height <= 0) "Quality: Auto" else "Quality: ${height}p")
                     },
@@ -3240,9 +2936,7 @@ fun VideoPlayerScreen(
                         showOsd("A-B Loop Cleared")
                     },
                     formatDurationFn = ::formatDuration,
-                    useLibVlc = useLibVlc,
                     vlcPlayer = vlcHolder?.second,
-                    exoPlayer = exoPlayer,
                     volumePct = volumePct,
                     isMuted = isMuted,
                     audioMode = audioMode,
@@ -3255,12 +2949,6 @@ fun VideoPlayerScreen(
                         audioMode = mode
                         PrefsStore.setAudioMode(mode)
                         showOsd("Audio: ${AudioEffectsHelper.modeDisplayName(mode)}")
-                    },
-                    onSwitchToExoKeepingPosition = {
-                        switchEngineKeepingPosition(false)
-                    },
-                    onSwitchEngine = { targetLibVlc ->
-                        switchEngineKeepingPosition(targetLibVlc)
                     },
                     onOpenExternalPlayer = launchExternalPlayer,
                     externalSubtitles = externalSubtitles,
@@ -3276,11 +2964,7 @@ fun VideoPlayerScreen(
                         customCues = emptyList()
                         customSubLabel = null
                         subtitleEnabled = false
-                        if (useLibVlc) vlcHolder?.second?.setSpuTrack(-1)
-                        else exoPlayer?.let { exo ->
-                            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                        }
+                        vlcHolder?.second?.setSpuTrack(-1)
                         showOsd("Subtitles: OFF")
                     },
                     onSelectOnlineSub = { sub ->
@@ -3293,22 +2977,11 @@ fun VideoPlayerScreen(
                                 val parsed = parseSrtOrVtt(txt)
                                 customCues = parsed
                                 customSubLabel = "${formatLanguageName(sub.name)} (${parsed.size} cues)"
-                                if (useLibVlc) vlcHolder?.second?.setSpuTrack(-1)
-                                else exoPlayer?.let { exo ->
-                                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                                }
+                                vlcHolder?.second?.setSpuTrack(-1)
                                 showOsd("Subtitles: ${formatLanguageName(sub.name)}")
-                            } else if (useLibVlc) {
+                            } else {
                                 runCatching {
                                     vlcHolder?.second?.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(sub.url), true)
-                                }
-                            } else {
-                                exoPlayer?.let { exo ->
-                                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                        .setPreferredTextLanguage(sub.lang)
-                                        .build()
                                 }
                             }
                         }
@@ -3319,19 +2992,6 @@ fun VideoPlayerScreen(
                         customSubLabel = null
                         subtitleEnabled = true
                         vlcHolder?.second?.setSpuTrack(trackId)
-                        showOsd("Subtitles: $trackName")
-                    },
-                    onSelectEmbeddedExoSub = { trackGroup, trackIndex, trackName ->
-                        selectedExternalSubUrl = null
-                        customCues = emptyList()
-                        customSubLabel = null
-                        subtitleEnabled = true
-                        exoPlayer?.let { player ->
-                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(TrackSelectionOverride(trackGroup, trackIndex))
-                                .build()
-                        }
                         showOsd("Subtitles: $trackName")
                     },
                     onChangeSubtitleOffset = { newOff ->
@@ -3650,15 +3310,6 @@ private fun saveScreenshotBitmap(ctx: Context, bmp: Bitmap) {
             FileOutputStream(File(dir, name)).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
         }
     } catch (_: Exception) {
-    }
-}
-
-private fun guessSubtitleMime(url: String): String {
-    val lower = url.lowercase(Locale.US)
-    return when {
-        lower.contains(".srt") -> MimeTypes.APPLICATION_SUBRIP
-        lower.contains(".ass") || lower.contains(".ssa") -> MimeTypes.TEXT_SSA
-        else -> MimeTypes.TEXT_VTT
     }
 }
 

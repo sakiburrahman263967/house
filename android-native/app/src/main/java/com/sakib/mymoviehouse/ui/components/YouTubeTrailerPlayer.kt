@@ -12,7 +12,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,23 +21,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.sakib.mymoviehouse.util.AppLogger
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
 
 /**
  * Inline hero backdrop trailer player:
- * - Plays direct video URL with ExoPlayer if provided
+ * - Plays direct video URL with LibVLC if provided
  * - Otherwise embeds the resolved YouTube videoId via IFrame Player API (no controls, no loop)
  * - Supports dynamic mute/unmute toggle without recreating the player
  * - Notifies onEnded (show backdrop again, no loop) & onFailed (silent fallback to backdrop)
  */
-@OptIn(UnstableApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun YouTubeTrailerBackdrop(
@@ -62,20 +57,28 @@ fun YouTubeTrailerBackdrop(
     val currentOnErrorCode by rememberUpdatedState(onErrorCode)
 
     if (!directUrl.isNullOrBlank()) {
-        val exoPlayer = remember(directUrl) {
-            ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(directUrl))
-                prepare()
-                playWhenReady = isActive
-                repeatMode = Player.REPEAT_MODE_OFF
+        val vlcSession = remember(directUrl) {
+            val libVlc = LibVLC(context, arrayListOf("--aout=opensles", "--network-caching=1500"))
+            val player = MediaPlayer(libVlc)
+            val media = Media(libVlc, android.net.Uri.parse(directUrl)).apply {
+                setHWDecoderEnabled(true, false)
+                addOption(":network-caching=1500")
             }
+            player.media = media
+            media.release()
+            libVlc to player
         }
+        val vlcPlayer = vlcSession.second
 
-        LaunchedEffect(exoPlayer, isMuted, isActive) {
+        LaunchedEffect(vlcPlayer, isMuted, isActive) {
             AppLogger.trailer("Direct trailer state update muted=$isMuted active=$isActive host=${AppLogger.maskUrl(directUrl)}")
-            exoPlayer.volume = if (isMuted) 0f else 1f
-            exoPlayer.playWhenReady = isActive
-            if (exoPlayer.playbackState == Player.STATE_READY) {
+            runCatching { vlcPlayer.setVolume(if (isMuted) 0 else 100) }
+            if (isActive) {
+                if (!vlcPlayer.isPlaying) vlcPlayer.play()
+            } else {
+                vlcPlayer.pause()
+            }
+            if (vlcPlayer.isPlaying) {
                 currentOnStatusUpdate?.invoke(
                     when {
                         !isActive -> "paused"
@@ -86,48 +89,48 @@ fun YouTubeTrailerBackdrop(
             }
         }
 
-        DisposableEffect(exoPlayer) {
-            val listener = object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) {
-                        AppLogger.trailer("Direct trailer READY muted=$isMuted")
+        DisposableEffect(vlcSession) {
+            val (libVlc, mp) = vlcSession
+            mp.setEventListener { event ->
+                when (event.type) {
+                    MediaPlayer.Event.Playing -> {
+                        AppLogger.trailer("Direct trailer PLAYING muted=$isMuted")
                         currentOnStatusUpdate?.invoke(if (isMuted) "playing/muted" else "playing/unmuted")
-                    } else if (playbackState == Player.STATE_ENDED) {
+                    }
+                    MediaPlayer.Event.EndReached -> {
                         AppLogger.trailer("Direct trailer ENDED")
                         currentOnStatusUpdate?.invoke("ended")
                         currentOnEnded()
                     }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    AppLogger.trailerError("Direct trailer ExoPlayer error: ${error.errorCodeName}", error)
-                    currentOnErrorCode?.invoke(error.errorCode, error.errorCodeName)
-                    currentOnFailed()
+                    MediaPlayer.Event.EncounteredError -> {
+                        AppLogger.trailerError("Direct trailer LibVLC error", null)
+                        currentOnErrorCode?.invoke(-1, "libvlc_error")
+                        currentOnFailed()
+                    }
                 }
             }
-            exoPlayer.addListener(listener)
+            if (isActive) mp.play()
             onDispose {
-                exoPlayer.removeListener(listener)
-                exoPlayer.release()
+                mp.setEventListener(null)
+                runCatching { mp.stop() }
+                runCatching { mp.detachViews() }
+                runCatching { mp.release() }
+                runCatching { libVlc.release() }
             }
         }
 
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                VLCVideoLayout(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
+                    vlcPlayer.attachViews(this, null, true, true)
                 }
             },
-            update = { view ->
-                if (view.player !== exoPlayer) {
-                    view.player = exoPlayer
-                }
+            update = { layout ->
+                vlcPlayer.attachViews(layout, null, true, true)
             },
             modifier = modifier,
         )

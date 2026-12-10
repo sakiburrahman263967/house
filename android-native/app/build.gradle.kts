@@ -184,13 +184,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("io.coil-kt:coil-compose:2.6.0")
 
-    // ---- Local Playback Engines: AndroidX Media3 (ExoPlayer) + LibVLC ----
-    implementation("androidx.media3:media3-exoplayer:1.3.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
-    implementation("androidx.media3:media3-ui:1.3.1")
-    implementation("androidx.media3:media3-common:1.3.1")
-    implementation("androidx.media3:media3-datasource:1.3.1")
-    implementation("androidx.media3:media3-extractor:1.3.1")
+    // ---- Local Playback Engine: LibVLC (unified single engine) ----
     implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // ---- Room Database (Segmented Resumable Downloads) ----

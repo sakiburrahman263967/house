@@ -67,15 +67,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -86,6 +77,10 @@ import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import com.sakib.mymoviehouse.viewmodel.detectLiveCategory
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
 import kotlin.math.roundToInt
 
 data class LivePipSession(
@@ -98,7 +93,6 @@ data class LivePipSession(
         get() = channels.getOrNull(currentIndex)
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 fun LiveTvPipOverlay(
     session: LivePipSession,
@@ -120,70 +114,94 @@ fun LiveTvPipOverlay(
     var isPlaying by remember(channel.url, reloadNonce) { mutableStateOf(true) }
     var streamError by remember(channel.url, reloadNonce) { mutableStateOf<String?>(null) }
 
-    val httpFactory = remember(context) {
-        DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(18_000)
-            .setReadTimeoutMs(25_000)
-            .setUserAgent("MyMovieHouse-LiveTV/2.0 (ExoPlayer)")
+    // Unified LibVLC engine (single player for PiP + expanded inline)
+    val vlcSession = remember(context, channel.url, channel.headers, reloadNonce) {
+        val options = arrayListOf(
+            "--aout=opensles",
+            "--http-reconnect",
+            "--network-caching=2500",
+            "--no-drop-late-frames",
+            "--no-skip-frames",
+        )
+        val libVlc = LibVLC(context, options)
+        val player = MediaPlayer(libVlc)
+        val media = Media(libVlc, android.net.Uri.parse(channel.url)).apply {
+            setHWDecoderEnabled(true, false)
+            addOption(":network-caching=2500")
+            (channel.headers["User-Agent"] ?: channel.headers["user-agent"]
+                ?: "MyMovieHouse-LiveTV/2.0 (LibVLC)").let { addOption(":http-user-agent=$it") }
+            (channel.headers["Referer"] ?: channel.headers["referer"])?.let {
+                addOption(":http-referrer=$it")
+            }
+            channel.headers.forEach { (k, v) ->
+                if (!k.equals("User-Agent", true) && !k.equals("Referer", true)) {
+                    addOption(":http-header=$k: $v")
+                }
+            }
+        }
+        player.media = media
+        media.release()
+        libVlc to player
     }
-    val exoPlayer = remember(context, httpFactory) {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-    }
+    val vlcPlayer = vlcSession.second
 
     LaunchedEffect(channel.url, channel.headers, reloadNonce) {
         isBuffering = true
         streamError = null
-        val ua = channel.headers["User-Agent"]
-            ?: channel.headers["user-agent"]
-            ?: "MyMovieHouse-LiveTV/2.0 (ExoPlayer)"
-        httpFactory.setUserAgent(ua)
-        httpFactory.setDefaultRequestProperties(channel.headers)
-        exoPlayer.stop()
-        exoPlayer.setMediaItem(MediaItem.fromUri(channel.url))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
-    LaunchedEffect(session.isMuted, exoPlayer) {
-        exoPlayer.volume = if (session.isMuted) 0f else 1f
+    LaunchedEffect(session.isMuted, vlcPlayer) {
+        runCatching { vlcPlayer.setVolume(if (session.isMuted) 0 else 100) }
     }
 
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) {
+    DisposableEffect(vlcSession) {
+        val (libVlc, mp) = vlcSession
+        mp.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Opening -> {
+                    isBuffering = true
+                }
+                MediaPlayer.Event.Buffering -> {
+                    isBuffering = event.buffering < 99f
+                }
+                MediaPlayer.Event.Playing -> {
+                    isBuffering = false
+                    isPlaying = true
                     streamError = null
+                    runCatching { mp.setVolume(if (session.isMuted) 0 else 100) }
+                }
+                MediaPlayer.Event.Paused -> {
+                    isPlaying = false
+                }
+                MediaPlayer.Event.EndReached -> {
+                    isPlaying = false
+                    isBuffering = false
+                }
+                MediaPlayer.Event.EncounteredError -> {
+                    isBuffering = false
+                    isPlaying = false
+                    streamError = "Live stream format error"
                 }
             }
-
-            override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
-                streamError = error.localizedMessage ?: "Live stream format error"
-            }
         }
-        exoPlayer.addListener(listener)
+        mp.play()
         onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            mp.setEventListener(null)
+            runCatching { mp.stop() }
+            runCatching { mp.detachViews() }
+            runCatching { mp.release() }
+            runCatching { libVlc.release() }
         }
     }
 
     val togglePlayPause: () -> Unit = {
-        if (exoPlayer.isPlaying) {
-            exoPlayer.pause()
+        if (vlcPlayer.isPlaying) {
+            vlcPlayer.pause()
         } else {
             if (streamError != null) {
                 reloadNonce++
             } else {
-                exoPlayer.play()
+                vlcPlayer.play()
             }
         }
     }
@@ -195,7 +213,7 @@ fun LiveTvPipOverlay(
         ExpandedLiveInlineOverlay(
             session = session,
             channel = channel,
-            exoPlayer = exoPlayer,
+            vlcPlayer = vlcPlayer,
             isBuffering = isBuffering,
             isPlaying = isPlaying,
             streamError = streamError,
@@ -325,18 +343,16 @@ fun LiveTvPipOverlay(
                 ) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            VLCVideoLayout(ctx).apply {
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                 )
+                                vlcPlayer.attachViews(this, null, true, true)
                             }
                         },
-                        update = { view ->
-                            view.player = exoPlayer
+                        update = { layout ->
+                            vlcPlayer.attachViews(layout, null, true, true)
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -466,12 +482,11 @@ fun LiveTvPipOverlay(
     }
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 private fun ExpandedLiveInlineOverlay(
     session: LivePipSession,
     channel: IptvChannel,
-    exoPlayer: ExoPlayer,
+    vlcPlayer: MediaPlayer,
     isBuffering: Boolean,
     isPlaying: Boolean,
     streamError: String?,
@@ -577,17 +592,15 @@ private fun ExpandedLiveInlineOverlay(
         ) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exoPlayer
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    VLCVideoLayout(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
+                        vlcPlayer.attachViews(this, null, true, true)
                     }
                 },
-                update = { view -> view.player = exoPlayer },
+                update = { layout -> vlcPlayer.attachViews(layout, null, true, true) },
                 modifier = Modifier.fillMaxSize(),
             )
 
