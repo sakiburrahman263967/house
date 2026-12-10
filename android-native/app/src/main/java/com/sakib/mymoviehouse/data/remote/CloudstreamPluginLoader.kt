@@ -295,4 +295,48 @@ object CloudstreamPluginLoader {
             }
         }.awaitAll().flatten()
     }
+
+    suspend fun fetchEpisodesForTitle(
+        title: String,
+        seasonNumber: Int,
+        fallbackBaseId: String,
+    ): List<com.sakib.mymoviehouse.data.model.Episode> = coroutineScope {
+        val apis = loadedApis.values.flatten()
+        if (apis.isEmpty() || title.isBlank()) return@coroutineScope emptyList()
+
+        val candidates = apis.map { api ->
+            async {
+                withTimeoutOrNull(5_500L) {
+                    runCatching {
+                        val searchHits = api.search(title).orEmpty()
+                        val best = searchHits.firstOrNull { hit ->
+                            hit.name.equals(title, ignoreCase = true)
+                        } ?: searchHits.firstOrNull { hit ->
+                            hit.name.contains(title, ignoreCase = true)
+                        } ?: return@runCatching emptyList<com.sakib.mymoviehouse.data.model.Episode>()
+
+                        val loaded = api.load(best.url) as? TvSeriesLoadResponse
+                            ?: return@runCatching emptyList<com.sakib.mymoviehouse.data.model.Episode>()
+                        loaded.episodes
+                            .filter { (it.season ?: 1) == seasonNumber }
+                            .mapIndexed { idx, ep ->
+                                val epNum = ep.episode ?: (idx + 1)
+                                com.sakib.mymoviehouse.data.model.Episode(
+                                    id = ep.data.takeIf { it.isNotBlank() } ?: "$fallbackBaseId:$seasonNumber:$epNum",
+                                    episodeNumber = epNum,
+                                    seasonNumber = ep.season ?: seasonNumber,
+                                    name = ep.name?.takeIf { it.isNotBlank() } ?: "Episode $epNum",
+                                    overview = ep.description.orEmpty(),
+                                    stillPath = ep.posterUrl ?: loaded.posterUrl,
+                                    airDate = "",
+                                )
+                            }
+                            .distinctBy { it.episodeNumber }
+                            .sortedBy { it.episodeNumber }
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+        }.awaitAll()
+        candidates.firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
 }

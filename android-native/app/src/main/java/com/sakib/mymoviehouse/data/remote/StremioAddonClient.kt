@@ -5,6 +5,9 @@ import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.local.cache.CacheKind
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheRepository
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.sakib.mymoviehouse.data.model.AddonConfig
 import com.sakib.mymoviehouse.data.model.AddonHealthItem
 import com.sakib.mymoviehouse.data.model.AddonManifest
@@ -17,6 +20,7 @@ import com.sakib.mymoviehouse.data.model.PlayableStream
 import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.StreamSourceType
 import com.sakib.mymoviehouse.data.model.StreamsResponse
+import com.sakib.mymoviehouse.data.model.Video
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -348,7 +352,15 @@ class StremioAddonClient {
             forceRefresh = forceRefresh,
             timeoutMs = 10_000L,
             parser = { body ->
-                runCatching { HttpClients.gson.fromJson(body, CatalogResponse::class.java)?.metas }.getOrNull()
+                runCatching {
+                    parseCatalogMetasFromJson(
+                        body = body,
+                        baseUrl = base,
+                        fallbackType = type,
+                        addonId = addon.id,
+                        addonName = addon.name,
+                    ).takeIf { it.isNotEmpty() }
+                }.getOrNull()
             },
             onRefreshed = onRefreshed,
             fetcher = { existingEtag ->
@@ -356,16 +368,21 @@ class StremioAddonClient {
                 when {
                     http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
                     http.isSuccess && !http.body.isNullOrBlank() -> {
-                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, CatalogResponse::class.java) }.getOrNull()
-                        if (parsed != null) {
-                            val responseMaxAge = parsed.cacheMaxAge ?: http.cacheMaxAgeSec ?: cacheMaxAgeSec
-                            HttpCacheEngine.RawFetchPayload(
-                                body = http.body,
-                                etag = http.etag,
-                                isEmptyPayload = parsed.metas.isEmpty(),
-                                freshTtlOverrideMs = responseMaxAge?.takeIf { it > 0L }?.let { it * 1000L },
-                            )
-                        } else null
+                        val metas = parseCatalogMetasFromJson(
+                            body = http.body,
+                            baseUrl = base,
+                            fallbackType = type,
+                            addonId = addon.id,
+                            addonName = addon.name,
+                        )
+                        val respObj = runCatching { HttpClients.gson.fromJson(http.body, CatalogResponse::class.java) }.getOrNull()
+                        val responseMaxAge = respObj?.cacheMaxAge ?: http.cacheMaxAgeSec ?: cacheMaxAgeSec
+                        HttpCacheEngine.RawFetchPayload(
+                            body = http.body,
+                            etag = http.etag,
+                            isEmptyPayload = metas.isEmpty(),
+                            freshTtlOverrideMs = responseMaxAge?.takeIf { it > 0L }?.let { it * 1000L },
+                        )
                     }
                     else -> null
                 }
@@ -383,40 +400,43 @@ class StremioAddonClient {
 
         enabled.map { addon ->
             async {
-                val manifest = fetchManifest(addon) ?: return@async emptyList()
-                val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
-                val base = baseUrlOf(addon.manifestUrl)
-                val searchCatalogs = manifest.safeCatalogs
-                    .filter { it.supportsSearch }
-                    .ifEmpty {
-                        manifest.safeTypes.distinct().map { t ->
-                            Catalog(id = "top", type = t, name = "Search $t")
-                        }
-                    }
-                    .distinctBy { "${it.type}:${it.id}" }
-                    .take(6)
-
-                searchCatalogs.map { cat ->
-                    async {
-                        try {
-                            val cleanType = URLEncoder.encode(cat.type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
-                            val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20")
-                            HttpClients.getJson<CatalogResponse>(
-                                "$base/catalog/$cleanType/$cleanCatId/search=$encoded.json"
-                            )?.metas.orEmpty().map { m ->
-                                m.copy(
-                                    type = m.type.ifBlank { cat.type },
-                                    addonId = m.addonId ?: addon.id,
-                                    addonName = m.addonName ?: label,
-                                )
+                withTimeoutOrNull(5_000L) {
+                    val manifest = fetchManifest(addon) ?: return@withTimeoutOrNull emptyList()
+                    val label = manifest.name?.takeIf { it.isNotBlank() } ?: addon.name
+                    val base = baseUrlOf(addon.manifestUrl)
+                    val searchCatalogs = manifest.safeCatalogs
+                        .filter { it.supportsSearch }
+                        .ifEmpty {
+                            manifest.safeTypes.distinct().map { t ->
+                                Catalog(id = "top", type = t, name = "Search $t")
                             }
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            emptyList()
                         }
-                    }
-                }.awaitAll().flatten()
+                        .distinctBy { "${it.type}:${it.id}" }
+                        .take(6)
+
+                    searchCatalogs.map { cat ->
+                        async {
+                            try {
+                                val cleanType = URLEncoder.encode(cat.type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
+                                val cleanCatId = URLEncoder.encode(cat.id, StandardCharsets.UTF_8.name()).replace("+", "%20")
+                                val body = HttpClients.getString(
+                                    "$base/catalog/$cleanType/$cleanCatId/search=$encoded.json"
+                                ) ?: return@async emptyList()
+                                parseCatalogMetasFromJson(
+                                    body = body,
+                                    baseUrl = base,
+                                    fallbackType = cat.type,
+                                    addonId = addon.id,
+                                    addonName = label,
+                                )
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                    }.awaitAll().flatten()
+                }.orEmpty()
             }
         }.awaitAll().flatten().take(40)
     }
@@ -456,17 +476,24 @@ class StremioAddonClient {
         val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
         listOf("movie", "series").map { type ->
             async {
-                try {
-                    HttpClients.getJson<CatalogResponse>(
-                        "https://v3-cinemeta.strem.io/catalog/$type/top/search=$encoded.json"
-                    )?.metas.orEmpty().map { m ->
-                        if (m.type.isBlank()) m.copy(type = type) else m
+                withTimeoutOrNull(4_000L) {
+                    try {
+                        val body = HttpClients.getString(
+                            "https://v3-cinemeta.strem.io/catalog/$type/top/search=$encoded.json"
+                        ) ?: return@withTimeoutOrNull emptyList()
+                        parseCatalogMetasFromJson(
+                            body = body,
+                            baseUrl = "https://v3-cinemeta.strem.io",
+                            fallbackType = type,
+                            addonId = "cinemeta",
+                            addonName = "Cinemeta",
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        emptyList()
                     }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    emptyList()
-                }
+                }.orEmpty()
             }
         }.awaitAll().flatten().take(24)
     }
@@ -479,11 +506,13 @@ class StremioAddonClient {
         val baseId = id.substringBefore(":")
         if (!baseId.startsWith("tt", ignoreCase = true)) return null
         val encodedId = URLEncoder.encode(baseId, StandardCharsets.UTF_8.name())
-        val url = "https://v3-cinemeta.strem.io/meta/$type/$encodedId.json"
+        val base = "https://v3-cinemeta.strem.io"
+        val url = "$base/meta/$type/$encodedId.json"
         val ttl = HttpCacheEngine.FetchTtl(
             freshMs = PrefsStore.getMetaFreshTtlMs(),
             staleMs = PrefsStore.getMetaStaleTtlMs(),
         )
+        val isSeries = type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)
         return HttpCacheRepository.cachedFetch(
             key = "meta|cinemeta|$type|$baseId",
             kind = CacheKind.META,
@@ -491,15 +520,21 @@ class StremioAddonClient {
             addonId = "cinemeta",
             forceRefresh = forceRefresh,
             timeoutMs = META_PER_ADDON_TIMEOUT_MS,
-            parser = { body -> runCatching { HttpClients.gson.fromJson(body, MetaResponse::class.java)?.meta }.getOrNull() },
+            parser = { body ->
+                runCatching { parseMetaFromJson(body, baseUrl = base) }.getOrNull()
+            },
             fetcher = { existingEtag ->
                 val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
                 when {
                     http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
                     http.isSuccess && !http.body.isNullOrBlank() -> {
-                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, MetaResponse::class.java)?.meta }.getOrNull()
+                        val parsed = runCatching { parseMetaFromJson(http.body, baseUrl = base) }.getOrNull()
                         if (parsed != null) {
-                            HttpCacheEngine.RawFetchPayload(body = http.body, etag = http.etag)
+                            HttpCacheEngine.RawFetchPayload(
+                                body = http.body,
+                                etag = http.etag,
+                                isEmptyPayload = isSeries && parsed.safeVideos.isEmpty(),
+                            )
                         } else null
                     }
                     else -> null
@@ -542,6 +577,7 @@ class StremioAddonClient {
             freshMs = PrefsStore.getMetaFreshTtlMs(),
             staleMs = PrefsStore.getMetaStaleTtlMs(),
         )
+        val isSeries = reqType.equals("series", ignoreCase = true) || reqType.equals("tv", ignoreCase = true)
         return HttpCacheRepository.cachedFetch(
             key = "meta|${addon.id}|$reqType|$baseId",
             kind = CacheKind.META,
@@ -549,21 +585,197 @@ class StremioAddonClient {
             addonId = addon.id,
             forceRefresh = forceRefresh,
             timeoutMs = META_PER_ADDON_TIMEOUT_MS,
-            parser = { body -> runCatching { HttpClients.gson.fromJson(body, MetaResponse::class.java)?.meta }.getOrNull() },
+            parser = { body ->
+                runCatching { parseMetaFromJson(body, baseUrl = base) }.getOrNull()
+            },
             fetcher = { existingEtag ->
                 val http = HttpClients.getStringWithMeta(url, ifNoneMatch = existingEtag)
                 when {
                     http.notModified -> HttpCacheEngine.RawFetchPayload(body = "", notModified = true, etag = http.etag)
                     http.isSuccess && !http.body.isNullOrBlank() -> {
-                        val parsed = runCatching { HttpClients.gson.fromJson(http.body, MetaResponse::class.java)?.meta }.getOrNull()
+                        val parsed = runCatching { parseMetaFromJson(http.body, baseUrl = base) }.getOrNull()
                         if (parsed != null) {
-                            HttpCacheEngine.RawFetchPayload(body = http.body, etag = http.etag)
+                            HttpCacheEngine.RawFetchPayload(
+                                body = http.body,
+                                etag = http.etag,
+                                isEmptyPayload = isSeries && parsed.safeVideos.isEmpty(),
+                            )
                         } else null
                     }
                     else -> null
                 }
             },
         )?.value
+    }
+
+    internal fun parseCatalogMetasFromJson(
+        body: String,
+        baseUrl: String? = null,
+        fallbackType: String? = null,
+        addonId: String? = null,
+        addonName: String? = null,
+    ): List<Meta> {
+        val rootEl = runCatching { JsonParser.parseString(body) }.getOrNull() ?: return emptyList()
+        val arrayEl = when {
+            rootEl.isJsonObject -> {
+                val obj = rootEl.asJsonObject
+                obj.getAsJsonArray("metas")
+                    ?: obj.getAsJsonArray("items")
+                    ?: obj.getAsJsonArray("results")
+                    ?: obj.getAsJsonArray("data")
+            }
+            rootEl.isJsonArray -> rootEl.asJsonArray
+            else -> null
+        } ?: return emptyList()
+
+        return arrayEl.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            parseMetaObject(
+                obj = el.asJsonObject,
+                baseUrl = baseUrl,
+                fallbackType = fallbackType,
+                addonId = addonId,
+                addonName = addonName,
+            )
+        }
+    }
+
+    internal fun parseMetaFromJson(
+        body: String,
+        baseUrl: String? = null,
+    ): Meta? {
+        val rootEl = runCatching { JsonParser.parseString(body) }.getOrNull() ?: return null
+        val obj = when {
+            rootEl.isJsonObject -> {
+                val top = rootEl.asJsonObject
+                top.get("meta")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: top.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: top
+            }
+            else -> return null
+        }
+        return parseMetaObject(obj, baseUrl = baseUrl)
+    }
+
+    private fun parseMetaObject(
+        obj: JsonObject,
+        baseUrl: String? = null,
+        fallbackType: String? = null,
+        addonId: String? = null,
+        addonName: String? = null,
+    ): Meta? {
+        val baseParsed = runCatching { HttpClients.gson.fromJson(obj, Meta::class.java) }.getOrNull()
+            ?: Meta()
+        val extractedTitle = firstNonBlankJsonString(
+            obj,
+            "name", "title", "original_name", "originalName", "original_title", "originalTitle", "label", "seriesName",
+        )
+        val extractedPoster = firstNonBlankJsonString(
+            obj,
+            "poster", "image", "imageUrl", "posterUrl", "poster_url", "thumb", "thumbnail", "cover", "coverUrl", "logo",
+        )?.let { resolveAddonMediaUrl(it, baseUrl) }
+        val extractedBackdrop = firstNonBlankJsonString(
+            obj,
+            "background", "backdrop", "backdropUrl", "backdrop_url", "banner",
+        )?.let { resolveAddonMediaUrl(it, baseUrl) }
+
+        val parsedVideos = if (baseParsed.safeVideos.isNotEmpty()) {
+            baseParsed.safeVideos
+        } else {
+            val altArray = obj.getAsJsonArray("episodes") ?: obj.getAsJsonArray("videos")
+            altArray?.mapIndexedNotNull { idx, item ->
+                if (!item.isJsonObject) return@mapIndexedNotNull null
+                val epObj = item.asJsonObject
+                val vParsed = runCatching { HttpClients.gson.fromJson(epObj, Video::class.java) }.getOrNull()
+                val epSeason = vParsed?.season
+                    ?: firstIntJsonValue(epObj, "season", "seasonNumber", "season_number")
+                val epNum = vParsed?.episode
+                    ?: vParsed?.number
+                    ?: firstIntJsonValue(epObj, "episode", "number", "episodeNumber", "episode_number")
+                    ?: (idx + 1)
+                val epTitle = vParsed?.title?.takeIf { it.isNotBlank() }
+                    ?: vParsed?.name?.takeIf { it.isNotBlank() }
+                    ?: firstNonBlankJsonString(epObj, "title", "name")
+                val epThumb = (vParsed?.thumbnail?.takeIf { it.isNotBlank() }
+                    ?: firstNonBlankJsonString(epObj, "thumbnail", "image", "poster", "still"))
+                    ?.let { resolveAddonMediaUrl(it, baseUrl) }
+                Video(
+                    id = vParsed?.id?.takeIf { it.isNotBlank() }
+                        ?: firstNonBlankJsonString(epObj, "id", "url"),
+                    season = epSeason,
+                    episode = epNum,
+                    number = vParsed?.number ?: epNum,
+                    title = epTitle,
+                    name = vParsed?.name?.takeIf { it.isNotBlank() } ?: epTitle,
+                    overview = vParsed?.overview?.takeIf { it.isNotBlank() }
+                        ?: firstNonBlankJsonString(epObj, "overview", "description", "synopsis"),
+                    thumbnail = epThumb,
+                    released = vParsed?.released?.takeIf { it.isNotBlank() }
+                        ?: firstNonBlankJsonString(epObj, "released", "airDate", "air_date"),
+                )
+            }.orEmpty()
+        }
+
+        val resolvedId = baseParsed.id.ifBlank {
+            firstNonBlankJsonString(obj, "id", "imdb_id", "imdbId", "url").orEmpty()
+        }
+        val resolvedType = baseParsed.type.ifBlank {
+            firstNonBlankJsonString(obj, "type") ?: fallbackType.orEmpty().ifBlank { "movie" }
+        }
+        val resolvedImdb = baseParsed.imdbId?.takeIf { it.isNotBlank() }
+            ?: firstNonBlankJsonString(obj, "imdb_id", "imdbId")
+
+        return baseParsed.copy(
+            id = resolvedId,
+            imdbId = resolvedImdb,
+            type = resolvedType,
+            name = baseParsed.name?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
+                ?: extractedTitle
+                ?: baseParsed.name,
+            title = baseParsed.title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
+                ?: extractedTitle
+                ?: baseParsed.title,
+            image = baseParsed.image?.takeIf { it.isNotBlank() } ?: extractedPoster,
+            poster = baseParsed.poster?.takeIf { it.isNotBlank() } ?: extractedPoster,
+            background = baseParsed.background?.takeIf { it.isNotBlank() } ?: extractedBackdrop,
+            addonId = baseParsed.addonId?.takeIf { it.isNotBlank() } ?: addonId,
+            addonName = baseParsed.addonName?.takeIf { it.isNotBlank() } ?: addonName,
+            videos = parsedVideos,
+        ).withNormalizedFallbackFields()
+    }
+
+    private fun firstNonBlankJsonString(obj: JsonObject, vararg keys: String): String? {
+        for (key in keys) {
+            val el: JsonElement = obj.get(key) ?: continue
+            if (el.isJsonPrimitive) {
+                val raw = runCatching { el.asString.trim() }.getOrNull()
+                if (!raw.isNullOrBlank() && !raw.equals("Untitled", ignoreCase = true) && !raw.equals("null", ignoreCase = true)) {
+                    return raw
+                }
+            }
+        }
+        return null
+    }
+
+    private fun firstIntJsonValue(obj: JsonObject, vararg keys: String): Int? {
+        for (key in keys) {
+            val el = obj.get(key) ?: continue
+            if (el.isJsonPrimitive) {
+                val parsed = runCatching { el.asInt }.getOrNull() ?: runCatching { el.asString.trim().toIntOrNull() }.getOrNull()
+                if (parsed != null) return parsed
+            }
+        }
+        return null
+    }
+
+    private fun resolveAddonMediaUrl(raw: String, baseUrl: String?): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") && !baseUrl.isNullOrBlank() && !trimmed.startsWith("/data/") && !trimmed.startsWith("/storage/") ->
+                "${baseUrl.trimEnd('/')}$trimmed"
+            else -> trimmed
+        }
     }
 
     suspend fun fetchRawStreamsFromAddons(

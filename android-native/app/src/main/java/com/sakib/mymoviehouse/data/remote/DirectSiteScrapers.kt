@@ -36,7 +36,7 @@ import kotlin.math.abs
  * - Xvideos (xvideos.com + setVideoHLS/High/Low)
  * - JavGuru (jav.guru + iframe base64 decode)
  * - Eporner (eporner.com/api/v2 + direct dload links)
- * - Regional/niched CloudStream catalog queries via TMDB
+ * - Regional/niched CloudStream catalog queries via Cinemeta & Addons
  */
 object DirectSiteScrapers {
 
@@ -57,11 +57,9 @@ object DirectSiteScrapers {
         type: String,
         page: Int = 1,
         extra: Map<String, String> = emptyMap(),
-        tmdbClient: TmdbClient,
     ): List<Meta> {
         val pName = plugin.name.lowercase()
         val pRepo = repoName.lowercase()
-        val pLang = plugin.language.orEmpty().lowercase()
         val pTypes = plugin.tvTypes
         val searchQuery = extra["search"].orEmpty().trim()
         val reqPage = extra["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: page.coerceAtLeast(1)
@@ -125,58 +123,44 @@ object DirectSiteScrapers {
         }
 
         if (searchQuery.isNotBlank()) {
-            val tmdbHits = tmdbClient.search(searchQuery).filter { it.type == type || type.isBlank() }
-            if (tmdbHits.isNotEmpty()) return tmdbHits
-            return StremioAddonManager.searchEnabledAddons(searchQuery)
-                .filter { it.type.equals(type, ignoreCase = true) || type.isBlank() }
+            val addonHits = runCatching {
+                StremioAddonManager.searchEnabledAddons(searchQuery)
+                    .filter { it.type.equals(type, ignoreCase = true) || type.isBlank() }
+            }.getOrDefault(emptyList())
+            if (addonHits.isNotEmpty()) return addonHits.map { it.withNormalizedFallbackFields() }
+            return runCatching {
+                StremioAddonManager.searchCinemeta(searchQuery)
+                    .filter { it.type.equals(type, ignoreCase = true) || type.isBlank() }
+                    .map { it.withNormalizedFallbackFields() }
+            }.getOrDefault(emptyList())
         }
 
         val isTv = type == "series" || type == "tv"
         val pluginHash = abs((pName + plugin.pluginKey).hashCode())
-        val providerPage = (pluginHash % 4) + 1
-        val querySuffix = when {
-            pName.contains("uhd") || pName.contains("4k") ->
-                "sort_by=popularity.desc&vote_count.gte=800&with_genres=28,878&page=$reqPage"
-            pName.contains("coflix") || pName.contains("french") ->
-                "sort_by=popularity.desc&with_origin_country=FR|GB|CA&page=$reqPage"
-            pName.contains("banglaplex") || pName.contains("dhaka") || pName.contains("bdix") || pName.contains("icc") || pName.contains("roar") ->
-                "with_original_language=bn&sort_by=popularity.desc&page=${(pluginHash % 3) + reqPage}"
-            pName.contains("cinefreak") ->
-                "with_genres=53,9648&sort_by=vote_average.desc&vote_count.gte=300&page=$reqPage"
-            pName.contains("themoviesflix") || pName.contains("emw") ->
-                "with_original_language=hi&sort_by=popularity.desc&page=${(pluginHash % 2) + reqPage}"
-            pName.contains("hdhub") || pName.contains("desi") || pName.contains("bolly") ->
-                "with_original_language=hi&sort_by=release_date.desc&vote_count.gte=20&page=$reqPage"
-            pName.contains("anime") || pTypes.any { it.contains("Anime", true) } ->
-                "with_genres=16&with_original_language=ja&sort_by=popularity.desc&page=${(pluginHash % 3) + reqPage}"
-            pName.contains("cartoon") || pName.contains("toon") ->
-                "with_genres=16&sort_by=popularity.desc&page=$reqPage"
-            pName.contains("kdrama") || pName.contains("asian") || pLang == "ko" || pTypes.any { it.contains("Asian", true) } ->
-                "with_original_language=ko&sort_by=popularity.desc&page=$reqPage"
-            pName.contains("showbox") || pName.contains("superstream") ->
-                "sort_by=revenue.desc&vote_count.gte=500&page=$providerPage"
-            else -> {
-                val sorts = listOf("popularity.desc", "revenue.desc", "vote_average.desc", "primary_release_date.desc")
-                "sort_by=${sorts[pluginHash % sorts.size]}&vote_count.gte=100&page=$providerPage"
-            }
-        }
-        val tmdbResults = tmdbClient.discoverForCloudStream(isTv = isTv, queryParams = querySuffix)
-        if (tmdbResults.isNotEmpty()) return tmdbResults
-
-        // Zero-TMDB-key fallback: fetch staggered Cinemeta catalog items so added CloudStream catalogs populate on Home
         val cType = if (isTv) "series" else "movie"
+        val catalogKinds = listOf("top", "imdbRating", "year")
+        val catalogKind = catalogKinds[pluginHash % catalogKinds.size]
         val skip = ((reqPage - 1) * 20) + ((pluginHash % 5) * 20)
-        val cinemetaItems = runCatching {
-            HttpClients.getJson<com.sakib.mymoviehouse.data.model.CatalogResponse>(
-                "https://v3-cinemeta.strem.io/catalog/$cType/top/skip=$skip.json"
-            )?.metas.orEmpty()
-        }.getOrDefault(emptyList())
+        val rawBody = HttpClients.getString(
+            "https://v3-cinemeta.strem.io/catalog/$cType/$catalogKind/skip=$skip.json"
+        ) ?: if (catalogKind != "top") {
+            HttpClients.getString("https://v3-cinemeta.strem.io/catalog/$cType/top/skip=$skip.json")
+        } else null
+        val cinemetaItems = rawBody?.let {
+            StremioAddonClient().parseCatalogMetasFromJson(
+                body = it,
+                baseUrl = "https://v3-cinemeta.strem.io",
+                fallbackType = cType,
+                addonId = "cloudstream-${plugin.pluginKey}",
+                addonName = "[CloudStream] ${plugin.name}",
+            )
+        }.orEmpty()
         return cinemetaItems.take(20).map { m ->
             m.copy(
                 type = m.type.ifBlank { cType },
                 addonId = "cloudstream-${plugin.pluginKey}",
                 addonName = "[CloudStream] ${plugin.name}",
-            )
+            ).withNormalizedFallbackFields()
         }
     }
 

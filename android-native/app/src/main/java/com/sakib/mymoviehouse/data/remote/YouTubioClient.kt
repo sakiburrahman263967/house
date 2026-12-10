@@ -184,10 +184,10 @@ object YouTubioClient {
         var streamRequestResult = "not_run"
 
         try {
-            withTimeout(12_000L) {
+            withTimeout(4_500L) {
                 if (lastManifestCheckOk != true) {
                     val manifestUrl = "$baseUrl/manifest.json"
-                    val mResult = withTimeoutOrNull(2_500L) {
+                    val mResult = withTimeoutOrNull(1_500L) {
                         val (mOk, mMs, mBody) = HttpClients.timedGetString(manifestUrl)
                         val validManifest = mOk && !mBody.isNullOrBlank() && mBody.contains("youtubio", ignoreCase = true) ||
                             (mOk && !mBody.isNullOrBlank() && mBody.contains("catalogs", ignoreCase = true))
@@ -257,7 +257,7 @@ object YouTubioClient {
 
                 var stMs = 0L
                 var streams: List<YouTubioStreamItem> = emptyList()
-                val streamResult = withTimeoutOrNull(3_000L) {
+                val streamResult = withTimeoutOrNull(2_000L) {
                     val (stOk, elapsed, stBody) = HttpClients.timedGetString(streamUrl)
                     stMs = elapsed
                     if (!stOk || stBody.isNullOrBlank()) {

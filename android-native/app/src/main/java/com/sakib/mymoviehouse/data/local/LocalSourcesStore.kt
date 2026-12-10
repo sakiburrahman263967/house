@@ -871,8 +871,8 @@ object LocalSourcesStore {
 
     /**
      * Produces a stable signature representing the currently enabled addons, direct providers,
-     * CloudStream repos/plugins, FTP/Emby servers, and TMDB key presence so persistent caches
-     * stay valid across app restarts while automatically invalidating when source settings change.
+     * CloudStream repos/plugins, and FTP/Emby servers so persistent caches stay valid across app
+     * restarts while automatically invalidating when source settings change.
      */
     fun computeSourcesSignature(): String {
         val enabledAddons = getAddons()
@@ -890,8 +890,7 @@ object LocalSourcesStore {
         } else "off"
         val ftps = getFtpServers().joinToString(",")
         val embys = getEmbyServers().filter { it.enabled }.joinToString(",") { "${it.id}:${it.serverUrl}" }
-        val tmdbHash = PrefsStore.getTmdbApiKey().trim().hashCode()
-        val raw = "$enabledAddons|$directStates|$csEnabled|$csRepos|$ftps|$embys|$tmdbHash"
+        val raw = "$enabledAddons|$directStates|$csEnabled|$csRepos|$ftps|$embys"
         return runCatching {
             val bytes = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(raw.toByteArray(Charsets.UTF_8))

@@ -1091,7 +1091,7 @@ private fun StreamingPlatformsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Section Header + TMDB Powered + "+ Add Platform"
+        // Section Header + Addons & CloudStream + "+ Add Platform"
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1116,7 +1116,7 @@ private fun StreamingPlatformsSection(
                         .background(GlassColors.AccentCyan.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("TMDB Powered", color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Addons & CloudStream", color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
             GlassPillButton(onClick = onOpenAddModal) {

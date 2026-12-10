@@ -7,14 +7,12 @@ import com.google.gson.reflect.TypeToken
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
-import com.sakib.mymoviehouse.data.remote.TmdbClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Persistent SharedPreferences store (backed up via Android Auto Backup):
- * - TMDB v3 API key
  * - Watchlist (Library)
  * - Continue Watching progress
  * - Home catalog section preferences & custom streaming platforms
@@ -23,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 object PrefsStore {
 
     private const val PREFS_NAME = "mmh_prefs"
-    private const val KEY_TMDB_API_KEY = "tmdb_api_key"
     private const val KEY_WATCHLIST = "watchlist_json"
     private const val KEY_PROGRESS = "continue_watching_json"
     private const val KEY_HOME_SECTIONS = "home_catalog_sections_json"
@@ -86,9 +83,6 @@ object PrefsStore {
 
     private val gson = Gson()
     private var prefs: SharedPreferences? = null
-
-    private val _tmdbApiKey = MutableStateFlow("")
-    val tmdbApiKey: StateFlow<String> = _tmdbApiKey.asStateFlow()
 
     private val _watchlist = MutableStateFlow<List<Meta>>(emptyList())
     val watchlist: StateFlow<List<Meta>> = _watchlist.asStateFlow()
@@ -225,8 +219,6 @@ object PrefsStore {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
 
-        val savedTmdb = sp.getString(KEY_TMDB_API_KEY, "") ?: ""
-        _tmdbApiKey.value = savedTmdb
         _watchlist.value = loadWatchlist(sp)
         _continueWatching.value = loadProgress(sp)
         _recentSearches.value = loadRecentSearches(sp)
@@ -462,16 +454,6 @@ object PrefsStore {
         return next
     }
 
-
-    // ─── TMDB API Key ───
-    fun getTmdbApiKey(): String = _tmdbApiKey.value
-
-    fun setTmdbApiKey(key: String): String {
-        val clean = key.trim()
-        _tmdbApiKey.value = clean
-        prefs?.edit()?.putString(KEY_TMDB_API_KEY, clean)?.apply()
-        return clean
-    }
 
     // ─── Custom Streaming Platforms ───
     fun getCustomPlatforms(): List<PlatformPreset> = _customPlatforms.value

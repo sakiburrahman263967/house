@@ -258,7 +258,7 @@ fun DetailScreen(
                 stream = verified,
                 title = meta?.displayTitle ?: if (isSeriesContent) "Series" else "Movie",
                 type = meta?.type ?: if (isSeriesContent) "series" else "movie",
-                posterUrl = epOverride?.stillPath ?: meta?.poster,
+                posterUrl = epOverride?.stillPath ?: meta?.bestPoster,
                 seasonNumber = resolvedSeason,
                 episodeNumber = resolvedEpNum,
                 episodeLabel = resolvedLabel,
@@ -423,7 +423,7 @@ fun DetailScreen(
                             contentPadding = 0.dp,
                             borderColor = GlassColors.GlassBorderBright,
                         ) {
-                            val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.poster
+                            val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.bestPoster
                             if (!posterToShow.isNullOrBlank()) {
                                 val heroPosterReq = remember(context, posterToShow) {
                                     ImageRequest.Builder(context)
@@ -1051,7 +1051,14 @@ fun DetailScreen(
                                     if (season.episodeCount > 0) append(" (${season.episodeCount})")
                                 }
                                 if (selected) {
-                                    AccentPillButton(onClick = { viewModel.selectSeason(season.seasonNumber) }) {
+                                    AccentPillButton(
+                                        onClick = {
+                                            viewModel.selectSeason(
+                                                season.seasonNumber,
+                                                forceRefresh = state.episodes.isEmpty(),
+                                            )
+                                        }
+                                    ) {
                                         Text(
                                             text = label,
                                             color = Color.White,
@@ -1082,7 +1089,7 @@ fun DetailScreen(
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                             )
-                        } else if (state.isEpisodesLoading) {
+                        } else if (state.isEpisodesLoading && state.episodes.isEmpty()) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1118,27 +1125,18 @@ fun DetailScreen(
                                 }
                             }
                         } else {
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "No episodes loaded for Season $activeSeason",
-                                    color = GlassColors.TextTertiary,
-                                    fontSize = 12.sp,
+                                BackendErrorCard(
+                                    title = "Season $activeSeason Episodes Unavailable",
+                                    message = state.episodesError
+                                        ?: "No episodes loaded for Season $activeSeason. Tap Retry to fetch again.",
+                                    onRetry = { viewModel.selectSeason(activeSeason, forceRefresh = true) },
+                                    onOpenSettings = onOpenSettings,
                                 )
-                                GlassPillButton(onClick = { viewModel.selectSeason(activeSeason) }) {
-                                    Text(
-                                        text = "Retry",
-                                        color = GlassColors.AccentHover,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
                             }
                         }
                     }
@@ -1707,7 +1705,7 @@ fun DetailScreen(
         }
         MovieDownloadBottomSheet(
             movieTitle = meta?.displayTitle ?: if (isSeriesSheet) "Series" else "Movie",
-            posterUrl = targetEp?.stillPath ?: meta?.poster,
+            posterUrl = targetEp?.stillPath ?: meta?.bestPoster,
             streams = initialSheetStreams,
             isSeries = isSeriesSheet,
             targetEpisode = targetEp,

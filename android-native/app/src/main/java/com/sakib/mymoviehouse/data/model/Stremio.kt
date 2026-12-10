@@ -74,7 +74,7 @@ data class Catalog(
         }
 }
 
-/** Stremio / TMDB meta item (movie or series). */
+/** Stremio / CloudStream meta item (movie or series). */
 data class Meta(
     val id: String = "",
     val tmdbId: Int? = null,
@@ -105,9 +105,20 @@ data class Meta(
     val addonId: String? = null,
     val addonName: String? = null,
     val trailers: List<TrailerSource> = emptyList(),
+    @SerializedName("original_name") val originalName: String? = null,
+    @SerializedName("original_title") val originalTitle: String? = null,
+    @SerializedName("image") val image: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
 ) {
+    val validTitleOrNull: String?
+        get() = listOf(name, title, originalName, originalTitle)
+            .firstNotNullOfOrNull { raw ->
+                raw?.trim()?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
+            }
+
     val displayTitle: String
-        get() = name?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() } ?: "Untitled"
+        get() = validTitleOrNull ?: "Untitled"
 
     val displayYear: String
         get() = year?.takeIf { it.isNotBlank() } ?: releaseInfo?.takeIf { it.isNotBlank() } ?: ""
@@ -122,10 +133,34 @@ data class Meta(
     val safeSeasons: List<Season> get() = (seasons as? List<Season>).orEmpty()
     val safeTrailers: List<TrailerSource> get() = (trailers as? List<TrailerSource>).orEmpty()
 
+    val bestPoster: String?
+        get() = listOf(poster, image, posterPath, background, backdrop, backdropPath)
+            .firstNotNullOfOrNull(::normalizeMetaImageUrl)
+
     val bestBackdrop: String?
-        get() = background?.takeIf { it.isNotBlank() }
-            ?: backdrop?.takeIf { it.isNotBlank() }
-            ?: poster?.takeIf { it.isNotBlank() }
+        get() = listOf(background, backdrop, backdropPath, poster, image, posterPath)
+            .firstNotNullOfOrNull(::normalizeMetaImageUrl)
+
+    fun withNormalizedFallbackFields(): Meta {
+        val resolvedTitle = validTitleOrNull
+        val resolvedPoster = listOf(poster, image, posterPath).firstNotNullOfOrNull(::normalizeMetaImageUrl)
+            ?: bestBackdrop
+        val resolvedBackdrop = listOf(background, backdrop, backdropPath).firstNotNullOfOrNull(::normalizeMetaImageUrl)
+        return copy(
+            name = resolvedTitle ?: name,
+            title = title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) } ?: resolvedTitle ?: title,
+            poster = resolvedPoster ?: poster,
+            background = resolvedBackdrop ?: background,
+        )
+    }
+}
+
+internal fun normalizeMetaImageUrl(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        else -> trimmed
+    }
 }
 
 data class TrailerSource(
@@ -277,24 +312,14 @@ data class HealthResponse(
 )
 
 data class AppConfig(
-    val tmdbApiKey: String? = null,
     val addons: List<AddonInfo> = emptyList(),
     val homeCatalogSections: List<String> = emptyList(),
-)
-
-data class SaveConfigRequest(
-    val tmdbApiKey: String? = null,
-    val homeCatalogSections: List<String>? = null,
 )
 
 data class SaveConfigResponse(
     val success: Boolean = false,
     val config: AppConfig? = null,
     val error: String? = null,
-)
-
-data class TmdbValidationResponse(
-    val valid: Boolean = false,
 )
 
 // ─── Stremio Addons ───

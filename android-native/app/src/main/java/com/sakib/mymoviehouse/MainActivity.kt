@@ -118,7 +118,9 @@ class MainActivity : ComponentActivity() {
                     val type = movie.type.ifBlank { "movie" }
                     val id = movie.id.ifBlank { "" }
                     if (id.isNotBlank()) {
-                        previewCache["$type:$id"] = movie
+                        val normalized = movie.withNormalizedFallbackFields()
+                        previewCache["$type:$id"] = normalized
+                        previewCache[id] = normalized
                         navController.navigate(
                             "detail?type=${Uri.encode(type)}&id=${Uri.encode(id)}"
                         )
@@ -322,7 +324,7 @@ class MainActivity : ComponentActivity() {
                             ) { entry ->
                                 val type = Uri.decode(entry.arguments?.getString("type") ?: "movie")
                                 val id = Uri.decode(entry.arguments?.getString("id") ?: "")
-                                val preview = previewCache["$type:$id"]
+                                val preview = previewCache["$type:$id"] ?: previewCache[id]
 
                                 DetailScreen(
                                     type = type,
@@ -354,7 +356,7 @@ class MainActivity : ComponentActivity() {
                                             append("&live=false")
                                             append("&mediaId=").append(Uri.encode(resolvedId))
                                             append("&mediaType=").append(Uri.encode(metaObj?.type ?: type))
-                                            append("&poster=").append(Uri.encode(metaObj?.poster.orEmpty()))
+                                            append("&poster=").append(Uri.encode(metaObj?.bestPoster.orEmpty()))
                                             append("&backdrop=").append(Uri.encode(metaObj?.bestBackdrop.orEmpty()))
                                             append("&ep=").append(Uri.encode(episodeLabel.orEmpty()))
                                             append("&resumeMs=").append(resumeMs)

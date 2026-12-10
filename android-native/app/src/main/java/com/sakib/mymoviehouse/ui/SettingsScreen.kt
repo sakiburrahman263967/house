@@ -190,8 +190,7 @@ fun SettingsScreen(
         val q = state.sectionSearch.trim().lowercase()
         state.allCatalogs.filter { cat ->
             val matchesSource = when (state.catalogSourceFilter) {
-                "tmdb" -> (cat.sourceType == "tmdb" || cat.addonId.orEmpty().startsWith("tmdb"))
-                "stremio" -> (cat.sourceType == "stremio" || (!cat.addonId.orEmpty().startsWith("tmdb") && !cat.addonId.orEmpty().startsWith("cloudstream") && !cat.addonId.orEmpty().startsWith("cs_")))
+                "stremio" -> (cat.sourceType == "stremio" || (!cat.addonId.orEmpty().startsWith("cloudstream") && !cat.addonId.orEmpty().startsWith("cs_")))
                 "cloudstream" -> (cat.sourceType == "cloudstream" || cat.addonId.orEmpty().startsWith("cloudstream") || cat.addonId.orEmpty().startsWith("cs_"))
                 "adult" -> SettingsViewModel.isAdultCatalogDef(cat)
                 else -> true
@@ -885,53 +884,6 @@ fun SettingsScreen(
                         xtreamPass = ""
                     },
                 )
-
-                item(key = "sec_tmdb_config") {
-                    val isExp = state.sectionExpandedMap["sec_tmdb_config"] ?: false
-                    SettingsAccordionCard(
-                        title = "TMDB API Configuration",
-                        subtitle = if (state.savedTmdbKey.isNotBlank()) "API Key saved locally" else "No TMDB key set (addons only)",
-                        isExpanded = isExp,
-                        onToggle = { viewModel.toggleSectionExpanded("sec_tmdb_config", defaultExpanded = false) },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Filled.Key, null, tint = GlassColors.Gold, modifier = Modifier.size(18.dp))
-                            Text(
-                                "Powers movie/series catalogs, high-res posters, cast bio & filmography.",
-                                color = GlassColors.TextTertiary,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        GlassInputField(
-                            value = state.tmdbKeyInput,
-                            onValueChange = { viewModel.onTmdbKeyChanged(it) },
-                            placeholder = "TMDB v3 API Key (32-char hex)",
-                        )
-                        AccentPillButton(
-                            onClick = { viewModel.saveAndVerifyTmdbKey() },
-                            enabled = !state.isSavingTmdb,
-                        ) {
-                            Text(
-                                text = if (state.isSavingTmdb) "Verifying..." else if (state.tmdbKeyInput.isBlank()) "Clear Key" else "Save & Verify TMDB Key",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                            )
-                        }
-                        if (!state.tmdbMessage.isNullOrBlank()) {
-                            Text(
-                                text = state.tmdbMessage.orEmpty(),
-                                color = if (state.isTmdbError) GlassColors.Rose else GlassColors.AccentCyan,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
 
                 homeCatalogTabItems(
                     state = state,
@@ -3102,7 +3054,7 @@ private fun LazyListScope.homeCatalogTabItems(
     item(key = "hdr_home_catalogs") {
         AccordionListSectionHeader(
             title = "Home Catalog Sections (${state.enabledSectionKeys.size}/${state.allCatalogs.size})",
-            subtitle = "Customize Home screen shelves from TMDB, Stremio & CloudStream",
+            subtitle = "Customize Home screen shelves from Stremio/Cinemeta & CloudStream",
             isExpanded = homeExp,
             onToggle = { viewModel.toggleSectionExpanded("sec_home_catalogs", defaultExpanded = false) },
         )
@@ -3152,7 +3104,6 @@ private fun LazyListScope.homeCatalogTabItems(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "all" to "All",
-                        "tmdb" to "TMDB",
                         "stremio" to "Stremio",
                         "cloudstream" to "CloudStream",
                         "adult" to "Adult",

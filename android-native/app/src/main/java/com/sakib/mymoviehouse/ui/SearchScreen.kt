@@ -464,7 +464,7 @@ private fun LiveSuggestionRow(
                 .background(Color(0xFF151E2E)),
             contentAlignment = Alignment.Center,
         ) {
-            val posterUrl = meta.poster
+            val posterUrl = meta.bestPoster
             if (!posterUrl.isNullOrBlank()) {
                 val thumbRequest = remember(context, posterUrl) {
                     ImageRequest.Builder(context)

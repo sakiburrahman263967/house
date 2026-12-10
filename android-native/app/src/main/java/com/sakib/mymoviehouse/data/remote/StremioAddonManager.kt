@@ -315,20 +315,22 @@ object StremioAddonManager {
             .distinctBy { it.source?.trim().orEmpty() }
             .filter { !it.source.isNullOrBlank() }
 
+        val mergedTitle = results.firstNotNullOfOrNull { it.second.validTitleOrNull }
+        val mergedPoster = primary.bestPoster
+            ?: results.firstNotNullOfOrNull { it.second.bestPoster }
         return primary.copy(
             imdbId = primary.imdbId?.takeIf { it.isNotBlank() }
                 ?: results.firstNotNullOfOrNull { it.second.imdbId?.takeIf { s -> s.isNotBlank() } },
             tmdbId = primary.tmdbId ?: results.firstNotNullOfOrNull { it.second.tmdbId },
-            name = primary.name?.takeIf { it.isNotBlank() }
-                ?: results.firstNotNullOfOrNull { it.second.name?.takeIf { s -> s.isNotBlank() } },
-            poster = primary.poster?.takeIf { it.isNotBlank() }
-                ?: results.firstNotNullOfOrNull { it.second.poster?.takeIf { s -> s.isNotBlank() } },
+            name = mergedTitle ?: primary.name,
+            title = primary.title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
+                ?: mergedTitle
+                ?: primary.title,
+            poster = mergedPoster ?: primary.poster,
             background = primary.background?.takeIf { it.isNotBlank() }
                 ?: primary.backdrop?.takeIf { it.isNotBlank() }
-                ?: results.firstNotNullOfOrNull {
-                    it.second.background?.takeIf { s -> s.isNotBlank() }
-                        ?: it.second.backdrop?.takeIf { s -> s.isNotBlank() }
-                },
+                ?: primary.backdropPath?.let(::normalizeMetaImageUrl)
+                ?: results.firstNotNullOfOrNull { it.second.bestBackdrop },
             description = primary.description?.takeIf { it.isNotBlank() }
                 ?: results.firstNotNullOfOrNull { it.second.description?.takeIf { s -> s.isNotBlank() } },
             genres = primary.safeGenres.ifEmpty {
@@ -365,7 +367,7 @@ object StremioAddonManager {
         }
 
     suspend fun searchCinemeta(query: String): List<Meta> =
-        searchEnabledAddons(query)
+        client.searchCinemeta(query)
 
     suspend fun fetchCinemetaMeta(type: String, id: String): Meta? =
         client.fetchCinemetaMeta(type, id)

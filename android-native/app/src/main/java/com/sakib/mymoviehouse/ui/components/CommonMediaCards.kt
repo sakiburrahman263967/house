@@ -76,7 +76,7 @@ fun PosterGlassCard(
             borderColor = GlassColors.GlassBorder,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                val img = meta.poster?.takeIf { it.isNotBlank() } ?: meta.backdrop
+                val img = meta.bestPoster
                 if (!img.isNullOrBlank()) {
                     val imageRequest = remember(context, img) {
                         ImageRequest.Builder(context)
@@ -179,7 +179,7 @@ fun PosterGlassCard(
     }
 }
 
-/** Liquid Glass loading card for direct on-device TMDB, addon, and local scraper loading. */
+/** Liquid Glass loading card for direct on-device Stremio/Cinemeta addon and CloudStream loading. */
 @Composable
 fun ServerWakeLoadingCard(
     title: String = "Loading Spatial Catalogs...",
@@ -205,7 +205,7 @@ fun ServerWakeLoadingCard(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Fetching directly from TMDB, Stremio/Nuvio addons, and local sources...",
+                text = "Fetching directly from Stremio/Nuvio addons, Cinemeta & CloudStream...",
                 color = GlassColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -293,9 +293,7 @@ fun LandscapePlatformCard(
                     .aspectRatio(16f / 9f)
                     .background(GlassColors.GlassFill),
             ) {
-                val img = meta.backdrop?.takeIf { it.isNotBlank() }
-                    ?: meta.background?.takeIf { it.isNotBlank() }
-                    ?: meta.poster
+                val img = meta.bestBackdrop ?: meta.bestPoster
                 if (!img.isNullOrBlank()) {
                     val imageRequest = remember(context, img) {
                         ImageRequest.Builder(context)

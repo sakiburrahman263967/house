@@ -40,7 +40,6 @@ enum class AdminTab(val label: String) {
     INSTALLED_ADDONS("Installed Addons"),
     LIVE_TV("Live TV"),
     CLOUDSTREAM("CloudStream"),
-    TMDB("TMDB Settings"),
     HOME_CATALOG("Home Catalog"),
 }
 
@@ -70,9 +69,9 @@ enum class SettingsGroup(
     ),
     LIVE_TV_HOME(
         id = "grp_livetv_home",
-        label = "Live TV, TMDB & Home Catalog",
-        subtitle = "IPTV Playlists • TMDB API Key • Home Catalog Sections",
-        sectionIds = listOf("sec_iptv_manager", "sec_tmdb_config", "sec_home_catalogs"),
+        label = "Live TV & Home Catalog",
+        subtitle = "IPTV Playlists • Home Catalog Sections",
+        sectionIds = listOf("sec_iptv_manager", "sec_home_catalogs"),
     ),
     DOWNLOADS(
         id = "grp_downloads",
@@ -113,12 +112,6 @@ data class SettingsUiState(
     val statusMessage: String? = null,
     val isStatusError: Boolean = false,
     val isSubmitting: Boolean = false,
-    // TMDB
-    val tmdbKeyInput: String = PrefsStore.getTmdbApiKey(),
-    val savedTmdbKey: String = PrefsStore.getTmdbApiKey(),
-    val tmdbMessage: String? = null,
-    val isTmdbError: Boolean = false,
-    val isSavingTmdb: Boolean = false,
     // Installed Addons
     val addons: List<AddonInfo> = emptyList(),
     val addonHealthMap: Map<String, AddonHealthItem> = emptyMap(),
@@ -146,7 +139,7 @@ data class SettingsUiState(
     val allCatalogs: List<Catalog> = emptyList(),
     val enabledSectionKeys: Set<String> = emptySet(),
     val expandedCatalogGroups: Set<String> = emptySet(),
-    val catalogSourceFilter: String = "all", // all | tmdb | stremio | cloudstream | adult
+    val catalogSourceFilter: String = "all", // all | stremio | cloudstream | adult
     val isLoadingCatalogs: Boolean = false,
     val catalogMessage: String? = null,
     val sectionSearch: String = "",
@@ -334,8 +327,6 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
                 }
 
                 _uiState.value = _uiState.value.copy(
-                    savedTmdbKey = loaded.config.tmdbApiKey.orEmpty(),
-                    tmdbKeyInput = loaded.config.tmdbApiKey.orEmpty(),
                     addons = loaded.addons,
                     providerResources = loaded.providers,
                     iptvPlaylists = loaded.playlists,
@@ -838,43 +829,6 @@ class SettingsViewModel(private val repository: HomeRepository = HomeRepository(
             statusMessage = "Emby server removed.",
             isStatusError = false,
         )
-    }
-
-    // ─── TMDB Configuration ───
-    fun onTmdbKeyChanged(value: String) {
-        _uiState.value = _uiState.value.copy(tmdbKeyInput = value, tmdbMessage = null, isTmdbError = false)
-    }
-
-    fun saveAndVerifyTmdbKey() {
-        val key = _uiState.value.tmdbKeyInput.trim()
-        if (key.isBlank()) {
-            PrefsStore.setTmdbApiKey("")
-            _uiState.value = _uiState.value.copy(
-                savedTmdbKey = "",
-                tmdbKeyInput = "",
-                tmdbMessage = "TMDB key cleared. App runs independently on addons.",
-                isTmdbError = false,
-            )
-            return
-        }
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSavingTmdb = true, tmdbMessage = null, isTmdbError = false)
-            try {
-                val res = repository.saveConfig(tmdbApiKey = key)
-                _uiState.value = _uiState.value.copy(
-                    isSavingTmdb = false,
-                    savedTmdbKey = res.config?.tmdbApiKey ?: key,
-                    tmdbMessage = if (res.success) "TMDB API Key verified & saved locally!" else (res.error ?: "Invalid key."),
-                    isTmdbError = !res.success,
-                )
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isSavingTmdb = false,
-                    tmdbMessage = ApiErrorParser.format(e, "TMDB verification failed"),
-                    isTmdbError = true,
-                )
-            }
-        }
     }
 
     // ─── Home Catalog Grouped Accordions (NO 16-item cap!) ───

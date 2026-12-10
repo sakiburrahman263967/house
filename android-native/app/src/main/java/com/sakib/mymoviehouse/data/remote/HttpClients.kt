@@ -9,7 +9,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.FormBody
@@ -245,44 +248,69 @@ object HttpClients {
         }
 
         val client = if (useFastLan) fastLanClient else standardClient
-        try {
-            client.newCall(reqBuilder.build()).execute().use { response ->
-                val finalUrl = response.request.url.toString()
-                val cType = response.header("Content-Type")
-                val etag = response.header("ETag")
-                val maxAge = parseCacheControlMaxAge(response.header("Cache-Control"))
-                if (response.code == 304) {
-                    return@withContext HttpFetchResult(
-                        statusCode = 304,
-                        finalUrl = finalUrl,
-                        body = null,
-                        contentType = cType,
-                        etag = etag ?: ifNoneMatch,
-                        cacheMaxAgeSec = maxAge,
-                        notModified = true,
+        suspendCancellableCoroutine { cont ->
+            val call = client.newCall(reqBuilder.build())
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isActive) return
+                    cont.resumeWith(
+                        Result.success(
+                            HttpFetchResult(
+                                statusCode = 0,
+                                finalUrl = url,
+                                body = null,
+                                contentType = null,
+                                errorMessage = e.localizedMessage ?: "Network error",
+                            )
+                        )
                     )
                 }
-                val body = response.body?.string()
-                HttpFetchResult(
-                    statusCode = response.code,
-                    finalUrl = finalUrl,
-                    body = body,
-                    contentType = cType,
-                    etag = etag,
-                    cacheMaxAgeSec = maxAge,
-                    errorMessage = if (response.code in 200..299) null else "HTTP ${response.code}",
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            HttpFetchResult(
-                statusCode = 0,
-                finalUrl = url,
-                body = null,
-                contentType = null,
-                errorMessage = e.localizedMessage ?: "Network error",
-            )
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use { resp ->
+                            val finalUrl = resp.request.url.toString()
+                            val cType = resp.header("Content-Type")
+                            val etag = resp.header("ETag")
+                            val maxAge = parseCacheControlMaxAge(resp.header("Cache-Control"))
+                            if (resp.code == 304) {
+                                HttpFetchResult(
+                                    statusCode = 304,
+                                    finalUrl = finalUrl,
+                                    body = null,
+                                    contentType = cType,
+                                    etag = etag ?: ifNoneMatch,
+                                    cacheMaxAgeSec = maxAge,
+                                    notModified = true,
+                                )
+                            } else {
+                                val body = resp.body?.string()
+                                HttpFetchResult(
+                                    statusCode = resp.code,
+                                    finalUrl = finalUrl,
+                                    body = body,
+                                    contentType = cType,
+                                    etag = etag,
+                                    cacheMaxAgeSec = maxAge,
+                                    errorMessage = if (resp.code in 200..299) null else "HTTP ${resp.code}",
+                                )
+                            }
+                        }
+                    } catch (e: Exception) {
+                        HttpFetchResult(
+                            statusCode = 0,
+                            finalUrl = url,
+                            body = null,
+                            contentType = null,
+                            errorMessage = e.localizedMessage ?: "Network error",
+                        )
+                    }
+                    if (cont.isActive) {
+                        cont.resumeWith(Result.success(result))
+                    }
+                }
+            })
         }
     }
 

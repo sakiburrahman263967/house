@@ -229,8 +229,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     HttpCacheRepository.invalidateKind(CacheKind.CATALOG)
                     PersistentApiCache.invalidateNamespace("home_snapshot")
                     PersistentApiCache.invalidateNamespace("cs_catalog")
-                    PersistentApiCache.invalidateNamespace("tmdb_catalog")
-                    PersistentApiCache.invalidateNamespace("tmdb_platform")
                 }
                 if (_platformState.value.hasUserSelectedPlatform) {
                     loadPlatformContent(_platformState.value.selectedPlatform)
@@ -692,7 +690,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
     private fun isPrioritySource(cat: Catalog): Boolean {
         val id = cat.addonId.orEmpty()
-        return id.startsWith("tmdb", ignoreCase = true) || id.equals("cinemeta", ignoreCase = true)
+        return id.equals("cinemeta", ignoreCase = true)
     }
 
     private fun rowPriorityScore(cat: Catalog): Int {

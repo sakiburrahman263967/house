@@ -335,4 +335,100 @@ class DetailViewModelSeriesFlowTest {
         assertEquals(listOf(1, 2, 3), state.episodes.map { it.episodeNumber })
         assertFalse(state.isEpisodesLoading)
     }
+
+    @Test
+    fun `meta with blank title and missing poster preserves initialPreview title and image`() = runTest(testDispatcher) {
+        val sparseAddonMeta = Meta(
+            id = "custom_1",
+            type = "movie",
+            name = "",
+            title = null,
+            poster = null,
+        )
+        val preview = Meta(
+            id = "custom_1",
+            type = "movie",
+            originalName = "Dark: Special",
+            image = "https://cdn.example.com/dark_poster.jpg",
+        )
+        val repo = FakeHomeRepository(
+            metaByKey = mapOf("movie:custom_1" to sparseAddonMeta),
+        )
+        val vm = DetailViewModel(repo)
+
+        vm.load("movie", "custom_1", initialPreview = preview, isDataSaver = true)
+        advanceUntilIdle()
+
+        val meta = vm.uiState.value.meta
+        assertEquals("Dark: Special", meta?.displayTitle)
+        assertEquals("https://cdn.example.com/dark_poster.jpg", meta?.bestPoster)
+    }
+
+    @Test
+    fun `selecting season when no episodes load sets visible episodesError`() = runTest(testDispatcher) {
+        val emptyEpisodesSeries = Meta(
+            id = "tt5753856",
+            imdbId = "tt5753856",
+            type = "series",
+            name = "Dark",
+            seasons = listOf(Season(seasonNumber = 1, name = "Season 1", episodeCount = 10)),
+            videos = emptyList(),
+        )
+        val repo = FakeHomeRepository(
+            metaByKey = mapOf("series:tt5753856" to emptyEpisodesSeries),
+        )
+        val vm = DetailViewModel(repo)
+
+        vm.load("series", "tt5753856", isDataSaver = true)
+        advanceUntilIdle()
+
+        vm.selectSeason(1)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(1, state.selectedSeason)
+        assertTrue(state.episodes.isEmpty())
+        assertFalse(state.isEpisodesLoading)
+        assertTrue(!state.episodesError.isNullOrBlank())
+    }
+
+    @Test
+    fun `trailer resolves from addon meta trailers without TMDB and sets paused or playing`() = runTest(testDispatcher) {
+        val metaWithTrailer = Meta(
+            id = "tt300",
+            imdbId = "tt300",
+            type = "movie",
+            name = "Inception",
+            trailers = listOf(com.sakib.mymoviehouse.data.model.TrailerSource(source = "Yo9LWa0Y-6g", type = "Trailer")),
+        )
+        val repo = FakeHomeRepository(metaByKey = mapOf("movie:tt300" to metaWithTrailer))
+        val vm = DetailViewModel(repo)
+
+        vm.load("movie", "tt300", isDataSaver = true)
+        advanceUntilIdle()
+        vm.openAndPlayTrailerSection()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isTrailerLoading)
+        assertEquals("Yo9LWa0Y-6g", state.trailerYtId)
+        assertTrue(state.isTrailerPlaying)
+    }
+
+    @Test
+    fun `trailer request on untitled meta immediately resets loading and reports unavailable`() = runTest(testDispatcher) {
+        val blankMeta = Meta(id = "custom_blank", type = "movie", name = "")
+        val repo = FakeHomeRepository(metaByKey = mapOf("movie:custom_blank" to blankMeta))
+        val vm = DetailViewModel(repo)
+
+        vm.load("movie", "custom_blank", isDataSaver = true)
+        advanceUntilIdle()
+        vm.openAndPlayTrailerSection()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isTrailerLoading)
+        assertFalse(state.isTrailerPlaying)
+        assertEquals("Trailer not available", state.trailerPlayerState)
+    }
 }

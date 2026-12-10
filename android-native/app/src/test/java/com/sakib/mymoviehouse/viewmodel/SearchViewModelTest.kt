@@ -62,13 +62,13 @@ class SearchViewModelTest {
             onSourceBatch: suspend (sourceId: String, items: List<Meta>) -> Unit,
         ): List<Meta> {
             searchCalls++
-            onSourceStatus(SearchSourceStatus("tmdb", "TMDB", SearchSourceState.LOADING))
+            onSourceStatus(SearchSourceStatus("cinemeta", "Cinemeta", SearchSourceState.LOADING))
             onSourceStatus(SearchSourceStatus("moviebox", "MovieBox", SearchSourceState.LOADING))
 
             delay(100)
-            val tmdbItem = Meta(id = "tmdb-1", type = "movie", name = "$query Movie", year = "2024")
-            onSourceBatch("tmdb", listOf(tmdbItem))
-            onSourceStatus(SearchSourceStatus("tmdb", "TMDB", SearchSourceState.OK, count = 1))
+            val cmItem = Meta(id = "tt1001", type = "movie", name = "$query Movie", year = "2024")
+            onSourceBatch("cinemeta", listOf(cmItem))
+            onSourceStatus(SearchSourceStatus("cinemeta", "Cinemeta", SearchSourceState.OK, count = 1))
 
             delay(100)
             onSourceStatus(
@@ -80,7 +80,7 @@ class SearchViewModelTest {
                     error = "Timed out",
                 )
             )
-            return listOf(tmdbItem)
+            return listOf(cmItem)
         }
 
         override suspend fun retrySingleSearchSource(
@@ -112,7 +112,7 @@ class SearchViewModelTest {
         assertNull("CancellationException must never surface as UI error", state.error)
         assertFalse(state.isSearching)
         assertEquals(8, state.liveSuggestions.size)
-        assertTrue(state.results.any { it.id == "tmdb-1" })
+        assertTrue(state.results.any { it.id == "tt1001" })
         assertTrue(state.sourceStatuses.any { it.sourceId == "moviebox" && it.state == SearchSourceState.TIMED_OUT })
     }
 
