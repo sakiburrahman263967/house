@@ -294,9 +294,6 @@ open class HomeRepository {
         forceRefresh: Boolean = false,
     ): List<Meta> {
         val page = extra["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-        if (addonId == "tmdb-native" || catalogId.startsWith("tmdb_")) {
-            return emptyList()
-        }
         if (addonId.startsWith("cloudstream-", ignoreCase = true) || catalogId.startsWith("cs_")) {
             val extraKey = extra.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
             val csCacheKey = "cs_catalog|$addonId|$type|$catalogId|$extraKey"

@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 
 /**
  * Thread-safe two-tier (in-memory + JSON disk) cache for API responses, addon manifests,
- * Home catalogs, TMDB metadata/platforms/episodes, search results, and scanned stream resources.
+ * Home catalogs, addon metadata/platforms/episodes, search results, and scanned stream resources.
  *
  * Designed so the first app launch warms the cache and subsequent launches / screen navigations
  * load instantaneously without re-querying dozens of remote APIs and addons from scratch.
