@@ -995,7 +995,7 @@ open class HomeRepository {
             .flatMap { it.safeItems }
         val localHits = (PrefsStore.watchlist.value + snapItems)
             .filter { meta ->
-                meta.safeCast.any { it.contains(cleanName, ignoreCase = true) } ||
+                meta.safeCast.any { it.name.contains(cleanName, ignoreCase = true) } ||
                     meta.safeDirector.any { it.contains(cleanName, ignoreCase = true) } ||
                     meta.displayTitle.contains(cleanName, ignoreCase = true)
             }

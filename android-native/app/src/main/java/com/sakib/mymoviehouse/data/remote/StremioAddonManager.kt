@@ -13,6 +13,7 @@ import com.sakib.mymoviehouse.data.model.PlayableStream
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.Video
+import com.sakib.mymoviehouse.data.model.normalizeMetaImageUrl
 import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope

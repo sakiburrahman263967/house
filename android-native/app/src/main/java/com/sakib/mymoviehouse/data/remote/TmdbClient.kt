@@ -51,8 +51,11 @@ class TmdbClient {
     private val platformCache = ConcurrentHashMap<String, List<Meta>>()
     private val personCache = ConcurrentHashMap<String, PersonCreditsResponse>()
 
+    // Legacy TMDB API key storage was removed (c3f5815); the app now runs
+    // keyless on addons. Every TMDB call below guards on apiKey.isBlank(),
+    // so an empty key safely disables TMDB features.
     private val apiKey: String
-        get() = PrefsStore.getTmdbApiKey().trim()
+        get() = ""
 
     private val catalogDefs = listOf(
         TmdbCatalogDef("tmdb_trending_movies", "movie", "TMDB Trending Movies", "/trending/movie/week"),
