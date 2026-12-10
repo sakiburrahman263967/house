@@ -13,3 +13,4 @@ local.properties
 *.log
 .DS_Store
 android-native/rust/target/
+.dyad/
