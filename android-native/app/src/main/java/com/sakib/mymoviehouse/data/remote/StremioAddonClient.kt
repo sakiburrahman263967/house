@@ -31,6 +31,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
@@ -155,7 +156,7 @@ class StremioAddonClient {
     suspend fun checkAddonsHealth(
         addons: List<AddonConfig>,
         forceRefresh: Boolean = false,
-    ): List<AddonHealthItem> = coroutineScope {
+    ): List<AddonHealthItem> = supervisorScope {
         addons.map { addon ->
             async {
                 val healthKey = "${addon.id}|${addon.manifestUrl}|${addon.enabled}"
@@ -180,7 +181,7 @@ class StremioAddonClient {
                 }
                 item
             }
-        }.awaitAll()
+        }.map { deferred -> runCatching { deferred.await() }.getOrNull() }.filterNotNull()
     }
 
     private fun isSubtitleOnlyAddon(addon: AddonConfig): Boolean =
@@ -792,7 +793,7 @@ class StremioAddonClient {
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         forceRefresh: Boolean = false,
         isPrefetch: Boolean = false,
-    ): List<Stream> = coroutineScope {
+    ): List<Stream> = supervisorScope {
         val enabledAddons = addons.filter { it.enabled && !it.id.equals("cinemeta", ignoreCase = true) }
         val encodedId = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name()).replace("%3A", ":")
 
@@ -952,7 +953,7 @@ class StremioAddonClient {
                     emptyList()
                 }
             }
-        }.awaitAll().flatten()
+        }.map { deferred -> runCatching { deferred.await() }.getOrDefault(emptyList()) }.flatten()
     }
 
     suspend fun fetchStreamsFromAddons(

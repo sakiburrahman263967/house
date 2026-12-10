@@ -76,6 +76,19 @@ object MediaFileInspector {
                 "kind=${container.formatLabel} hex=[${debugSummary.hexPreview}] text=[${debugSummary.textPreview}]",
         )
 
+        // BUG 4 FIX: Early HTML detection — if first bytes are text/html or <!doctype,
+        // fail immediately with a clear message instead of generic "not a valid video".
+        if (container == MediaContainer.HTML || MediaContainerDetector.isHtmlPrefix(head, readLen)) {
+            return MediaInspectionResult(
+                container = MediaContainer.HTML,
+                mimeType = MediaContainer.HTML.mimeType,
+                fileSizeBytes = size,
+                valid = false,
+                failureReason = "Source returned HTML, not a video",
+                sourcePathOrUri = file.absolutePath,
+            )
+        }
+
         if (container.isImage || (isImage && container.isPlayableMedia)) {
             val check = MediaContainerDetector.validateCompletion(size, expectedBytes, container, null, isImage = true)
             return MediaInspectionResult(
@@ -155,6 +168,18 @@ object MediaFileInspector {
             "DEBUG magic-inspect uri=$uri size=$size expected=$expectedBytes " +
                 "kind=${container.formatLabel} hex=[${debugSummary.hexPreview}] text=[${debugSummary.textPreview}]",
         )
+
+        // BUG 4 FIX: Early HTML detection for URI sources
+        if (container == MediaContainer.HTML || MediaContainerDetector.isHtmlPrefix(head, readCount)) {
+            return MediaInspectionResult(
+                container = MediaContainer.HTML,
+                mimeType = MediaContainer.HTML.mimeType,
+                fileSizeBytes = size.coerceAtLeast(readCount.toLong()),
+                valid = false,
+                failureReason = "Source returned HTML, not a video",
+                sourcePathOrUri = uri.toString(),
+            )
+        }
 
         if (container.isImage || (isImage && container.isPlayableMedia)) {
             val check = MediaContainerDetector.validateCompletion(size.coerceAtLeast(readCount.toLong()), expectedBytes, container, null, isImage = true)

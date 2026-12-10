@@ -52,6 +52,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -1316,7 +1317,7 @@ open class HomeRepository {
         isPrefetch: Boolean = false,
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         onAddonStatus: suspend (AddonScanStatus) -> Unit,
-    ): List<Stream> = coroutineScope {
+    ): List<Stream> = supervisorScope {
         if (DirectSiteScrapers.isCustomScrapedId(id)) {
             val t0 = System.currentTimeMillis()
             val providerTitle = if (id.startsWith("cs:film1k:", ignoreCase = true)) "Film1K" else "Direct Site Extractor"
@@ -1572,12 +1573,12 @@ open class HomeRepository {
             }
         }
 
-        val merged = (ftpDeferred.await() +
-            embyBdixDeferred.await() +
-            movieBoxDeferred.await() +
-            dramachiDeferred.await() +
-            cs3Deferred.await() +
-            stremioDeferred.await())
+        val merged = (runCatching { ftpDeferred.await() }.getOrDefault(emptyList()) +
+            runCatching { embyBdixDeferred.await() }.getOrDefault(emptyList()) +
+            runCatching { movieBoxDeferred.await() }.getOrDefault(emptyList()) +
+            runCatching { dramachiDeferred.await() }.getOrDefault(emptyList()) +
+            runCatching { cs3Deferred.await() }.getOrDefault(emptyList()) +
+            runCatching { stremioDeferred.await() }.getOrDefault(emptyList()))
             .filter { StreamUrlResolver.isInspectableStream(it) }
             .distinctBy {
                 "${it.addonId.orEmpty()}|${it.url.orEmpty()}|${it.rawUrl.orEmpty()}|${it.externalUrl.orEmpty()}|${it.infoHash.orEmpty()}|${it.ytId.orEmpty()}|${it.name.orEmpty()}|${it.title.orEmpty()}"

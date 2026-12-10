@@ -166,6 +166,8 @@ internal fun normalizeMetaImageUrl(raw: String?): String? {
 data class TrailerSource(
     val source: String? = null,
     val type: String? = null,
+    val ytId: String? = null,
+    val url: String? = null,
 )
 
 data class CastMember(

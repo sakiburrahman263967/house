@@ -415,10 +415,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 AppLogger.trailer("fetching trailer title='$cleanTitle' id=${currentMeta?.imdbId ?: currentId} year=${year?.take(4)} season=$seasonNumber")
 
                 val metaCandidates = extractMetaTrailerFallbacks(currentMeta?.safeTrailers.orEmpty(), cleanTitle)
-                val timedOutcome = withTimeoutOrNull(5_000L) {
-                    val ytOutcome = if (metaCandidates.isEmpty()) {
-                        runCatching { YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber) }.getOrNull()
-                    } else null
+                val timedOutcome = withTimeoutOrNull(8_000L) {
+                    // Priority 1: meta.trailers from Cinemeta/addons (ytId/url/source)
+                    // Priority 2: YouTubio addon search (title + "official trailer")
+                    // Priority 3: YouTube search fallback for titles without IMDb ID
+                    val ytOutcome = runCatching {
+                        YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
+                    }.getOrNull()
                     metaCandidates to ytOutcome
                 }
 
@@ -484,15 +487,19 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         title: String,
     ): List<ResolvedTrailer> {
         val preferred = trailers
-            .filter { !it.source.isNullOrBlank() }
+            .filter { !it.source.isNullOrBlank() || !it.ytId.isNullOrBlank() || !it.url.isNullOrBlank() }
             .sortedByDescending { if (it.type.equals("Trailer", ignoreCase = true)) 1 else 0 }
         val out = mutableListOf<ResolvedTrailer>()
         for (item in preferred) {
-            val raw = item.source?.trim().orEmpty()
+            // Check ytId field first (Cinemeta trailers use this), then url, then source
+            val ytIdCandidate = item.ytId?.trim().orEmpty()
+                .ifBlank { item.url?.trim().orEmpty() }
+                .ifBlank { item.source?.trim().orEmpty() }
             val ytId = when {
-                raw.matches(Regex("^[a-zA-Z0-9_-]{6,20}$")) -> raw
-                raw.contains("v=") -> raw.substringAfter("v=").substringBefore("&").trim()
-                raw.contains("youtu.be/") -> raw.substringAfter("youtu.be/").substringBefore("?").trim()
+                ytIdCandidate.matches(Regex("^[a-zA-Z0-9_-]{6,20}$")) -> ytIdCandidate
+                ytIdCandidate.contains("v=") -> ytIdCandidate.substringAfter("v=").substringBefore("&").trim()
+                ytIdCandidate.contains("youtu.be/") -> ytIdCandidate.substringAfter("youtu.be/").substringBefore("?").trim()
+                ytIdCandidate.contains("youtube.com/embed/") -> ytIdCandidate.substringAfter("embed/").substringBefore("?").trim()
                 else -> ""
             }
             if (ytId.matches(Regex("^[a-zA-Z0-9_-]{6,20}$"))) {

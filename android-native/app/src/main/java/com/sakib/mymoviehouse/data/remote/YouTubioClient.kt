@@ -65,7 +65,7 @@ data class TrailerResolveOutcome(
  * - Catalog: yt_id::ytsearch
  * - Stream: /{config}/stream/YouTube/<id>.json
  * - Caches resolved trailer candidates in Room `http_cache` (24h default TTL, 2m cap when empty)
- * - Strict 12-second outer timeout, fails silently without dialogs
+ * - Strict 8-second outer timeout, fails silently without dialogs
  */
 object YouTubioClient {
 
@@ -184,7 +184,7 @@ object YouTubioClient {
         var streamRequestResult = "not_run"
 
         try {
-            withTimeout(4_500L) {
+            withTimeout(8_000L) {
                 if (lastManifestCheckOk != true) {
                     val manifestUrl = "$baseUrl/manifest.json"
                     val mResult = withTimeoutOrNull(1_500L) {

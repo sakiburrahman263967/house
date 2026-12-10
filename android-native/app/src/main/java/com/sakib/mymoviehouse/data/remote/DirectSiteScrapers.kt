@@ -1135,6 +1135,18 @@ object DirectSiteScrapers {
                         }
                     }
                 }
+                // BUG 4 FIX: Final safety filter — remove any stream whose URL is the
+                // HTML page itself or an HTML wrapper. Only resolved .mp4/.m3u8 URLs pass.
+                val beforeFilter = streams.size
+                streams.removeAll { st ->
+                    val u = st.url.orEmpty()
+                    u.equals(pageUrl, ignoreCase = true) || isHtmlPageWrapperUrl(u)
+                }
+                if (streams.size != beforeFilter) {
+                    AppLogger.streamsWarn(
+                        "aznude filtered ${beforeFilter - streams.size} HTML page URL(s) from streams host=${AppLogger.maskUrl(pageUrl)}"
+                    )
+                }
                 AppLogger.streams(
                     "aznude extract host=${AppLogger.maskUrl(pageUrl)} totalStreams=${streams.size} " +
                         "mp4=${streams.count { it.url?.contains(".mp4", true) == true }} hls=${streams.count { it.url?.contains(".m3u8", true) == true }}",

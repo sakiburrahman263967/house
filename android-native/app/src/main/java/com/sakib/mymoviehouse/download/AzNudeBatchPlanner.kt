@@ -25,6 +25,18 @@ object AzNudeBatchPlanner {
         if (stream.isEmbed) {
             return false
         }
+        // BUG 4 FIX: Reject HTML page URLs — only actual media file URLs are downloadable.
+        // AzNude clip/movie/celeb pages (.html, /view/clip/, /view/movie/) must never be
+        // passed to the downloader; the resolved .mp4/.m3u8 URL is required instead.
+        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        if (cleanPath.endsWith(".html") || cleanPath.endsWith(".htm") || cleanPath.endsWith(".php")) {
+            return false
+        }
+        if (cleanPath.contains("/view/clip/") || cleanPath.contains("/view/movie/") ||
+            cleanPath.contains("/view/celeb/") || cleanPath.contains("/view/video/")
+        ) {
+            return false
+        }
         return true
     }
 

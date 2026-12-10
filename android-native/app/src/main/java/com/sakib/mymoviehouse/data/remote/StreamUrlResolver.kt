@@ -107,6 +107,20 @@ object StreamUrlResolver {
         if (raw.startsWith("magnet:", ignoreCase = true)) return false
         if (stream.externalUrl?.contains("donate", ignoreCase = true) == true) return false
         if (stream.name?.contains("support the project", ignoreCase = true) == true) return false
+        // BUG 4 FIX: Reject HTML page URLs (AzNude clip/movie pages, .html wrappers)
+        // — these are web pages, not playable media files.
+        val cleanPath = raw.substringBefore('?').substringBefore('#').lowercase()
+        if (cleanPath.endsWith(".html") || cleanPath.endsWith(".htm")) {
+            // Allow .html only if it's clearly a media playlist/embed, not a page wrapper
+            if (!cleanPath.contains(".m3u8") && !cleanPath.contains("/embed/")) {
+                return false
+            }
+        }
+        if (cleanPath.contains("/view/clip/") || cleanPath.contains("/view/movie/") ||
+            cleanPath.contains("/view/celeb/")
+        ) {
+            return false
+        }
         return true
     }
 

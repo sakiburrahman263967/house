@@ -512,6 +512,50 @@ class SegmentDownloader(
                 flushProgress(emitCallback = true)
             }
 
+            // BUG 3 FIX: Final missing-bytes recovery — if all segments report complete
+            // but the .part file is still short of Content-Length, fetch ONLY the missing
+            // tail via Range and append. Never fail with "Incomplete" when bytes remain.
+            if (allDone && totalSize > 0 && partFile.length() in 1L until totalSize &&
+                !isPaused.get() && !isCancelled.get() && !fatalHtmlError.get() && !rangeIgnoredByServer.get()
+            ) {
+                val currentSize = partFile.length()
+                val missingBytes = totalSize - currentSize
+                AppLogger.dlWarn(
+                    "final missing-bytes recovery: $missingBytes bytes missing ($currentSize/$totalSize) id=${item.id} -> Range bytes=$currentSize-"
+                )
+                val tailSeg = DownloadSegment(
+                    segmentIndex = mutableSegments.size + 100,
+                    startByte = currentSize,
+                    endByte = totalSize - 1L,
+                    downloadedBytes = 0L,
+                    isCompleted = false,
+                )
+                downloadSegmentWithRetry(
+                    urlProvider = { currentUrl },
+                    headersProvider = { headersSnapshot() },
+                    segment = tailSeg,
+                    partFile = partFile,
+                    etag = probe.etag,
+                    lastModified = probe.lastModified,
+                    totalDownloaded = totalDownloaded,
+                    bytesSinceLastTick = bytesSinceLastTick,
+                    wifiBytesSinceTick = wifiBytesSinceTick,
+                    cellBytesSinceTick = cellBytesSinceTick,
+                    lastFailureReason = lastFailureReason,
+                    rangeIgnoredByServer = rangeIgnoredByServer,
+                    fatalHtmlError = fatalHtmlError,
+                    workerIndex = 0,
+                    defaultClient = activeOkHttp,
+                    boundClients = boundClients,
+                    userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                    maxRetries = maxOf(effectiveRetries, 5),
+                    stallTimeoutMs = effectiveStallMs,
+                    rateLimiter = rateLimiter,
+                    on401or403 = { tryReResolve("final_missing") },
+                )
+                flushProgress(emitCallback = true)
+            }
+
             // 6. Final integrity check & atomic rename
             if (allDone && totalSize > 0 && partFile.length() > totalSize) {
                 RandomAccessFile(partFile, "rw").use { it.setLength(totalSize) }
@@ -1108,12 +1152,18 @@ class SegmentDownloader(
                     continue
                 }
 
-                var downloaded = if (isResuming206) existingBytes else 0L
+                // BUG 3 FIX: When server ignores Range (200 instead of 206) but we already
+                // have partial bytes, skip the already-downloaded prefix from the response
+                // body instead of truncating — preserves progress and appends only missing bytes.
+                val skipBytesOn200 = if (!isResuming206 && existingBytes > 0L && !useLegacySingleEngine) {
+                    existingBytes
+                } else 0L
+                var downloaded = if (isResuming206 || skipBytesOn200 > 0L) existingBytes else 0L
                 var badBodyReason: String? = null
                 var badBodyContainer: MediaContainer = MediaContainer.UNKNOWN
                 body.byteStream().use { inputStream ->
                     RandomAccessFile(partFile, "rw").use { raf ->
-                        if (isResuming206) {
+                        if (isResuming206 || skipBytesOn200 > 0L) {
                             raf.seek(existingBytes)
                         } else {
                             raf.seek(0L)
@@ -1123,10 +1173,26 @@ class SegmentDownloader(
                         var bytesRead: Int
                         var lastTickTime = System.currentTimeMillis()
                         var bytesSinceTick = 0L
-                        var checkedHeadBytes = isResuming206
+                        var checkedHeadBytes = isResuming206 || skipBytesOn200 > 0L
+                        var remainingToSkip = skipBytesOn200
 
                         while (inputStream.read(buffer).also { bytesRead = it } != -1) {
                             if (isPaused.get() || isCancelled.get()) break
+                            // BUG 3 FIX: Skip already-downloaded prefix when server returned 200 for a Range request
+                            if (remainingToSkip > 0L) {
+                                if (bytesRead.toLong() <= remainingToSkip) {
+                                    remainingToSkip -= bytesRead.toLong()
+                                    continue
+                                }
+                                val skipInBuffer = remainingToSkip.toInt()
+                                val writeLen = bytesRead - skipInBuffer
+                                remainingToSkip = 0L
+                                raf.write(buffer, skipInBuffer, writeLen)
+                                downloaded += writeLen
+                                bytesSinceTick += writeLen
+                                rateLimiter.throttleIfNeeded(writeLen)
+                                continue
+                            }
                             if (!checkedHeadBytes && bytesRead > 0) {
                                 checkedHeadBytes = true
                                 if (MediaContainerDetector.isHtmlPrefix(buffer, bytesRead)) {
@@ -1222,8 +1288,10 @@ class SegmentDownloader(
                     continue
                 }
 
-                // If server advertised Content-Length and stream truncated early, issue targeted Range retry ONLY for remaining bytes
-                if (responseTotal > 0L && downloaded < responseTotal && !useLegacySingleEngine) {
+                // BUG 3 FIX: If server advertised Content-Length and stream truncated early,
+                // do NOT fail — calculate missing bytes and fetch ONLY the missing range.
+                // Next loop iteration sends Range: bytes=downloaded- and appends to .part.
+                if (responseTotal > 0L && downloaded < responseTotal) {
                     val missing = responseTotal - downloaded
                     if (!trailingBonusUsed && missing <= 2L * 1024L * 1024L) {
                         trailingBonusUsed = true
