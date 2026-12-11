@@ -238,6 +238,13 @@ Users are solely responsible for the addons and sources they add and for followi
 | [Jetpack Compose & Material 3](https://developer.android.com/jetpack/compose) | Apache 2.0 |
 | [Coil](https://coil-kt.github.io/coil/) · [Gson](https://github.com/google/gson) · [Jsoup](https://jsoup.org/) · [NanoHTTPD](https://github.com/NanoHttpd/nanohttpd) · [Kotlinx Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | Apache 2.0 / MIT / BSD-3-Clause |
 
+
+---
+
+## 👤 Author
+
+**Sakibur Rahman** — [Portfolio](https://sakiburrahman-7.vercel.app/) · [GitHub](https://github.com/sakiburrahman263967)
+
 <br>
 
 <img src="docs/assets/footer.svg" alt="" width="100%">
