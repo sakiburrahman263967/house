@@ -40,8 +40,11 @@ object AzNudeBatchPlanner {
         return true
     }
 
-    fun isDirectNonHlsVideo(stream: ResolvedStream): Boolean =
-        isDirectDownloadableVideo(stream) && !stream.isHls && !stream.playableUrl.contains(".m3u8", ignoreCase = true)
+    fun isDirectNonHlsVideo(stream: ResolvedStream): Boolean {
+        if (!isDirectDownloadableVideo(stream) || stream.isHls) return false
+        val path = stream.playableUrl.substringBefore('?').substringBefore('#')
+        return path.endsWith(".mp4", true) || path.endsWith(".m4v", true) || path.endsWith(".webm", true)
+    }
 
     fun sourceFamilyKey(stream: ResolvedStream): String {
         val host = FastStartPicker.extractHost(stream.playableUrl)
@@ -50,14 +53,9 @@ object AzNudeBatchPlanner {
     }
 
     fun isAzNudeHdQuality(stream: ResolvedStream): Boolean {
-        val n = "${stream.serverLabel} ${stream.addonLabel} ${stream.qualityBadge}"
-        val u = stream.playableUrl
-        return n.contains("HD", ignoreCase = true) ||
-            n.contains("1080p", ignoreCase = true) ||
-            n.contains("1080", ignoreCase = true) ||
-            u.contains("HD", ignoreCase = true) ||
-            u.contains("1080p", ignoreCase = true) ||
-            u.contains("1080", ignoreCase = true)
+        if (!isDirectNonHlsVideo(stream)) return false
+        val hdMarker = Regex("(^|[^a-z0-9])hd([^a-z0-9]|$)|_hd[._/-]", RegexOption.IGNORE_CASE)
+        return hdMarker.containsMatchIn(stream.serverLabel) || hdMarker.containsMatchIn(stream.playableUrl)
     }
 
     fun filterHdOnlyStreams(streams: List<ResolvedStream>): List<ResolvedStream> {
@@ -141,13 +139,13 @@ object AzNudeBatchPlanner {
         val targetAddon = selectedStream.addonId
 
         return plans.map { plan ->
-            if (plan.clip.pageUrl == changedClipPageUrl) {
+            if (plan.clip.pageUrl == changedClipPageUrl && isAzNudeHdQuality(selectedStream)) {
                 plan.copy(
                     chosenStream = selectedStream,
                     statusNote = "Selected • ${selectedStream.qualityBadge} • $targetHost",
-                    isDownloadable = isDirectDownloadableVideo(selectedStream),
+                    isDownloadable = true,
                 )
-            } else if (plan.downloadableStreams.isEmpty()) {
+            } else if (plan.clip.pageUrl == changedClipPageUrl || plan.downloadableStreams.isEmpty()) {
                 plan
             } else {
                 val exactFamily = plan.downloadableStreams.firstOrNull { cand ->

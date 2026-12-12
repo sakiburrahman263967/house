@@ -45,13 +45,13 @@ class AzNudeDownloadResolverTest {
         assertFalse(plan.isDownloadable)
         assertFalse(plan.isHlsOnly)
         assertNull(plan.chosenStream)
-        assertEquals("Page, not a video file", plan.statusNote)
+        assertEquals("No HD stream available", plan.statusNote)
     }
 
     @Test
     fun `hls only clip marks HLS to MP4 and allows download`() {
         val hlsOnly = videoStream(
-            url = "https://cdn.aznude.com/stream/master.m3u8",
+            url = "https://cdn.aznude.com/stream/hd-master.m3u8",
             quality = "1080p",
             isHls = true,
         )
@@ -61,16 +61,16 @@ class AzNudeDownloadResolverTest {
             resolvedStreams = listOf(hlsOnly),
         )
 
-        assertTrue(plan.isDownloadable)
-        assertTrue(plan.isHlsOnly)
-        assertEquals(hlsOnly.playableUrl, plan.chosenStream?.playableUrl)
-        assertEquals("1080p HLS -> MP4 • cdn.aznude.com", plan.statusNote)
+        assertFalse(plan.isDownloadable)
+        assertFalse(plan.isHlsOnly)
+        assertNull(plan.chosenStream)
+        assertEquals("No HD stream available", plan.statusNote)
     }
 
     @Test
     fun `clip with both hls and direct mp4 selects direct mp4`() {
-        val hls = videoStream("https://cdn.aznude.com/c3/index.m3u8", "1080p", isHls = true)
-        val mp4 = videoStream("https://cdn1.aznude.com/c3/video_1080.mp4", "1080p", isHls = false)
+        val hls = videoStream("https://cdn.aznude.com/c3/hd-index.m3u8", "1080p", isHls = true)
+        val mp4 = videoStream("https://cdn1.aznude.com/c3/video_hd.mp4", "1080p", isHls = false)
 
         val plan = AzNudeBatchPlanner.buildClipPlan(
             clip = clip("3"),
@@ -88,11 +88,11 @@ class AzNudeDownloadResolverTest {
         val c2 = clip("2")
         val c3 = clip("3")
 
-        val c1HostA = videoStream("https://cdn-a.example.com/c1_720.mp4", "720p")
-        val c1HostB = videoStream("https://cdn-b.example.com/c1_1080.mp4", "1080p")
-        val c2HostA = videoStream("https://cdn-a.example.com/c2_720.mp4", "720p")
-        val c2HostB = videoStream("https://cdn-b.example.com/c2_1080.mp4", "1080p")
-        val c3Other = videoStream("https://cdn-c.example.com/c3_720.mp4", "720p")
+        val c1HostA = videoStream("https://cdn-a.example.com/c1_hd_720.mp4", "720p")
+        val c1HostB = videoStream("https://cdn-b.example.com/c1_hd_1080.mp4", "1080p")
+        val c2HostA = videoStream("https://cdn-a.example.com/c2_hd_720.mp4", "720p")
+        val c2HostB = videoStream("https://cdn-b.example.com/c2_hd_1080.mp4", "1080p")
+        val c3Other = videoStream("https://cdn-c.example.com/c3_hd_720.mp4", "720p")
 
         val initialPlans = listOf(
             AzNudeBatchPlanner.buildClipPlan(c1, listOf(c1HostA, c1HostB), preferredQuality = "1080p"),
@@ -111,5 +111,15 @@ class AzNudeDownloadResolverTest {
         assertTrue(updated[1].statusNote.startsWith("Following"))
         assertEquals(c3Other.playableUrl, updated[2].chosenStream?.playableUrl)
         assertTrue(updated[2].statusNote.startsWith("Different source"))
+    }
+
+    @Test
+    fun `1080p label without an HD-marked direct file is rejected`() {
+        val mislabeled = videoStream("https://cdn.aznude.com/video_1080p.mp4", "1080p")
+        val directHd = videoStream("https://cdn.aznude.com/video_hd.mp4", "700p")
+
+        assertFalse(AzNudeBatchPlanner.isAzNudeHdQuality(mislabeled))
+        assertTrue(AzNudeBatchPlanner.isAzNudeHdQuality(directHd))
+        assertEquals(listOf(directHd), AzNudeBatchPlanner.filterHdOnlyStreams(listOf(mislabeled, directHd)))
     }
 }

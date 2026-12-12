@@ -1074,27 +1074,16 @@ object DirectSiteScrapers {
                         lower.contains("/view/movie/")
                 }
 
+                fun isDirectHdMediaUrl(url: String): Boolean {
+                    val cleanPath = url.substringBefore('?').substringBefore('#')
+                    val isDirectMedia = url.startsWith("http://", true) || url.startsWith("https://", true)
+                    val isVideoFile = cleanPath.endsWith(".mp4", true) || cleanPath.endsWith(".m4v", true) || cleanPath.endsWith(".webm", true)
+                    val hdMarker = Regex("(^|[^a-z0-9])hd([^a-z0-9]|$)|_hd[._/-]", RegexOption.IGNORE_CASE)
+                    return isDirectMedia && isVideoFile && hdMarker.containsMatchIn(url) && !isHtmlPageWrapperUrl(url)
+                }
+
                 fun collectAzStreams(sourceHtml: String, labelPrefix: String) {
                     val cleanedHtml = sourceHtml.replace("\\/", "/")
-                    val hlsMatches = buildList {
-                        Regex("(?:https?:)?//[^\"'\\s<>]+\\.m3u8(?:\\?[^\"'\\s<>]*)?", RegexOption.IGNORE_CASE)
-                            .findAll(cleanedHtml).forEach { add(normalizeAzMediaUrl(it.value)) }
-                    }.filter { !isHtmlPageWrapperUrl(it) }.distinct().take(2)
-                    hlsMatches.forEachIndexed { idx, m3u8 ->
-                        streams.add(
-                            Stream(
-                                url = m3u8,
-                                rawUrl = m3u8,
-                                name = if (idx == 0) "[AzNude] Direct HD 1080p HLS ⚡" else "[AzNude] HD 1080p HLS Mirror ${idx + 1}",
-                                title = "$labelPrefix • Direct HD HLS",
-                                quality = "1080p HD",
-                                addonId = "cloudstream-AzNude",
-                                addonName = "[CloudStream] AzNude",
-                                serverName = "AzNude",
-                                behaviorHints = BehaviorHints(proxyHeaders = ProxyHeaders(azHeaders)),
-                            )
-                        )
-                    }
 
                     val doc = runCatching { Jsoup.parse(cleanedHtml, pageUrl) }.getOrNull()
                     val domVideoUrls = doc?.select("video[src], video source[src], a[href$='.mp4'], [data-src*='.mp4'], [data-video*='.mp4']")
@@ -1116,13 +1105,9 @@ object DirectSiteScrapers {
                         }
                         .distinct()
 
-                    // ONLY keep streams that have "HD" or "1080p" in their URL/name. Discard lower qualities.
-                    val hdMp4s = mp4s.filter {
-                        it.contains("_hd.mp4", ignoreCase = true) ||
-                            it.contains("1080", ignoreCase = true) ||
-                            it.contains("HD", ignoreCase = true)
-                    }
-                    val orderedMp4 = hdMp4s.map { "1080p HD" to it }
+                    // Quality labels alone do not establish HD; only direct files with an HD marker pass.
+                    val hdMp4s = mp4s.filter(::isDirectHdMediaUrl)
+                    val orderedMp4 = hdMp4s.map { "HD" to it }
 
                     orderedMp4.forEach { (qual, mp4Url) ->
                         streams.add(
@@ -1174,15 +1159,8 @@ object DirectSiteScrapers {
                         "aznude filtered ${beforeFilter - streams.size} HTML page URL(s) from streams host=${AppLogger.maskUrl(pageUrl)}"
                     )
                 }
-                // ONLY keep streams that have "HD" or "1080p" in their name or URL. Discard other qualities to avoid broken links and save bandwidth.
-                streams.retainAll { st ->
-                    val n = st.name.orEmpty()
-                    val u = st.url.orEmpty()
-                    val q = st.quality.orEmpty()
-                    n.contains("HD", ignoreCase = true) || n.contains("1080p", ignoreCase = true) || n.contains("1080", ignoreCase = true) ||
-                        u.contains("HD", ignoreCase = true) || u.contains("1080p", ignoreCase = true) || u.contains("1080", ignoreCase = true) ||
-                        q.contains("HD", ignoreCase = true) || q.contains("1080p", ignoreCase = true) || q.contains("1080", ignoreCase = true)
-                }
+                // Retain only direct HD media files; synthesized quality labels are not proof of HD.
+                streams.retainAll { st -> isDirectHdMediaUrl(st.url.orEmpty()) }
                 AppLogger.streams(
                     "aznude extract host=${AppLogger.maskUrl(pageUrl)} totalStreams=${streams.size} " +
                         "mp4=${streams.count { it.url?.contains(".mp4", true) == true }} hls=${streams.count { it.url?.contains(".m3u8", true) == true }}",
