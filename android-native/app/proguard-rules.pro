@@ -18,3 +18,6 @@
 
 # Keep all data classes
 -keep class kotlin.Metadata { *; }
+
+# JNA references desktop AWT classes that do not exist on Android (run #98 R8 missing classes)
+-dontwarn java.awt.**
