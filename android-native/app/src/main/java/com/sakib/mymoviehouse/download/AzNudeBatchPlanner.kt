@@ -61,8 +61,7 @@ object AzNudeBatchPlanner {
     }
 
     fun filterHdOnlyStreams(streams: List<ResolvedStream>): List<ResolvedStream> {
-        val hd = streams.filter { isAzNudeHdQuality(it) }
-        return if (hd.isNotEmpty()) hd else streams
+        return streams.filter { isAzNudeHdQuality(it) }
     }
 
     fun buildClipPlan(
@@ -70,19 +69,17 @@ object AzNudeBatchPlanner {
         resolvedStreams: List<ResolvedStream>,
         preferredQuality: String = "1080p",
     ): AzNudeClipPlan {
-        val directMp4 = resolvedStreams.filter { isDirectNonHlsVideo(it) }
+        val directMp4 = resolvedStreams.filter { isDirectNonHlsVideo(it) && isAzNudeHdQuality(it) }
         val hlsFallbacks = resolvedStreams.filter {
-            isDirectDownloadableVideo(it) && (it.isHls || it.playableUrl.contains(".m3u8", ignoreCase = true))
+            isDirectDownloadableVideo(it) && (it.isHls || it.playableUrl.contains(".m3u8", ignoreCase = true)) && isAzNudeHdQuality(it)
         }
         if (directMp4.isNotEmpty()) {
-            val hdMp4 = directMp4.filter { isAzNudeHdQuality(it) }
-            val candidatePool = if (hdMp4.isNotEmpty()) hdMp4 else directMp4
             val chosen = DownloadEngine.pickBestSourceDetailed(
-                streams = candidatePool,
+                streams = directMp4,
                 targetQuality = SizeRangeReducer.canonicalQualityKey(preferredQuality),
                 targetLanguage = "English",
                 isSeries = false,
-            )?.stream ?: candidatePool.first()
+            )?.stream ?: directMp4.first()
             return AzNudeClipPlan(
                 clip = clip,
                 availableStreams = resolvedStreams,
@@ -94,8 +91,7 @@ object AzNudeBatchPlanner {
             )
         }
         if (hlsFallbacks.isNotEmpty()) {
-            val hdHls = hlsFallbacks.filter { isAzNudeHdQuality(it) }
-            val chosen = hdHls.firstOrNull() ?: hlsFallbacks.first()
+            val chosen = hlsFallbacks.first()
             return AzNudeClipPlan(
                 clip = clip,
                 availableStreams = resolvedStreams,
@@ -111,7 +107,7 @@ object AzNudeBatchPlanner {
             availableStreams = resolvedStreams,
             downloadableStreams = emptyList(),
             chosenStream = null,
-            statusNote = "Page, not a video file",
+            statusNote = "No HD stream available",
             isDownloadable = false,
             isHlsOnly = false,
         )
@@ -125,7 +121,7 @@ object AzNudeBatchPlanner {
         return clips.map { clip ->
             val resolved = runCatching { resolver(clip) }.getOrDefault(emptyList())
             val hdFiltered = resolved.filter { isAzNudeHdQuality(it) }
-            val streamsToUse = if (hdFiltered.isNotEmpty()) hdFiltered else resolved
+            val streamsToUse = hdFiltered
             buildClipPlan(clip, streamsToUse, preferredQuality)
         }
     }

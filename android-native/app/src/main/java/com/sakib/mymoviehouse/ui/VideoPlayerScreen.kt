@@ -569,12 +569,7 @@ fun VideoPlayerScreen(
                 } else {
                     File(vlcPlayableUrl)
                 }
-                val providerUri = runCatching {
-                    FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                }.recoverCatching {
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                }.getOrNull()
-                providerUri ?: Uri.fromFile(file)
+                FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
             } else {
                 Uri.parse(vlcPlayableUrl)
             }
