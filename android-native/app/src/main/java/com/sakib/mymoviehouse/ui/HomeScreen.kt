@@ -452,7 +452,11 @@ fun HomeScreen(
                                             fontWeight = FontWeight.Bold,
                                         )
                                         Text(
-                                            text = "Includes Film1K, AzNude, XNXX, Xvideos, JavGuru & Eporner",
+                                            text = if (showAllAdult) {
+                                                "Film1K, AzNude, XNXX, XHamster, Pornhub, JavPorn & Hentai first"
+                                            } else {
+                                                "Film1K, AzNude, XNXX, XHamster, Pornhub, JavPorn & Hentai"
+                                            },
                                             color = GlassColors.TextTertiary,
                                             fontSize = 10.sp,
                                         )

@@ -404,12 +404,12 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 }
                 HomeCategoryFilter.ADULT -> {
                     val targetDefs = if (_showAllAdultCatalogs.value) {
-                        sortFilm1kAzNudePinnedFirst(allAdultDefs)
+                        AdultCatalogPolicy.sortPinnedFirst(allAdultDefs)
                     } else {
-                        featuredAdultCatalogs(allAdultDefs)
+                        AdultCatalogPolicy.featuredCatalogs(allAdultDefs)
                     }
                     if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
-                    else sortFilm1kAzNudePinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
+                    else AdultCatalogPolicy.sortPinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
                 }
                 HomeCategoryFilter.CLOUDSTREAM -> {
                     if (cloudStreamDefs.isEmpty()) {
@@ -441,33 +441,6 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 isUpdatingRows = isUpdatingRows,
             )
         }
-    }
-
-    private fun sortFilm1kAzNudePinnedFirst(defs: List<Catalog>): List<Catalog> {
-        val film1k = mutableListOf<Catalog>()
-        val aznude = mutableListOf<Catalog>()
-        val rest = mutableListOf<Catalog>()
-
-        for (cat in defs) {
-            val hay = "${cat.addonId.orEmpty()} ${cat.name} ${cat.id}".lowercase()
-            when {
-                hay.contains("film1k") -> film1k.add(cat)
-                hay.contains("aznude") -> aznude.add(cat)
-                else -> rest.add(cat)
-            }
-        }
-        return (film1k.distinctBy { it.type.lowercase() } +
-            aznude.distinctBy { it.type.lowercase() } +
-            rest.distinctBy {
-                val canon = (it.pluginName ?: it.name)
-                    .lowercase()
-                    .replace(Regex("\\(18\\+\\)|[^a-z0-9]"), "")
-                "${it.type.lowercase()}:${canon.ifBlank { it.catalogKey }}"
-            }).distinctBy { it.catalogKey }
-    }
-
-    private fun featuredAdultCatalogs(defs: List<Catalog>): List<Catalog> {
-        return sortFilm1kAzNudePinnedFirst(defs).take(10)
     }
 
     private suspend fun hydrateCatalogDefs(
