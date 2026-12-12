@@ -1,19 +1,23 @@
 package com.sakib.mymoviehouse.data.model
 
+import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
 /** GET /api/home single response. */
+@Immutable
 data class HomeResponse(
     val catalogs: List<Catalog> = emptyList(),
     val rows: List<Catalog> = emptyList(),
 )
 
+@Immutable
 data class CatalogExtra(
     val name: String = "",
     val isRequired: Boolean? = null,
     val options: List<String>? = null,
 )
 
+@Immutable
 data class Catalog(
     @SerializedName("addonId") val addonId: String? = null,
     @SerializedName("addonName") val addonName: String? = null,
@@ -75,6 +79,7 @@ data class Catalog(
 }
 
 /** Stremio / CloudStream meta item (movie or series). */
+@Immutable
 data class Meta(
     val id: String = "",
     val tmdbId: Int? = null,
@@ -163,6 +168,7 @@ internal fun normalizeMetaImageUrl(raw: String?): String? {
     }
 }
 
+@Immutable
 data class TrailerSource(
     val source: String? = null,
     val type: String? = null,
@@ -170,12 +176,14 @@ data class TrailerSource(
     val url: String? = null,
 )
 
+@Immutable
 data class CastMember(
     val name: String = "",
     val character: String? = null,
     val photo: String? = null,
 )
 
+@Immutable
 data class Video(
     val id: String? = null,
     val season: Int? = null,
@@ -188,6 +196,7 @@ data class Video(
     val released: String? = null,
 )
 
+@Immutable
 data class Season(
     val seasonNumber: Int = 1,
     val name: String? = null,
@@ -196,6 +205,7 @@ data class Season(
     val airDate: String? = null,
 )
 
+@Immutable
 data class Episode(
     val id: String = "",
     val episodeNumber: Int = 1,
@@ -211,6 +221,7 @@ data class SeasonEpisodesResponse(
     val episodes: List<Episode> = emptyList(),
 )
 
+@Immutable
 data class SubtitleTrack(
     val id: String = "",
     val url: String = "",
@@ -221,6 +232,7 @@ data class SubtitleTrack(
 )
 
 /** Stremio / Custom FTP / Emby / CloudStream / BDIX stream returned by /api/streams. */
+@Immutable
 data class Stream(
     val name: String? = null,
     val title: String? = null,
@@ -269,6 +281,7 @@ data class Stream(
     }
 }
 
+@Immutable
 data class BehaviorHints(
     val notWebReady: Boolean? = null,
     val filename: String? = null,
@@ -280,8 +293,10 @@ data class BehaviorHints(
     val proxyHeaders: ProxyHeaders? = null,
 )
 
+@Immutable
 data class ProxyHeaders(val request: Map<String, String>? = null)
 
+@Immutable
 data class StreamsResponse(val streams: List<Stream> = emptyList())
 
 data class AddonScanStatus(
@@ -293,6 +308,7 @@ data class AddonScanStatus(
     val error: String? = null,
 )
 
+@Immutable
 data class ProviderResourceItem(
     val id: String,
     val name: String,
@@ -597,6 +613,7 @@ data class IptvRefreshResponse(
 )
 
 // ─── Actor Credits & Similar ───
+@Immutable
 data class PersonInfo(
     val id: Int? = null,
     val name: String = "",
@@ -607,16 +624,19 @@ data class PersonInfo(
     val knownFor: String? = null,
 )
 
+@Immutable
 data class PersonCreditsResponse(
     val person: PersonInfo? = null,
     val cast: List<Meta> = emptyList(),
 )
 
+@Immutable
 data class SimilarResponse(
     val results: List<Meta> = emptyList(),
 )
 
 // ─── Local Watch Progress ───
+@Immutable
 data class WatchProgress(
     val id: String = "",
     val type: String = "movie",
@@ -634,6 +654,7 @@ data class WatchProgress(
 )
 
 // ─── AZNude Full Movie & Actress Hub Models ───
+@Immutable
 data class AzNudeVideoClip(
     val id: String = "",
     val title: String = "",
@@ -648,6 +669,7 @@ data class AzNudeVideoClip(
     val isNew: Boolean = false,
 )
 
+@Immutable
 data class AzNudeImageItem(
     val fullUrl: String = "",
     val thumbUrl: String = "",
@@ -658,6 +680,7 @@ data class AzNudeImageItem(
     val celebUrl: String? = null,
 )
 
+@Immutable
 data class AzNudeCelebRef(
     val name: String = "",
     val role: String? = null,
@@ -665,6 +688,7 @@ data class AzNudeCelebRef(
     val photoUrl: String? = null,
 )
 
+@Immutable
 data class AzNudeMovieGroup(
     val title: String = "",
     val year: String? = null,
@@ -674,6 +698,7 @@ data class AzNudeMovieGroup(
     val images: List<AzNudeImageItem> = emptyList(),
 )
 
+@Immutable
 data class AzNudePageDetail(
     val kind: String = "movie", // "movie" | "celeb" | "video"
     val pageUrl: String = "",
@@ -689,6 +714,7 @@ data class AzNudePageDetail(
 )
 
 // ─── Presets (1:1 parity with React frontend — 48 platforms + custom) ───
+@Immutable
 data class PlatformPreset(
     val id: String,
     val name: String,
@@ -759,6 +785,7 @@ val PRESET_STREAMING_PLATFORMS = listOf(
     PlatformPreset("adulttime", "Adult Time", "adult", 0xFF581C87, "Adult"),
 )
 
+@Immutable
 data class AddonPreset(
     val id: String,
     val name: String,
@@ -798,6 +825,7 @@ val PRESET_ADDONS = listOf(
     ),
 )
 
+@Immutable
 data class CloudStreamPreset(
     val name: String,
     val description: String,

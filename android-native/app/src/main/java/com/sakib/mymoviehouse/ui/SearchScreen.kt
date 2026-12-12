@@ -450,7 +450,7 @@ private fun LiveSuggestionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(GlassColors.SurfaceVariant)
             .clickable(onClick = onClick)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -461,7 +461,7 @@ private fun LiveSuggestionRow(
                 .width(42.dp)
                 .height(60.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF151E2E)),
+                .background(GlassColors.SurfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             val posterUrl = meta.bestPoster

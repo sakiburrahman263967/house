@@ -2,9 +2,8 @@ package com.sakib.mymoviehouse.ui
 
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +148,16 @@ fun ImageViewerScreen(
     )
     val thumbListState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
+    // Chrome fade driven in the draw phase via graphicsLayer alpha (no
+    // AnimatedVisibility / layout animation inside the pager).
+    val chromeAlpha = remember { Animatable(1f) }
+    LaunchedEffect(showChrome) {
+        chromeAlpha.animateTo(
+            targetValue = if (showChrome) 1f else 0f,
+            animationSpec = tween(durationMillis = 180),
+        )
+    }
+    val chromeVisible by remember(showChrome) { derivedStateOf { showChrome || chromeAlpha.value > 0.01f } }
     var currentPageZoom by remember { mutableFloatStateOf(1f) }
     var confirmDeleteItem by remember { mutableStateOf<DownloadItemEntity?>(null) }
 
@@ -184,13 +194,13 @@ fun ImageViewerScreen(
             )
         }
 
-        // Top Overlay Bar
-        AnimatedVisibility(
-            visible = showChrome,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
+        // Top Overlay Bar (draw-phase fade via graphicsLayer alpha)
+        if (chromeVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer { alpha = chromeAlpha.value },
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -270,13 +280,13 @@ fun ImageViewerScreen(
             }
         }
 
-        // Bottom Thumbnail Strip
-        AnimatedVisibility(
-            visible = showChrome,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
+        // Bottom Thumbnail Strip (draw-phase fade via graphicsLayer alpha)
+        if (chromeVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = chromeAlpha.value },
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

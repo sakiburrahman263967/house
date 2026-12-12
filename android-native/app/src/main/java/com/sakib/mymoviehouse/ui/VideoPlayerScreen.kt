@@ -25,12 +25,8 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -127,6 +123,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -1896,7 +1893,7 @@ fun VideoPlayerScreen(
                         .width(6.dp)
                         .height(84.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .background(PlayerDesignTokens.TrackInactive),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     Box(
@@ -2237,9 +2234,9 @@ fun VideoPlayerScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
-                                color = PlayerDesignTokens.Surface.copy(alpha = 0.96f),
+                                color = PlayerDesignTokens.Surface,
                                 border = BorderStroke(1.dp, PlayerDesignTokens.Border),
-                                shadowElevation = 8.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier.width(220.dp),
                             ) {
                                 Column(modifier = Modifier.padding(6.dp)) {
@@ -2774,7 +2771,7 @@ fun VideoPlayerScreen(
                         shape = RoundedCornerShape(PlayerDesignTokens.RadiusCard),
                         color = PlayerDesignTokens.Surface,
                         border = BorderStroke(1.dp, PlayerDesignTokens.Border),
-                        shadowElevation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 10.dp else 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),

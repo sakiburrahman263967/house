@@ -900,8 +900,7 @@ private fun AzNudeVideoCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .background(GlassColors.SurfaceVariant)
             .combinedClickable(
                 enabled = !isResolving,
                 onClick = onClick,
@@ -1014,8 +1013,7 @@ private fun AzNudePhotoThumbCard(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black.copy(alpha = 0.45f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+            .background(GlassColors.SurfaceVariant)
             .clickable(onClick = onClick),
     ) {
         val thumbUrl = image.thumbUrl.ifBlank { image.fullUrl }

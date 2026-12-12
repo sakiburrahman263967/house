@@ -527,7 +527,7 @@ private fun CloudStreamTab(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(PillShape)
-                                    .background(Color.White.copy(alpha = 0.1f)),
+                                    .background(GlassColors.SurfaceVariant),
                             ) {
                                 if (stats.downloaded > 0) {
                                     Box(
@@ -550,7 +550,7 @@ private fun CloudStreamTab(
                                         modifier = Modifier
                                             .weight(stats.notDownloaded.toFloat())
                                             .height(8.dp)
-                                            .background(Color.White.copy(alpha = 0.24f)),
+                                            .background(GlassColors.SecondaryContainer),
                                     )
                                 }
                             }
@@ -560,7 +560,7 @@ private fun CloudStreamTab(
                             ) {
                                 StorageLegendItem(GlassColors.Emerald, "${stats.downloaded} Downloaded")
                                 StorageLegendItem(GlassColors.Rose, "${stats.disabled} Disabled")
-                                StorageLegendItem(Color.White.copy(alpha = 0.4f), "${stats.notDownloaded} Available")
+                                StorageLegendItem(GlassColors.Secondary, "${stats.notDownloaded} Available")
                             }
                         }
                     }
@@ -569,7 +569,7 @@ private fun CloudStreamTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.04f))
+                            .background(GlassColors.SurfaceVariant)
                             .clickable { viewModel.toggleJsDelivrMirror() }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -929,7 +929,7 @@ private fun CloudStreamRepoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .background(GlassColors.SurfaceVariant)
                     .clickable { onToggleExpand() }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1064,7 +1064,7 @@ private fun CloudStreamPluginRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(GlassColors.SurfaceVariant)
             .clickable { onTogglePlugin() }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

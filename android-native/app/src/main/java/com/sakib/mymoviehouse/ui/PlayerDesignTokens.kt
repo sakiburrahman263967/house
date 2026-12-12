@@ -1,10 +1,12 @@
 package com.sakib.mymoviehouse.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@Immutable
 data class PlayerPalette(
     val Background: Color,
     val Surface: Color,

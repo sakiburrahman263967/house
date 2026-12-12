@@ -5,9 +5,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -345,6 +345,117 @@ fun SettingsScreen(
             }
         }
 
+        // Blur & Animation Settings
+        item(key = "blur_animation_settings") {
+            val blurEnabled by PrefsStore.blurEnabled.collectAsStateWithLifecycle()
+            val blurQuality by PrefsStore.blurQuality.collectAsStateWithLifecycle()
+            val reduceAnimations by PrefsStore.reduceAnimations.collectAsStateWithLifecycle()
+            val animSpeed by PrefsStore.animationSpeedScale.collectAsStateWithLifecycle()
+
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = 16.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = "Blur & Animation",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable backdrop blur", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Bottom nav bar only. Off on API < 31.", color = GlassColors.TextTertiary, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = blurEnabled,
+                            onCheckedChange = { PrefsStore.setBlurEnabled(it) },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = GlassColors.AccentCyan,
+                            ),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Blur quality", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("High = 48px radius + grain, Low = 24px", color = GlassColors.TextTertiary, fontSize = 10.sp)
+                        }
+                        GlassPillButton(
+                            onClick = { PrefsStore.setBlurQuality(if (blurQuality == "High") "Low" else "High") },
+                            containerColor = if (blurQuality == "High") GlassColors.PrimaryContainer else GlassColors.SurfaceVariant,
+                        ) {
+                            Text(
+                                text = blurQuality,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Reduce animations", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Scale all animation durations", color = GlassColors.TextTertiary, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = reduceAnimations,
+                            onCheckedChange = { PrefsStore.setReduceAnimations(it) },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = GlassColors.AccentCyan,
+                            ),
+                        )
+                    }
+                    if (!reduceAnimations) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Animation speed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("${(animSpeed * 100).toInt()}% of normal", color = GlassColors.TextTertiary, fontSize = 10.sp)
+                            }
+                            // Simple speed picker as pills
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0.5f to "0.5x", 1.0f to "1x", 1.5f to "1.5f").forEach { (scale, label) ->
+                                    val sel = kotlin.math.abs(animSpeed - scale) < 0.001f
+                                    GlassPillButton(
+                                        onClick = { PrefsStore.setAnimationSpeedScale(scale) },
+                                        containerColor = if (sel) GlassColors.PrimaryContainer else GlassColors.SurfaceVariant,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Feedback Status Banner
         if (!state.statusMessage.isNullOrBlank()) {
             item(key = "admin_status_banner") {
@@ -367,7 +478,7 @@ fun SettingsScreen(
 
         when (state.activeGroup) {
             null -> {
-                items(SettingsGroup.entries, key = { it.id }) { group ->
+                items(SettingsGroup.entries, key = { it.id }, contentType = { "settings_group" }) { group ->
                     val icon = when (group) {
                         SettingsGroup.PLAYBACK_TRAILERS -> Icons.Filled.Tune
                         SettingsGroup.ADDONS_PROVIDERS -> Icons.Filled.Extension
@@ -643,12 +754,19 @@ fun SettingsScreen(
                             }
                         }
 
-                        AnimatedVisibility(
-                            visible = showCacheAdvanced,
-                            enter = expandVertically(),
-                            exit = shrinkVertically(),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Draw-phase fade only (no layout animation inside the LazyColumn item).
+                        val cacheAdvancedAlpha = remember { Animatable(0f) }
+                        LaunchedEffect(showCacheAdvanced) {
+                            cacheAdvancedAlpha.animateTo(
+                                targetValue = if (showCacheAdvanced) 1f else 0f,
+                                animationSpec = tween(durationMillis = 180),
+                            )
+                        }
+                        if (showCacheAdvanced || cacheAdvancedAlpha.value > 0.01f) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.graphicsLayer { alpha = cacheAdvancedAlpha.value },
+                            ) {
                                 Text("Cache Size Limit (LRU Eviction)", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(50, 150, 300, 500).forEach { mb ->
@@ -1781,12 +1899,20 @@ private fun SettingsAccordionCard(
                 )
             }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(),
-                exit = shrinkVertically(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            // Draw-phase fade only (no layout animation inside list items).
+            val accordionAlpha = remember { Animatable(0f) }
+            LaunchedEffect(isExpanded) {
+                accordionAlpha.animateTo(
+                    targetValue = if (isExpanded) 1f else 0f,
+                    animationSpec = tween(durationMillis = 180),
+                )
+            }
+            if (isExpanded || accordionAlpha.value > 0.01f) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.graphicsLayer { alpha = accordionAlpha.value },
+                    content = content,
+                )
             }
         }
     }
@@ -1915,7 +2041,7 @@ private fun LazyListScope.addImportTabItems(
     }
 
     if (presetsExp) {
-        items(PRESET_ADDONS, key = { "preset_${it.id}" }) { preset ->
+        items(PRESET_ADDONS, key = { "preset_${it.id}" }, contentType = { "preset_addon" }) { preset ->
             val alreadyInstalled = state.addons.any {
                 it.url.equals(preset.url, ignoreCase = true) ||
                     it.name.contains(preset.name.substringBefore(" "), ignoreCase = true)
@@ -2062,7 +2188,7 @@ private fun LazyListScope.providersTabItems(
             }
         }
 
-        itemsIndexed(state.filteredProviders, key = { idx, it -> "prov_${idx}_${it.id}" }) { _, item ->
+        itemsIndexed(state.filteredProviders, key = { idx, it -> "prov_${idx}_${it.id}" }, contentType = { _, _ -> "provider_resource" }) { _, item ->
             ProviderResourceCard(
                 item = item,
                 onToggle = { viewModel.toggleProviderResource(item) },
@@ -2176,7 +2302,7 @@ private fun LazyListScope.installedAddonsTabItems(
             }
         }
 
-        itemsIndexed(state.addons, key = { idx, it -> "inst_${idx}_${it.id}" }) { _, addon ->
+        itemsIndexed(state.addons, key = { idx, it -> "inst_${idx}_${it.id}" }, contentType = { _, _ -> "installed_addon" }) { _, addon ->
             val health = state.addonHealthMap[addon.id]
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Row(
@@ -2512,7 +2638,7 @@ private fun LazyListScope.liveTvTabItems(
         }
     }
 
-    itemsIndexed(state.iptvPlaylists, key = { idx, it -> "pl_cfg_${idx}_${it.id}" }) { _, pl ->
+    itemsIndexed(state.iptvPlaylists, key = { idx, it -> "pl_cfg_${idx}_${it.id}" }, contentType = { _, _ -> "iptv_playlist" }) { _, pl ->
         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -2684,7 +2810,7 @@ private fun LazyListScope.cloudStreamTabItems(
             Text("Preset BDIX & CloudStream Repos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
 
-    items(PRESET_CLOUDSTREAM_REPOS, key = { "csp_${it.url}" }) { preset ->
+    items(PRESET_CLOUDSTREAM_REPOS, key = { "csp_${it.url}" }, contentType = { "preset_cs_repo" }) { preset ->
         val installed = state.csRepos.any { it.url == preset.url || it.rawUrl == preset.url }
         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2754,7 +2880,7 @@ private fun LazyListScope.cloudStreamTabItems(
     }
 
     // Repo Accordions
-    itemsIndexed(state.csRepos, key = { idx, it -> "csrepo_${idx}_${it.id}" }) { _, repo ->
+    itemsIndexed(state.csRepos, key = { idx, it -> "csrepo_${idx}_${it.id}" }, contentType = { _, _ -> "cs_repo" }) { _, repo ->
         SettingsCloudStreamRepoAccordion(
             repo = repo,
             isExpanded = state.expandedRepoId == repo.id,
@@ -2818,7 +2944,7 @@ private fun LazyListScope.cloudStreamTabItems(
             }
         }
 
-        itemsIndexed(state.ftpServers, key = { idx, it -> "cs_ftp_${idx}_$it" }) { _, serverUrl ->
+        itemsIndexed(state.ftpServers, key = { idx, it -> "cs_ftp_${idx}_$it" }, contentType = { _, _ -> "ftp_server" }) { _, serverUrl ->
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2882,7 +3008,7 @@ private fun LazyListScope.cloudStreamTabItems(
             }
         }
 
-        itemsIndexed(state.embyServers, key = { idx, it -> "cs_emby_${idx}_${it.id}" }) { _, srv ->
+        itemsIndexed(state.embyServers, key = { idx, it -> "cs_emby_${idx}_${it.id}" }, contentType = { _, _ -> "emby_server" }) { _, srv ->
             GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2946,7 +3072,7 @@ private fun SettingsCloudStreamRepoAccordion(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .background(GlassColors.SurfaceVariant)
                     .clickable { onToggleExpand() }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -3000,7 +3126,7 @@ private fun SettingsCloudStreamRepoAccordion(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
+                                .background(GlassColors.SurfaceVariant)
                                 .clickable { onTogglePlugin(plugin.pluginKey) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3186,7 +3312,7 @@ private fun LazyListScope.homeCatalogTabItems(
             }
 
             if (isExpanded) {
-                itemsIndexed(groupCatalogs, key = { cIdx, cat -> "cat_item_${gIdx}_${cIdx}_${cat.catalogKey}" }) { _, cat ->
+                itemsIndexed(groupCatalogs, key = { cIdx, cat -> "cat_item_${gIdx}_${cIdx}_${cat.catalogKey}" }, contentType = { _, _ -> "catalog_item" }) { _, cat ->
                     val enabled = state.enabledSectionKeys.contains(cat.catalogKey)
                     GlassCard(
                         modifier = Modifier

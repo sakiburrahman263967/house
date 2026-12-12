@@ -523,8 +523,7 @@ fun DownloadsScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(GlassColors.Accent.copy(alpha = 0.15f))
-                .border(1.dp, GlassColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .background(GlassColors.SurfaceVariant)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(

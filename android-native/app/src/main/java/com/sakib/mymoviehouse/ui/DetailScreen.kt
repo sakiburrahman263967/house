@@ -344,9 +344,9 @@ fun DetailScreen(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color(0xFF070A12).copy(alpha = 0.45f),
-                                        Color(0xFF070A12).copy(alpha = 0.65f),
-                                        Color(0xFF070A12),
+                                        Color.Black.copy(alpha = 0.45f),
+                                        Color.Black.copy(alpha = 0.65f),
+                                        Color.Black,
                                     )
                                 )
                             )
@@ -949,7 +949,7 @@ fun DetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                            .background(Color.Black),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Column(
@@ -964,7 +964,7 @@ fun DetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.65f)),
+                                            .background(Color.Black),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         AccentPillButton(onClick = { viewModel.openAndPlayTrailerSection() }) {
@@ -982,7 +982,7 @@ fun DetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.68f)),
+                                            .background(Color.Black),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Column(
@@ -1878,7 +1878,7 @@ private fun EpisodeGlassCard(
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .clip(PillShape)
-                        .background(if (selected) GlassColors.Accent else Color.Black.copy(alpha = 0.72f))
+                        .background(if (selected) GlassColors.Accent else Color.Black)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text("E${episode.episodeNumber}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1891,7 +1891,7 @@ private fun EpisodeGlassCard(
                             .padding(6.dp)
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .background(Color.Black)
                             .clickable { onDownload() },
                         contentAlignment = Alignment.Center,
                     ) {

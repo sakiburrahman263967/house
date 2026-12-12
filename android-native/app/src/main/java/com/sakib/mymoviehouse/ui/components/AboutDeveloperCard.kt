@@ -6,10 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,14 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,14 +55,14 @@ private data class DeveloperLinkItem(
 )
 
 /**
- * Raised neumorphic water-themed About / Credits card rendered at the bottom of Settings.
+ * Flat About / Credits card rendered at the bottom of Settings.
+ * Solid #1A1A1A fill, no gradient, no border, no shadow, no highlight lines.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AboutDeveloperCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val versionName = remember(context) { readAppVersionName(context) }
 
@@ -101,64 +91,12 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
     }
 
     val cardShape = RoundedCornerShape(24.dp)
-    val cardBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFF14223B).copy(alpha = 0.78f),
-                Color(0xFF0A1326).copy(alpha = 0.86f),
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFFF0F6FC),
-                Color(0xFFE1ECF8),
-            )
-        )
-    }
-    val cardBorderColor = if (isDark) {
-        GlassColors.AccentCyan.copy(alpha = 0.26f)
-    } else {
-        Color.White.copy(alpha = 0.85f)
-    }
-    val topSpecular = if (isDark) GlassColors.GlassHighlight else Color.White.copy(alpha = 0.92f)
-    val bottomRim = if (isDark) GlassColors.GlassBottomRim else Color(0xFFB3C6DC).copy(alpha = 0.65f)
-    val outerShadowColor = if (isDark) GlassColors.Shadow else Color(0xFF9FB5CD)
-
-    val headerColor = if (isDark) GlassColors.AccentCyan else Color(0xFF0284C7)
-    val nameColor = if (isDark) GlassColors.TextPrimary else Color(0xFF0F172A)
-    val subtitleColor = if (isDark) GlassColors.TextSecondary else Color(0xFF334155)
-    val versionColor = if (isDark) GlassColors.TextTertiary else Color(0xFF64748B)
-    val iconTint = if (isDark) GlassColors.AccentCyan else Color(0xFF0284C7)
-    val buttonLabelColor = if (isDark) GlassColors.TextSecondary else Color(0xFF334155)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 10.dp,
-                shape = cardShape,
-                ambientColor = outerShadowColor,
-                spotColor = outerShadowColor,
-            )
             .clip(cardShape)
-            .background(cardBrush, cardShape)
-            .border(BorderStroke(1.dp, cardBorderColor), cardShape)
-            .drawWithContent {
-                drawContent()
-                drawLine(
-                    color = topSpecular,
-                    start = Offset(size.width * 0.06f, 0.75f),
-                    end = Offset(size.width * 0.94f, 0.75f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-                drawLine(
-                    color = bottomRim,
-                    start = Offset(size.width * 0.08f, size.height - 0.75f),
-                    end = Offset(size.width * 0.92f, size.height - 0.75f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
+            .background(GlassColors.SurfaceVariant, cardShape)
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
         Column(
@@ -168,7 +106,7 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
         ) {
             Text(
                 text = stringResource(R.string.about_developer_header),
-                color = headerColor,
+                color = GlassColors.TextTertiary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
@@ -177,7 +115,7 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
 
             Text(
                 text = stringResource(R.string.about_developer_name),
-                color = nameColor,
+                color = GlassColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
@@ -185,7 +123,7 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
 
             Text(
                 text = stringResource(R.string.about_developer_subtitle),
-                color = subtitleColor,
+                color = GlassColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -193,7 +131,7 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
 
             Text(
                 text = stringResource(R.string.about_version_format, versionName),
-                color = versionColor,
+                color = GlassColors.TextTertiary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Normal,
                 textAlign = TextAlign.Center,
@@ -207,11 +145,8 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 links.forEach { item ->
-                    NeumorphicSocialLinkButton(
+                    FlatSocialLinkButton(
                         item = item,
-                        isDark = isDark,
-                        iconTint = iconTint,
-                        labelColor = buttonLabelColor,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             openExternalUrlSafely(context, item.url)
@@ -224,57 +159,12 @@ fun AboutDeveloperCard(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun NeumorphicSocialLinkButton(
+private fun FlatSocialLinkButton(
     item: DeveloperLinkItem,
-    isDark: Boolean,
-    iconTint: Color,
-    labelColor: Color,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        label = "social_btn_scale",
-    )
-
-    val raisedBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFF1A2C4A),
-                Color(0xFF0D172B),
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFFF4F9FF),
-                Color(0xFFDCE8F6),
-            )
-        )
-    }
-
-    val insetBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFF080F1E),
-                Color(0xFF13223A),
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFFD2E1F2),
-                Color(0xFFEEF5FD),
-            )
-        )
-    }
-
-    val outerShadow = if (isDark) Color.Black.copy(alpha = 0.65f) else Color(0xFF9EB5CC)
-    val raisedBorder = if (isDark) GlassColors.GlassBorderBright else Color.White.copy(alpha = 0.9f)
-    val insetBorder = if (isDark) Color.Black.copy(alpha = 0.7f) else Color(0xFFB5C8DC)
-    val insetInnerGlow = if (isDark) GlassColors.AccentCyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.75f)
-    val raisedTopGlow = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.95f)
 
     Column(
         modifier = Modifier.width(64.dp),
@@ -284,37 +174,16 @@ private fun NeumorphicSocialLinkButton(
         Box(
             modifier = Modifier
                 .size(52.dp)
+                // Press feedback in the draw phase only: a soft white 10%
+                // highlight, no scale bounce, no layout change.
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    alpha = if (isPressed) 0.85f else 1f
                 }
-                .then(
-                    if (isPressed) {
-                        Modifier
-                    } else {
-                        Modifier.shadow(
-                            elevation = 6.dp,
-                            shape = CircleShape,
-                            ambientColor = outerShadow,
-                            spotColor = outerShadow,
-                        )
-                    }
-                )
                 .clip(CircleShape)
-                .background(if (isPressed) insetBrush else raisedBrush, CircleShape)
-                .border(
-                    BorderStroke(1.dp, if (isPressed) insetBorder else raisedBorder),
+                .background(
+                    if (isPressed) Color.White.copy(alpha = 0.10f) else GlassColors.SecondaryContainer,
                     CircleShape,
                 )
-                .drawWithContent {
-                    drawContent()
-                    val strokePx = 1.2.dp.toPx()
-                    drawCircle(
-                        color = if (isPressed) insetInnerGlow else raisedTopGlow,
-                        radius = (size.minDimension / 2f) - strokePx,
-                        style = Stroke(width = strokePx),
-                    )
-                }
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -325,14 +194,14 @@ private fun NeumorphicSocialLinkButton(
             Icon(
                 painter = painterResource(id = item.iconRes),
                 contentDescription = stringResource(R.string.about_link_cd_format, item.label),
-                tint = iconTint,
+                tint = GlassColors.TextSecondary,
                 modifier = Modifier.size(22.dp),
             )
         }
 
         Text(
             text = item.label,
-            color = labelColor,
+            color = GlassColors.TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

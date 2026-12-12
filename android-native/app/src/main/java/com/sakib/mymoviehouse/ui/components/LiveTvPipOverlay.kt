@@ -751,12 +751,7 @@ private fun ExpandedLiveInlineOverlay(
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 if (isCurrent) GlassColors.Rose.copy(alpha = 0.28f)
-                                else Color.White.copy(alpha = 0.06f)
-                            )
-                            .border(
-                                1.dp,
-                                if (isCurrent) GlassColors.Rose else Color.White.copy(alpha = 0.12f),
-                                RoundedCornerShape(12.dp),
+                                else GlassColors.SurfaceVariant
                             )
                             .clickable { onSelectChannel(origIdx) }
                             .padding(horizontal = 10.dp, vertical = 7.dp),

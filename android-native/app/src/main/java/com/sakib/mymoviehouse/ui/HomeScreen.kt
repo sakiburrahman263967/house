@@ -698,7 +698,7 @@ private fun FeaturedHeroCarousel(
                         .align(Alignment.CenterStart)
                         .padding(start = 26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .background(Color.Black)
                         .clickable {
                             scope.launch {
                                 val prev = (pagerState.currentPage - 1 + featured.size) % featured.size
@@ -714,7 +714,7 @@ private fun FeaturedHeroCarousel(
                         .align(Alignment.CenterEnd)
                         .padding(end = 26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .background(Color.Black)
                         .clickable {
                             scope.launch {
                                 val next = (pagerState.currentPage + 1) % featured.size
@@ -1024,7 +1024,7 @@ private fun ContinueWatchingRow(
                                     .align(Alignment.TopEnd)
                                     .padding(6.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .background(Color.Black)
                                     .clickable { onRemove(entry.id) }
                                     .padding(4.dp)
                             ) {
@@ -1038,7 +1038,7 @@ private fun ContinueWatchingRow(
                             LinearProgressIndicator(
                                 progress = { progressFrac },
                                 color = GlassColors.Accent,
-                                trackColor = Color.White.copy(alpha = 0.25f),
+                                trackColor = GlassColors.SecondaryContainer,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
@@ -1818,7 +1818,7 @@ private fun AddPlatformDialog(
                                 .padding(3.dp)
                         ) {
                             if (selectedHex == hex) {
-                                Box(Modifier.fillMaxSize().clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
+                                Box(Modifier.fillMaxSize().clip(CircleShape).background(Color.White))
                             }
                         }
                     }

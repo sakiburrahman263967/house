@@ -69,6 +69,7 @@ import com.sakib.mymoviehouse.ui.components.AppNavTab
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
 import com.sakib.mymoviehouse.ui.components.LivePipSession
 import com.sakib.mymoviehouse.ui.components.LiveTvPipOverlay
+import com.sakib.mymoviehouse.ui.theme.BlurEffectLifecycle
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassBackground
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassTheme
 import com.sakib.mymoviehouse.util.AppLogger
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
         enableHighRefreshRate120Hz()
         setContent {
             LiquidGlassTheme {
+                BlurEffectLifecycle()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val notifLauncher = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.RequestPermission(),
@@ -160,20 +162,24 @@ class MainActivity : ComponentActivity() {
                             startDestination = AppNavTab.HOME.route,
                             modifier = Modifier.fillMaxSize(),
                             enterTransition = {
-                                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
+                                fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
                                     scaleIn(
                                         initialScale = 0.98f,
-                                        animationSpec = tween(150, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                                     )
                             },
                             exitTransition = {
-                                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
+                                fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing))
                             },
                             popEnterTransition = {
-                                fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = 0.98f,
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                    )
                             },
                             popExitTransition = {
-                                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
+                                fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing))
                             },
                         ) {
                             composable(AppNavTab.HOME.route) {

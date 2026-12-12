@@ -78,6 +78,12 @@ object PrefsStore {
     private const val KEY_PREFETCH_WIFI_ONLY = "cache_prefetch_wifi_only"
     private const val KEY_PREFETCH_STREAMS_SEASON = "cache_prefetch_streams_season"
 
+    // Blur & animation settings keys
+    private const val KEY_BLUR_ENABLED = "ui_blur_enabled"
+    private const val KEY_BLUR_QUALITY = "ui_blur_quality"
+    private const val KEY_ANIMATION_SPEED = "ui_animation_speed_scale"
+    private const val KEY_REDUCE_ANIMATIONS = "ui_reduce_animations"
+
     const val ENGINE_KOTLIN = "kotlin"
     const val ENGINE_RUST = "rust"
 
@@ -212,6 +218,19 @@ object PrefsStore {
     private val _prefetchStreamsOnSeason = MutableStateFlow(false)
     val prefetchStreamsOnSeason: StateFlow<Boolean> = _prefetchStreamsOnSeason.asStateFlow()
 
+    // Blur & animation StateFlows
+    private val _blurEnabled = MutableStateFlow(true)
+    val blurEnabled: StateFlow<Boolean> = _blurEnabled.asStateFlow()
+
+    private val _blurQuality = MutableStateFlow("High")
+    val blurQuality: StateFlow<String> = _blurQuality.asStateFlow()
+
+    private val _animationSpeedScale = MutableStateFlow(1.0f)
+    val animationSpeedScale: StateFlow<Float> = _animationSpeedScale.asStateFlow()
+
+    private val _reduceAnimations = MutableStateFlow(false)
+    val reduceAnimations: StateFlow<Boolean> = _reduceAnimations.asStateFlow()
+
 
     @Synchronized
     fun init(context: Context) {
@@ -269,6 +288,10 @@ object PrefsStore {
         _cacheTrailerHours.value = sp.getInt(KEY_CACHE_TRAILER_HOURS, 24).coerceIn(1, 168)
         _prefetchWifiOnly.value = sp.getBoolean(KEY_PREFETCH_WIFI_ONLY, true)
         _prefetchStreamsOnSeason.value = sp.getBoolean(KEY_PREFETCH_STREAMS_SEASON, false)
+        _blurEnabled.value = sp.getBoolean(KEY_BLUR_ENABLED, true)
+        _blurQuality.value = sp.getString(KEY_BLUR_QUALITY, "High") ?: "High"
+        _animationSpeedScale.value = sp.getFloat(KEY_ANIMATION_SPEED, 1.0f).coerceIn(0.1f, 3.0f)
+        _reduceAnimations.value = sp.getBoolean(KEY_REDUCE_ANIMATIONS, false)
 
         LocalSourcesStore.init(context.applicationContext)
     }
@@ -723,6 +746,37 @@ object PrefsStore {
         setCacheTrailerHours(24)
         setPrefetchWifiOnly(true)
         setPrefetchStreamsOnSeason(false)
+    }
+
+    // ─── Blur & Animation Settings ───
+    fun isBlurEnabled(): Boolean = _blurEnabled.value
+
+    fun setBlurEnabled(enabled: Boolean) {
+        _blurEnabled.value = enabled
+        prefs?.edit()?.putBoolean(KEY_BLUR_ENABLED, enabled)?.apply()
+    }
+
+    fun getBlurQuality(): String = _blurQuality.value
+
+    fun setBlurQuality(quality: String) {
+        val normalized = if (quality.equals("Low", ignoreCase = true)) "Low" else "High"
+        _blurQuality.value = normalized
+        prefs?.edit()?.putString(KEY_BLUR_QUALITY, normalized)?.apply()
+    }
+
+    fun getAnimationSpeedScale(): Float = _animationSpeedScale.value
+
+    fun setAnimationSpeedScale(scale: Float) {
+        val clamped = scale.coerceIn(0.1f, 3.0f)
+        _animationSpeedScale.value = clamped
+        prefs?.edit()?.putFloat(KEY_ANIMATION_SPEED, clamped)?.apply()
+    }
+
+    fun isReduceAnimations(): Boolean = _reduceAnimations.value
+
+    fun setReduceAnimations(reduce: Boolean) {
+        _reduceAnimations.value = reduce
+        prefs?.edit()?.putBoolean(KEY_REDUCE_ANIMATIONS, reduce)?.apply()
     }
 
     fun getCatalogFreshTtlMs(addonCacheMaxAgeSec: Long? = null): Long {

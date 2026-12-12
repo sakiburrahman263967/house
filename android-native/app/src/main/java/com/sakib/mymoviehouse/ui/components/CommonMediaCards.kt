@@ -112,7 +112,7 @@ fun PosterGlassCard(
                         .align(Alignment.TopStart)
                         .padding(7.dp)
                         .clip(PillShape)
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(Color.Black)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -131,7 +131,7 @@ fun PosterGlassCard(
                             .align(Alignment.TopEnd)
                             .padding(7.dp)
                             .clip(PillShape)
-                            .background(Color.Black.copy(alpha = 0.7f))
+                            .background(Color.Black)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(
@@ -324,7 +324,7 @@ fun LandscapePlatformCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(PillShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(Color.Black)
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     val badgeText = when {
@@ -342,7 +342,7 @@ fun LandscapePlatformCard(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .clip(PillShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .background(Color.Black)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(
