@@ -5,9 +5,9 @@ permissions:
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "perf/release-build" ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "perf/release-build" ]
 
 jobs:
   build:
@@ -69,47 +69,70 @@ jobs:
         cargo ndk --version
 
     - name: Run Rust Downloader Crate Tests
-      run: |
-        cd android-native/rust
-        cargo test --workspace
+      run: cargo test --workspace
+      working-directory: android-native/rust
 
     - name: Grant execute permission for gradlew
-      run: |
-        cd android-native
-        chmod +x gradlew
+      run: chmod +x android-native/gradlew
 
     - name: Run Unit Tests
-      run: |
-        cd android-native
-        ./gradlew testDebugUnitTest --no-daemon -PrustEnabled=true
+      run: ./gradlew testDebugUnitTest --no-daemon -PrustEnabled=true
+      working-directory: android-native
 
-    - name: Build Debug APK
+    - name: Prepare release signing keystore
+      if: github.event_name == 'push'
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       run: |
-        cd android-native
-        ./gradlew assembleDebug --no-daemon -PrustEnabled=true
+        test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing secret ANDROID_KEYSTORE_BASE64"; exit 1; }
+        test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing secret ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+        test -n "$ANDROID_KEY_ALIAS" || { echo "Missing secret ANDROID_KEY_ALIAS"; exit 1; }
+        test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing secret ANDROID_KEY_PASSWORD"; exit 1; }
+        printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+        test -s "$RUNNER_TEMP/release.keystore"
 
-    - name: Upload Debug APK Artifact
+    - name: Build signed release APKs
+      if: github.event_name == 'push'
+      env:
+        ORG_GRADLE_PROJECT_releaseStoreFile: ${{ runner.temp }}/release.keystore
+        ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
+        ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      run: ./gradlew assembleRelease --no-daemon -PrustEnabled=true
+      working-directory: android-native
+
+    - name: Upload release APKs to workflow artifacts
+      if: github.event_name == 'push'
       uses: actions/upload-artifact@v4
       with:
-        name: debug-apk
-        path: android-native/app/build/outputs/apk/debug/*.apk
+        name: release-apks
+        path: |
+          android-native/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          android-native/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+        if-no-files-found: error
 
-    - name: Create GitHub Release with direct APKs
-      if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    - name: Create GitHub Release with signed APKs
+      if: success() && github.event_name == 'push' && github.ref == 'refs/heads/perf/release-build'
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: v1.0.${{ github.run_number }}
-        name: "My Movie House v1.0.${{ github.run_number }}"
+        tag_name: v2.0.${{ github.run_number }}
+        target_commitish: ${{ github.sha }}
+        name: "My Movie House v2.0.${{ github.run_number }}"
         draft: false
         prerelease: false
         token: ${{ secrets.GITHUB_TOKEN }}
         files: |
-          android-native/app/build/outputs/apk/debug/*.apk
+          android-native/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          android-native/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+        fail_on_unmatched_files: true
         body: |
-          Debug APK build (ABI splits; NOT a universal APK; not a ZIP).
+          Optimized, signed release APKs (ABI splits; not a universal APK).
 
-          Pick ONE file matching your phone:
-          - app-arm64-v8a-debug.apk  -> modern 64-bit phones (most current Android phones)
-          - app-armeabi-v7a-debug.apk -> older 32-bit phones
+          Choose the APK matching your device:
+          - app-arm64-v8a-release.apk: most current Android phones
+          - app-armeabi-v7a-release.apk: older 32-bit phones
 
-          Tap the .apk asset below to download it directly (not a ZIP). You may need to allow "install unknown apps".
+          Enable installation from this source if Android prompts you.

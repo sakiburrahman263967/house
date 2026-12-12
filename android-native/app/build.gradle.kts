@@ -46,8 +46,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = providers.gradleProperty("releaseStoreFile").orNull?.let { file(it) }
+            storePassword = providers.gradleProperty("releaseStorePassword").orNull
+            keyAlias = providers.gradleProperty("releaseKeyAlias").orNull
+            keyPassword = providers.gradleProperty("releaseKeyPassword").orNull
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
