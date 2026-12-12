@@ -46,9 +46,20 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = providers.gradleProperty("releaseStoreFile").orNull?.let { file(it) }
+            storePassword = providers.gradleProperty("releaseStorePassword").orNull
+            keyAlias = providers.gradleProperty("releaseKeyAlias").orNull
+            keyPassword = providers.gradleProperty("releaseKeyPassword").orNull
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -66,7 +77,7 @@ android {
             isReturnDefaultValues = true
         }
     }
-    composeOptions { kotlinCompilerExtensionVersion = "1.5.10" }
+    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -164,7 +175,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.8.2")
 
     // Jetpack Compose (MVVM UI)
-    implementation(platform("androidx.compose:compose-bom:2024.02.00"))
+    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -184,13 +195,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("io.coil-kt:coil-compose:2.6.0")
 
-    // ---- Local Playback Engines: AndroidX Media3 (ExoPlayer) + LibVLC ----
-    implementation("androidx.media3:media3-exoplayer:1.3.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
-    implementation("androidx.media3:media3-ui:1.3.1")
-    implementation("androidx.media3:media3-common:1.3.1")
-    implementation("androidx.media3:media3-datasource:1.3.1")
-    implementation("androidx.media3:media3-extractor:1.3.1")
+    // ---- Local Playback Engine: LibVLC (unified single engine) ----
     implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // ---- Room Database (Segmented Resumable Downloads) ----
