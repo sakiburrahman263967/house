@@ -911,9 +911,21 @@ object LocalSourcesStore {
         val raw = prefs?.getString(KEY_IPTV_CHANNELS_BY_PL, null) ?: return emptyMap()
         return runCatching {
             val type = object : TypeToken<Map<String, List<IptvChannel>>>() {}.type
-            gson.fromJson<Map<String, List<IptvChannel>>>(raw, type) ?: emptyMap()
+            gson.fromJson<Map<String, List<IptvChannel>>>(raw, type)
+                ?.mapValues { (_, channels) -> sanitizeCachedIptvChannels(channels) }
+                ?: emptyMap()
         }.getOrDefault(emptyMap())
     }
+
+    private fun sanitizeCachedIptvChannels(channels: List<IptvChannel>?): List<IptvChannel> =
+        channels.orEmpty().filterNotNull().map { channel ->
+            channel.copy(
+                id = channel.id.orEmpty(),
+                name = channel.name.orEmpty(),
+                url = channel.url.orEmpty(),
+                headers = channel.headers.orEmpty(),
+            )
+        }
 
     private fun saveCachedChannelsMap(map: Map<String, List<IptvChannel>>) {
         prefs?.edit()?.putString(KEY_IPTV_CHANNELS_BY_PL, gson.toJson(map))?.apply()
@@ -956,7 +968,7 @@ object LocalSourcesStore {
         val raw = prefs?.getString(KEY_IPTV_CHANNELS, null) ?: return emptyList()
         return try {
             val type = object : TypeToken<List<IptvChannel>>() {}.type
-            gson.fromJson<List<IptvChannel>>(raw, type) ?: emptyList()
+            sanitizeCachedIptvChannels(gson.fromJson<List<IptvChannel>>(raw, type))
         } catch (_: Exception) {
             emptyList()
         }
