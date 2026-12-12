@@ -1066,11 +1066,15 @@ class StremioAddonClient {
         )
 
         fun isPromoStubMeta(meta: Meta): Boolean {
+            val idLower = meta.id.trim().lowercase(java.util.Locale.US)
             val title = listOfNotNull(meta.name, meta.title).joinToString(" ").trim()
             val desc = meta.description.orEmpty().trim()
-            val hay = "$title $desc".lowercase(java.util.Locale.US)
+            val hay = "$idLower $title $desc".lowercase(java.util.Locale.US)
             if (hay.isBlank()) return true
             if (title.equals("Untitled", ignoreCase = true) && meta.safeVideos.isEmpty() && desc.isBlank()) {
+                return true
+            }
+            if (idLower.contains("onboarding") || idLower.startsWith("bingecat")) {
                 return true
             }
             val promoPhrases = listOf(
@@ -1093,6 +1097,11 @@ class StremioAddonClient {
                 "addon is not configured",
                 "no metadata found",
                 "please configure",
+                "bingecat",
+                "moafew",
+                "ai assistant",
+                "ai-generated movie",
+                "personalized for you",
             )
             val looksPromo = promoPhrases.any { hay.contains(it) }
             val hasRealContent = meta.safeVideos.isNotEmpty() ||

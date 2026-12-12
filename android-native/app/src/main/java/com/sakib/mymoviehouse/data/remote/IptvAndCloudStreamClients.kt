@@ -511,8 +511,8 @@ class CloudStreamClient {
 
     fun normalizeRepoUrl(rawUrl: String): String {
         var url = rawUrl.trim()
-            .replace(Regex("^(?:cloudstreamrepo|csrepo|cloudstream|cs3)://", RegexOption.IGNORE_CASE), "https://")
-            .replace(Regex("^https?://cs\\.repo/\\??", RegexOption.IGNORE_CASE), "https://")
+            .replace(Regex("^(?:cloudstreamrepo|csrepo|cloudstream|cs3)://(?:https?://)?", RegexOption.IGNORE_CASE), "https://")
+            .replace(Regex("^https?://cs\\.repo/\\??", RegexOption.IGNORE_CASE), "")
             .replace(Regex("/manifest\\.json$", RegexOption.IGNORE_CASE), "")
             .trimEnd('/')
 

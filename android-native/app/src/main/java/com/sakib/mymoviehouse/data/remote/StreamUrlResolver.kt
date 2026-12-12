@@ -80,7 +80,9 @@ object StreamUrlResolver {
     private val embedHostHints = listOf(
         "/embed/", "embed.", "player.", "vidsrc", "autoembed", "2embed", "superembed",
         "moviesapi", "multiembed", "smashystream", "vidplay", "filemoon", "streamwish",
-        "doodstream", "dood.", "voe.sx", "mixdrop", "streamtape", "upstream", "film1k.xyz"
+        "doodstream", "dood.", "voe.sx", "mixdrop", "streamtape", "upstream", "film1k.xyz",
+        "lulustream", "vidhide", "dropload", "filelions", "vidmoly", "uqload",
+        "streamsb", "sbplay", "hglink", "earnvids", "goodstream"
     )
 
     fun isInspectableStream(stream: Stream): Boolean {

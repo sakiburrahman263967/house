@@ -476,10 +476,17 @@ object YouTubioClient {
             }
 
             // If target year is known and candidate title specifies a release year, enforce year proximity
+            // Classic/ongoing series (e.g. The Simpsons 1989 -> Season 36 2024) legitimately have newer season trailers.
             if (targetYearInt != null) {
                 val candYears = yearRegex.findAll(name).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
                 if (candYears.isNotEmpty()) {
-                    val maxAllowedYear = if (isSeriesSeasonQuery) targetYearInt + 10 else targetYearInt + 2
+                    val looksLikeSeriesSeason = isSeriesSeasonQuery ||
+                        Regex("\\b(?:season\\s*\\d+|series\\s*\\d+|s\\d{1,2})\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)
+                    val maxAllowedYear = if (looksLikeSeriesSeason) {
+                        maxOf(targetYearInt + 60, 2030)
+                    } else {
+                        targetYearInt + 2
+                    }
                     val minAllowedYear = targetYearInt - 1
                     val yearOk = candYears.any { y -> y in minAllowedYear..maxAllowedYear }
                     if (!yearOk) return@filter false
