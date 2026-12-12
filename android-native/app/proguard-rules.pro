@@ -1,27 +1,20 @@
-# LibVLC uses JNI/native entry points in these public API classes.
--keep class org.videolan.libvlc.LibVLC { *; }
--keep class org.videolan.libvlc.Media { *; }
--keep class org.videolan.libvlc.MediaPlayer { *; }
--keep class org.videolan.libvlc.util.VLCVideoLayout { *; }
+# LibVLC
+-keep class org.videolan.libvlc.** { *; }
+-keep class org.videolan.libvlc.util.** { *; }
 
-# UniFFI generated API and JNA callback/structure machinery depend on stable names.
--keep class uniffi.mmh_downloader.** { *; }
--keep class com.sun.jna.Native { *; }
--keep class com.sun.jna.Pointer { *; }
--keep class com.sun.jna.Structure { *; }
--keep class com.sun.jna.Callback { *; }
--keep class com.sun.jna.Library { *; }
--keep class com.sun.jna.Function { *; }
--keep class com.sun.jna.Memory { *; }
--keep class com.sun.jna.NativeLibrary { *; }
--keep class com.sun.jna.CallbackReference { *; }
+# Rust/UniFFI bindings
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.sakib.mymoviehouse.download.RustEngineBridge { *; }
+-keep class com.sakib.mymoviehouse.download.PlatformRustEngineBridge { *; }
 
-# Gson reflects over model fields; retain generic signatures and field names.
--keepattributes Signature,RuntimeVisibleAnnotations,AnnotationDefault
--keepclassmembers class com.sakib.mymoviehouse.data.model.** { <fields>; }
+# Gson models
+-keep class com.sakib.mymoviehouse.data.model.** { *; }
+-keep class com.sakib.mymoviehouse.data.remote.** { *; }
 
-# Preserve the app's Coil ImageLoaderFactory implementation and factory method.
--keep class com.sakib.mymoviehouse.MyMovieHouseApplication {
-    public <init>();
-    public coil.ImageLoader newImageLoader();
-}
+# Coil
+-keep class coil.** { *; }
+-dontwarn coil.**
+
+# Keep all data classes
+-keep class kotlin.Metadata { *; }

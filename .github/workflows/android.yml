@@ -79,28 +79,8 @@ jobs:
       run: ./gradlew testDebugUnitTest --no-daemon -PrustEnabled=true
       working-directory: android-native
 
-    - name: Prepare release signing keystore
+    - name: Build debug-keystore-signed release APKs
       if: github.event_name == 'push'
-      env:
-        ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      run: |
-        test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing secret ANDROID_KEYSTORE_BASE64"; exit 1; }
-        test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing secret ANDROID_KEYSTORE_PASSWORD"; exit 1; }
-        test -n "$ANDROID_KEY_ALIAS" || { echo "Missing secret ANDROID_KEY_ALIAS"; exit 1; }
-        test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing secret ANDROID_KEY_PASSWORD"; exit 1; }
-        printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-        test -s "$RUNNER_TEMP/release.keystore"
-
-    - name: Build signed release APKs
-      if: github.event_name == 'push'
-      env:
-        ORG_GRADLE_PROJECT_releaseStoreFile: ${{ runner.temp }}/release.keystore
-        ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
-        ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
       run: ./gradlew assembleRelease --no-daemon -PrustEnabled=true
       working-directory: android-native
 
@@ -114,7 +94,7 @@ jobs:
           android-native/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
         if-no-files-found: error
 
-    - name: Create GitHub Release with signed APKs
+    - name: Create GitHub Release with debug-keystore-signed APKs
       if: success() && github.event_name == 'push' && github.ref == 'refs/heads/perf/release-build'
       uses: softprops/action-gh-release@v2
       with:
@@ -129,7 +109,7 @@ jobs:
           android-native/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
         fail_on_unmatched_files: true
         body: |
-          Optimized, signed release APKs (ABI splits; not a universal APK).
+          Optimized release APKs signed with the Android debug keystore (ABI splits; not a universal APK). These are suitable for testing, not production signing.
 
           Choose the APK matching your device:
           - app-arm64-v8a-release.apk: most current Android phones
