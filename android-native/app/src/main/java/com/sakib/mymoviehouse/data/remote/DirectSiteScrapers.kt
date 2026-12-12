@@ -929,6 +929,34 @@ object DirectSiteScrapers {
         val errorReason: String? = null,
     )
 
+    suspend fun extractStreamsForUrl(url: String, title: String = ""): List<Stream> {
+        val clean = url.trim()
+        if (!clean.startsWith("http", ignoreCase = true)) return emptyList()
+        val encoded = Base64.encodeToString(
+            clean.toByteArray(StandardCharsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        val syntheticId = when {
+            clean.contains("txnhh.com", true) || clean.contains("xnxx.com", true) -> "cs:xnxx:$encoded"
+            clean.contains("xvideos.com", true) -> "cs:xvideos:$encoded"
+            clean.contains("film1k", true) -> "cs:film1k:$encoded"
+            clean.contains("aznude", true) -> "cs:aznude:$encoded"
+            clean.contains("jav.guru", true) -> "cs:jav:$encoded"
+            clean.contains("eporner.com", true) -> "cs:eporner:$encoded"
+            else -> return emptyList()
+        }
+        if (title.isNotBlank() && !customMetaCache.containsKey(syntheticId)) {
+            customMetaCache[syntheticId] = Meta(
+                id = syntheticId,
+                name = title,
+                title = title,
+                type = "movie",
+                href = clean,
+            )
+        }
+        return getCustomStreamsDetailed(syntheticId).streams
+    }
+
     suspend fun getCustomStreams(id: String): List<Stream> = getCustomStreamsDetailed(id).streams
 
     suspend fun getCustomStreamsDetailed(id: String): CustomStreamsResult {

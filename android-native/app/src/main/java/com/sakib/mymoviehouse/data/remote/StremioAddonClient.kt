@@ -793,8 +793,13 @@ class StremioAddonClient {
         onStreamsBatch: (suspend (List<Stream>) -> Unit)? = null,
         forceRefresh: Boolean = false,
         isPrefetch: Boolean = false,
+        allowAdultAddons: Boolean = false,
     ): List<Stream> = supervisorScope {
-        val enabledAddons = addons.filter { it.enabled && !it.id.equals("cinemeta", ignoreCase = true) }
+        val enabledAddons = addons.filter {
+            it.enabled &&
+                !it.id.equals("cinemeta", ignoreCase = true) &&
+                (allowAdultAddons || !isLikelyAdultAddon(it))
+        }
         val encodedId = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name()).replace("%3A", ":")
 
         enabledAddons.map { addon ->
@@ -1059,5 +1064,41 @@ class StremioAddonClient {
             "adult",
             "porn",
         )
+
+        fun isPromoStubMeta(meta: Meta): Boolean {
+            val title = listOfNotNull(meta.name, meta.title).joinToString(" ").trim()
+            val desc = meta.description.orEmpty().trim()
+            val hay = "$title $desc".lowercase(java.util.Locale.US)
+            if (hay.isBlank()) return true
+            if (title.equals("Untitled", ignoreCase = true) && meta.safeVideos.isEmpty() && desc.isBlank()) {
+                return true
+            }
+            val promoPhrases = listOf(
+                "install ",
+                "configure ",
+                "configure addon",
+                "open addon settings",
+                "api key required",
+                "invalid api key",
+                "debrid",
+                "real-debrid",
+                "alldebrid",
+                "premiumize",
+                "buy premium",
+                "subscribe to",
+                "patreon.com",
+                "buymeacoffee",
+                "ko-fi.com",
+                "not configured",
+                "addon is not configured",
+                "no metadata found",
+                "please configure",
+            )
+            val looksPromo = promoPhrases.any { hay.contains(it) }
+            val hasRealContent = meta.safeVideos.isNotEmpty() ||
+                meta.safeCast.isNotEmpty() ||
+                (!meta.poster.isNullOrBlank() && desc.length > 40 && !looksPromo)
+            return looksPromo && !hasRealContent
+        }
     }
 }

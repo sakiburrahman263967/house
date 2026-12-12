@@ -372,7 +372,7 @@ object MovieBoxDramachiClient {
         }
 
         val ranked = allStreams
-            .distinctBy { it.url.substringBefore('?').ifBlank { "${it.name}|${it.quality}" } }
+            .distinctBy { it.url?.substringBefore('?').orEmpty().ifBlank { "${it.name}|${it.quality}" } }
             .sortedWith(
                 compareByDescending<Stream> {
                     Regex("(\\d{3,4})").find(it.quality.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0

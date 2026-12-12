@@ -32,9 +32,14 @@ import com.sakib.mymoviehouse.data.model.SaveConfigResponse
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
+import android.content.Context
+import android.net.Uri
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.remote.CloudStreamClient
+import com.sakib.mymoviehouse.data.remote.CloudStreamVotingApi
 import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
+import com.sakib.mymoviehouse.data.remote.Cs3BatchResult
+import com.sakib.mymoviehouse.data.remote.Cs3VoteResult
 import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
 import com.sakib.mymoviehouse.data.remote.EmbyAndBdixClient
 import com.sakib.mymoviehouse.data.remote.FourKhdHubClient
@@ -2088,14 +2093,62 @@ open class HomeRepository {
 
     fun toggleAddon(id: String): AddonInfo = StremioAddonManager.toggleAddon(id)
 
-    suspend fun loadCs3Plugin(plugin: CloudStreamPlugin): LoadedCs3PluginInfo =
-        CloudstreamPluginLoader.downloadAndLoadPlugin(plugin)
+    suspend fun loadCs3Plugin(plugin: CloudStreamPlugin, forceUpdate: Boolean = false): LoadedCs3PluginInfo =
+        CloudstreamPluginLoader.downloadAndLoadPlugin(plugin, forceUpdate = forceUpdate)
 
     fun unloadCs3Plugin(pluginKey: String) =
         CloudstreamPluginLoader.unloadPlugin(pluginKey)
 
     fun getLoadedCs3Keys(): Set<String> =
         CloudstreamPluginLoader.getLoadedPluginKeys()
+
+    fun getInstalledCs3Versions(): Map<String, Int> =
+        CloudstreamPluginLoader.getInstalledVersions()
+
+    fun getOutdatedCs3Keys(repos: List<CloudStreamRepo>): Set<String> =
+        CloudstreamPluginLoader.getOutdatedPluginKeys(repos)
+
+    fun getVotedCs3UrlsForRepos(repos: List<CloudStreamRepo>): Set<String> =
+        repos.asSequence()
+            .flatMap { it.plugins.asSequence() }
+            .mapNotNull { it.url?.takeIf { u -> u.startsWith("http", ignoreCase = true) } }
+            .filter { CloudStreamVotingApi.hasVoted(it) }
+            .toSet()
+
+    fun isJsDelivrMirrorEnabled(): Boolean =
+        LocalSourcesStore.isJsDelivrMirrorEnabled()
+
+    fun setJsDelivrMirrorEnabled(enabled: Boolean) =
+        LocalSourcesStore.setJsDelivrMirrorEnabled(enabled)
+
+    suspend fun updateAllOutdatedCs3(): Cs3BatchResult =
+        CloudstreamPluginLoader.updateOutdatedPlugins(LocalSourcesStore.getCloudStreamRepos())
+
+    suspend fun downloadMissingCs3InRepo(repoId: String): Cs3BatchResult {
+        val repo = LocalSourcesStore.getCloudStreamRepos().firstOrNull { it.id == repoId }
+            ?: return Cs3BatchResult(succeeded = 0, failed = 0, errors = listOf("Repository not found"))
+        return CloudstreamPluginLoader.downloadMissingPluginsInRepo(repo)
+    }
+
+    suspend fun importLocalCs3(context: Context, uri: Uri): LoadedCs3PluginInfo =
+        CloudstreamPluginLoader.importLocalCs3(context, uri)
+
+    fun clearCs3OatCache(context: Context): Int =
+        CloudstreamPluginLoader.clearAllOatAndDexCache(context)
+
+    suspend fun loadVotesForRepo(repo: CloudStreamRepo): Map<String, Int> {
+        val urls = repo.plugins
+            .mapNotNull { it.url?.takeIf { u -> u.startsWith("http", ignoreCase = true) } }
+            .distinct()
+        return CloudStreamVotingApi.fetchVotesFor(urls)
+    }
+
+    suspend fun voteForCs3Plugin(plugin: CloudStreamPlugin): Cs3VoteResult {
+        val url = plugin.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+            ?: return Cs3VoteResult(false, 0, "Only remote repository extensions support community voting.")
+        val isInstalled = CloudstreamPluginLoader.isPluginLoadedOrInstalled(plugin)
+        return CloudStreamVotingApi.vote(url, isPluginInstalled = isInstalled)
+    }
 
     // ─── Custom FTP & Emby Servers ───
     fun fetchFtpServers(): List<String> = LocalSourcesStore.getFtpServers()
@@ -2119,6 +2172,14 @@ open class HomeRepository {
         val hydrated = cloudStreamClient.hydrateReposIfNeeded(LocalSourcesStore.getCloudStreamRepos())
         return CloudStreamReposResponse(
             repos = hydrated,
+            masterEnabled = LocalSourcesStore.isCloudStreamMasterEnabled(),
+        )
+    }
+
+    suspend fun refreshCloudStreamRepos(): CloudStreamReposResponse {
+        val refreshed = cloudStreamClient.refreshRepos(LocalSourcesStore.getCloudStreamRepos())
+        return CloudStreamReposResponse(
+            repos = refreshed,
             masterEnabled = LocalSourcesStore.isCloudStreamMasterEnabled(),
         )
     }

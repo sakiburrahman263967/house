@@ -756,9 +756,11 @@ object DownloadManager {
         }
         val effectiveHls = isHls || cleanUrl.contains(".m3u8", ignoreCase = true)
         val cleanReferer = referer?.trim()?.takeIf { it.isNotBlank() }
-        val headersJson = if (cleanReferer != null) {
-            com.google.gson.Gson().toJson(mapOf("Referer" to cleanReferer))
-        } else ""
+        val headersMap = if (cleanReferer != null) {
+            mapOf("Referer" to cleanReferer)
+        } else {
+            emptyMap()
+        }
         val fallbackName = runCatching {
             android.net.Uri.parse(cleanUrl).lastPathSegment
                 ?.substringBefore('?')
@@ -769,7 +771,7 @@ object DownloadManager {
         val stream = ResolvedStream(
             playableUrl = cleanUrl,
             rawUrl = cleanUrl,
-            headersJson = headersJson,
+            headers = headersMap,
             preferLibVlc = effectiveHls || cleanUrl.contains(".mkv", ignoreCase = true),
             isHls = effectiveHls,
             serverLabel = if (effectiveHls) "Manual HLS URL" else "Manual URL",

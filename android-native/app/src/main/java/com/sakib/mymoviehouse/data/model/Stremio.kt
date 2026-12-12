@@ -477,9 +477,28 @@ data class CloudStreamPlugin(
     val language: String? = null,
     val tvTypes: List<String> = emptyList(),
     val enabled: Boolean = true,
+    val version: Int = 0,
+    val apiVersion: Int = 1,
+    val status: Int = 1,
+    val authors: List<String> = emptyList(),
+    val fileSize: Long? = null,
+    val fileHash: String? = null,
+    val description: String? = null,
 ) {
     val pluginKey: String get() = internalName?.takeIf { it.isNotBlank() } ?: name
 }
+
+data class InstalledCs3PluginMeta(
+    val pluginKey: String = "",
+    val internalName: String? = null,
+    val name: String = "",
+    val version: Int = 0,
+    val fileHash: String? = null,
+    val filePath: String = "",
+    val url: String? = null,
+    val updatedAt: Long = 0L,
+    val isLocal: Boolean = false,
+)
 
 data class CloudStreamRepo(
     val id: String = "",

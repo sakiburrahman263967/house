@@ -947,11 +947,12 @@ object CloudstreamPluginLoader {
             loaded.episodes.mapIndexed { idx, ep ->
                 val s = ep.season ?: 1
                 val e = ep.episode ?: (idx + 1)
-                com.sakib.mymoviehouse.data.model.VideoItem(
+                com.sakib.mymoviehouse.data.model.Video(
                     id = "$id:$s:$e",
                     title = ep.name ?: "Episode $e",
                     season = s,
                     episode = e,
+                    number = e,
                     thumbnail = ep.posterUrl ?: loaded.posterUrl,
                     overview = ep.description,
                 )

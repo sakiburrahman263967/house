@@ -1,0 +1,365 @@
+Skip to content
+sakiburrahman263967
+house
+Repository navigation
+Code
+Issues
+Pull requests
+Agents
+Actions
+Projects
+Security and quality
+Insights
+Settings
+Android CI/CD
+feat(data): add MovieBox and 4KHDHub data sources and clients #86
+All jobs
+Run details
+Annotations
+1 error and 1 warning
+build
+failed 3 minutes ago in 4m 58s
+Search logs
+1s
+2s
+0s
+28s
+0s
+10s
+0s
+6s
+1s
+1s
+37s
+0s
+3m 30s
+Run cd android-native
+Downloading https://services.gradle.org/distributions/gradle-8.5-bin.zip
+............10%.............20%............30%.............40%.............50%............60%.............70%.............80%............90%.............100%
+
+Welcome to Gradle 8.5!
+
+Here are the highlights of this release:
+ - Support for running on Java 21
+ - Faster first use with Kotlin DSL
+ - Improved error and warning messages
+
+For more details see https://docs.gradle.org/8.5/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.5/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+
+> Task :app:buildRustNdk
+    Building arm64-v8a (aarch64-linux-android)
+   Compiling serde v1.0.230
+   Compiling serde_core v1.0.230
+   Compiling serde_derive v1.0.230
+   Compiling find-msvc-tools v0.1.18
+   Compiling cc v1.14.0
+   Compiling mio v1.2.6
+   Compiling socket2 v0.6.7
+   Compiling ring v0.17.14
+   Compiling tokio v1.54.2
+   Compiling rustls v0.23.49
+   Compiling tracing-core v0.1.37
+   Compiling serde_json v1.0.157
+   Compiling tracing v0.1.44
+   Compiling memchr v2.8.4
+   Compiling bincode v1.3.3
+   Compiling toml v0.5.11
+   Compiling hyper v1.13.1
+   Compiling rustls-webpki v0.103.17
+   Compiling hyper-util v0.1.22
+   Compiling tower v0.5.3
+   Compiling camino v1.2.6
+   Compiling cargo-platform v0.1.9
+   Compiling semver v1.0.28
+   Compiling tower-http v0.6.11
+   Compiling tokio-util v0.7.20
+   Compiling uniffi_macros v0.28.3
+   Compiling tokio-rustls v0.26.6
+   Compiling serde_urlencoded v0.7.1
+   Compiling cargo_metadata v0.15.4
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.12.28
+   Compiling uniffi v0.28.3
+   Compiling mmh-downloader v0.1.0 (/home/runner/work/house/house/android-native/rust/mmh-downloader)
+    Finished `release` profile [optimized] target(s) in 29.72s
+    Building armeabi-v7a (armv7-linux-androideabi)
+   Compiling serde_core v1.0.230
+   Compiling socket2 v0.6.7
+   Compiling mio v1.2.6
+   Compiling ring v0.17.14
+   Compiling tokio v1.54.2
+   Compiling serde v1.0.230
+   Compiling tracing-core v0.1.37
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.157
+   Compiling memchr v2.8.4
+   Compiling cargo-platform v0.1.9
+   Compiling rustls v0.23.49
+   Compiling camino v1.2.6
+   Compiling semver v1.0.28
+   Compiling serde_urlencoded v0.7.1
+   Compiling rustls-webpki v0.103.17
+   Compiling hyper v1.13.1
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.22
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling tokio-util v0.7.20
+   Compiling cargo_metadata v0.15.4
+   Compiling reqwest v0.12.28
+   Compiling uniffi v0.28.3
+   Compiling mmh-downloader v0.1.0 (/home/runner/work/house/house/android-native/rust/mmh-downloader)
+    Finished `release` profile [optimized] target(s) in 24.64s
+     Copying libraries to /home/runner/work/house/house/android-native/app/build/rustJniLibs
+
+   Compiling serde_derive v1.0.230
+> Task :app:generateUniffiBindings
+   Compiling serde v1.0.230
+   Compiling basic-toml v0.1.10
+   Compiling toml v0.5.11
+   Compiling cargo-platform v0.1.9
+   Compiling cargo_metadata v0.15.4
+   Compiling askama_derive v0.12.5
+   Compiling uniffi_testing v0.28.3
+   Compiling bincode v1.3.3
+   Compiling uniffi_udl v0.28.3
+   Compiling uniffi_macros v0.28.3
+   Compiling askama v0.12.1
+   Compiling uniffi_bindgen v0.28.3
+   Compiling uniffi v0.28.3
+   Compiling uniffi-bindgen v0.1.0 (/home/runner/work/house/house/android-native/rust/uniffi-bindgen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.95s
+     Running `target/debug/uniffi-bindgen generate --library /home/runner/work/house/house/android-native/app/build/rustJniLibs/arm64-v8a/libmmh_downloader.so --language kotlin --out-dir /home/runner/work/house/house/android-native/app/build/generated/source/uniffi/main/java --no-format`
+
+> Task :app:preBuild
+> Task :app:preDebugBuild
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:javaPreCompileDebug
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :app:kspDebugKotlin
+> Task :app:compileDebugKotlin
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:11:42 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:749:47 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:752:55 Unresolved reference: InstalledCs3PluginMeta
+
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:753:39 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:757:49 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/local/LocalSourcesStore.kt:760:36 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:24:42 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:106:42 Overload resolution ambiguity: 
+public constructor File(p0: URI!) defined in java.io.File
+public constructor File(p0: String!) defined in java.io.File
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:120:62 Type mismatch: inferred type is Unit but Int was expected
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:120:73 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:124:43 Unresolved reference: filePath
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:124:87 Unresolved reference: filePath
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:127:20 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:128:20 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:128:44 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:129:55 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:130:63 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:138:26 Unresolved reference: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:177:30 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:186:30 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:191:55 Unresolved reference: it
+> Task :app:compileDebugKotlin FAILED
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:191:85 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:200:21 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:201:52 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:223:33 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:225:55 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:250:38 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:263:34 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:273:38 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:274:35 Unresolved reference: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:409:17 Unresolved reference: InstalledCs3PluginMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:473:49 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:473:79 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:510:26 Unresolved reference: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:547:40 Unresolved reference: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:693:21 Cannot find a parameter with this name: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:694:21 Cannot find a parameter with this name: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:695:21 Cannot find a parameter with this name: authors
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:696:21 Cannot find a parameter with this name: fileSize
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:697:21 Cannot find a parameter with this name: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:698:21 Cannot find a parameter with this name: description
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:747:24 Unresolved reference: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:950:51 Unresolved reference: VideoItem
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:961:33 Unresolved reference: season
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/CloudstreamPluginLoader.kt:982:22 Type mismatch: inferred type is List<Unit> but List<Video> was expected
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:754:17 Cannot find a parameter with this name: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:755:17 Cannot find a parameter with this name: apiVersion
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:756:17 Cannot find a parameter with this name: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:757:17 Cannot find a parameter with this name: authors
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:758:17 Cannot find a parameter with this name: fileSize
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:759:17 Cannot find a parameter with this name: fileHash
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/IptvAndCloudStreamClients.kt:760:17 Cannot find a parameter with this name: description
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/MovieBoxDramachiClient.kt:375:33 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type String?
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/StremioAddonManager.kt:262:53 Unresolved reference: isPromoStubMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/StremioAddonManager.kt:283:46 Type mismatch: inferred type is Unit but Boolean was expected
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/StremioAddonManager.kt:283:77 Unresolved reference: isPromoStubMeta
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/data/remote/StremioAddonManager.kt:421:9 Cannot find a parameter with this name: allowAdultAddons
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadManager.kt:772:13 Cannot find a parameter with this name: headersJson
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:602:36 Unresolved reference: extractStreamsForUrl
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:603:61 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:604:31 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:604:49 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:606:56 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:606:68 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/download/DownloadService.kt:607:48 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:468:31 Unresolved reference: description
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1049:51 Unresolved reference: status
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1055:27 Unresolved reference: fileSize
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1055:46 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1055:63 Cannot infer a type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1099:51 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1099:71 Unresolved reference: version
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1113:32 Unresolved reference: authors
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1114:36 Unresolved reference: authors
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1173:35 Unresolved reference: description
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/AddonsScreen.kt:1173:57 Unresolved reference: it
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/CleanEmbedWebView.kt:78:38 Unresolved reference: palette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:92:34 Unresolved reference: PlayerPalette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:134:38 Unresolved reference: palette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:246:18 None of the following functions can be called with the arguments supplied: 
+public constructor BorderStroke(width: Dp, brush: Brush) defined in androidx.compose.foundation.BorderStroke
+public fun BorderStroke(width: Dp, color: Color): BorderStroke defined in androidx.compose.foundation
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:303:33 None of the following functions can be called with the arguments supplied: 
+public fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+public fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:331:38 None of the following functions can be called with the arguments supplied: 
+public fun Modifier.background(brush: Brush, shape: Shape = ..., alpha: Float = ...): Modifier defined in androidx.compose.foundation
+public fun Modifier.background(color: Color, shape: Shape = ...): Modifier defined in androidx.compose.foundation
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:351:37 None of the following functions can be called with the arguments supplied: 
+public fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+public fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:732:29 Cannot find a parameter with this name: onClick
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:745:38 None of the following functions can be called with the arguments supplied: 
+public constructor BorderStroke(width: Dp, brush: Brush) defined in androidx.compose.foundation.BorderStroke
+public fun BorderStroke(width: Dp, color: Color): BorderStroke defined in androidx.compose.foundation
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:763:33 None of the following functions can be called with the arguments supplied: 
+public fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+public fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:776:29 Cannot find a parameter with this name: onClick
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:783:29 Cannot find a parameter with this name: enabled
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:800:33 None of the following functions can be called with the arguments supplied: 
+public fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+public fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:823:14 Unresolved reference: PlayerPalette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:863:14 Unresolved reference: PlayerPalette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:910:14 Unresolved reference: PlayerPalette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:948:9 Cannot find a parameter with this name: onClick
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:1053:34 None of the following functions can be called with the arguments supplied: 
+public fun Modifier.background(brush: Brush, shape: Shape = ..., alpha: Float = ...): Modifier defined in androidx.compose.foundation
+public fun Modifier.background(color: Color, shape: Shape = ...): Modifier defined in androidx.compose.foundation
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:1058:29 None of the following functions can be called with the arguments supplied: 
+public fun Text(text: AnnotatedString, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., inlineContent: Map<String, InlineTextContent> = ..., onTextLayout: (TextLayoutResult) -> Unit = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+public fun Text(text: String, modifier: Modifier = ..., color: Color = ..., fontSize: TextUnit = ..., fontStyle: FontStyle? = ..., fontWeight: FontWeight? = ..., fontFamily: FontFamily? = ..., letterSpacing: TextUnit = ..., textDecoration: TextDecoration? = ..., textAlign: TextAlign? = ..., lineHeight: TextUnit = ..., overflow: TextOverflow = ..., softWrap: Boolean = ..., maxLines: Int = ..., minLines: Int = ..., onTextLayout: ((TextLayoutResult) -> Unit)? = ..., style: TextStyle = ...): Unit defined in androidx.compose.material3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/ui/components/ResourceStreamsBox.kt:1338:14 Unresolved reference: PlayerPalette
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:117:52 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:130:44 Unresolved reference: getVotedCs3UrlsForRepos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:131:50 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:134:56 Unresolved reference: isJsDelivrMirrorEnabled
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:361:44 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:366:42 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:428:38 Unresolved reference: refreshCloudStreamRepos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:430:56 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:433:39 Unresolved reference: repos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:434:54 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:434:77 Unresolved reference: repos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:437:33 Unresolved reference: repos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:441:48 Unresolved reference: getVotedCs3UrlsForRepos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:441:76 Unresolved reference: repos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:442:58 Unresolved reference: repos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:457:32 Unresolved reference: isJsDelivrMirrorEnabled
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:458:20 Unresolved reference: setJsDelivrMirrorEnabled
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:471:48 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:474:46 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:492:57 Cannot find a parameter with this name: forceUpdate
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:494:48 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:498:46 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:519:34 Unresolved reference: updateAllOutdatedCs3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:521:48 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:525:46 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:545:34 Unresolved reference: downloadMissingCs3InRepo
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:547:48 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:551:46 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:571:35 Unresolved reference: importLocalCs3
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:574:48 Unresolved reference: getInstalledCs3Versions
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:579:46 Unresolved reference: getOutdatedCs3Keys
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:598:68 Unresolved reference: clearCs3OatCache
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:600:45 Unresolved reference. None of the following candidates is applicable because of receiver type mismatch: 
+public fun String.compareTo(other: String, ignoreCase: Boolean = ...): Int defined in kotlin.text
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:612:50 Unresolved reference: loadVotesForRepo
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:614:58 None of the following functions can be called with the arguments supplied: 
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Array<out Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pair: Pair<TypeVariable(K), TypeVariable(V)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Iterable<Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(map: Map<out TypeVariable(K), TypeVariable(V)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Sequence<Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:615:40 Unresolved reference: getVotedCs3UrlsForRepos
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:631:37 Unresolved reference: voteForCs3Plugin
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:634:58 None of the following functions can be called with the arguments supplied: 
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Array<out Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pair: Pair<TypeVariable(K), TypeVariable(V)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Iterable<Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(map: Map<out TypeVariable(K), TypeVariable(V)>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+public operator fun <K, V> Map<out TypeVariable(K), TypeVariable(V)>.plus(pairs: Sequence<Pair<TypeVariable(K), TypeVariable(V)>>): Map<TypeVariable(K), TypeVariable(V)> defined in kotlin.collections
+e: file:///home/runner/work/house/house/android-native/app/src/main/java/com/sakib/mymoviehouse/viewmodel/AddonsViewModel.kt:635:40 Unresolved reference: getVotedCs3UrlsForRepos
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+20 actionable tasks: 20 executed
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 3m 29s
+Error: Process completed with exit code 1.
+0s
+0s
+0s
+0s
+0s
+0s
+0s
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+Terms
+Privacy
+Security
+Status
+Community
+Docs
+Contact
+Manage cookies
+Do not share my personal information
+ Login with GitHub
