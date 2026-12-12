@@ -32,7 +32,7 @@ class AdultCatalogPolicyTest {
         sampleCatalog("cloudstream-xhamster", "XHamster (18+)", "cs_xhamster"),
         sampleCatalog("cloudstream-xnxx", "XNXX (18+)", "cs_xnxx"),
         sampleCatalog("cloudstream-aznude", "AzNude (18+)", "cs_aznude", pluginName = "AzNude"),
-        sampleCatalog("cloudstream-aznude-repo", "AzNude (18+)", "cs_aznude_repo", pluginName = "AzNude"),
+        sampleCatalog("cloudstream-aznude", "AzNude Trending (18+)", "cs_aznude_trending", pluginName = "AzNude"),
         sampleCatalog("cloudstream-film1k", "Film1K (18+)", "cs_film1k", pluginName = "Film1K"),
     )
 
@@ -42,7 +42,7 @@ class AdultCatalogPolicyTest {
 
         assertEquals(8, featured.size)
         assertEquals(
-            listOf("cs_film1k", "cs_aznude", "cs_aznude_repo", "cs_xnxx", "cs_xhamster", "cs_pornhub", "cs_javporn", "cs_hentai"),
+            listOf("cs_film1k", "cs_aznude", "cs_aznude_trending", "cs_xnxx", "cs_xhamster", "cs_pornhub", "cs_javporn", "cs_hentai"),
             featured.map { it.id },
         )
     }
@@ -73,12 +73,35 @@ class AdultCatalogPolicyTest {
     }
 
     @Test
+    fun featuredCatalogs_singleAzNudeFillsDailySlotOnly() {
+        val defs = listOf(
+            sampleCatalog("cloudstream-aznude", "AzNude (18+)", "cs_aznude"),
+            sampleCatalog("cloudstream-xnxx", "XNXX (18+)", "cs_xnxx"),
+        )
+
+        val featured = AdultCatalogPolicy.featuredCatalogs(defs)
+
+        assertEquals(listOf("cs_aznude", "cs_xnxx"), featured.map { it.id })
+    }
+
+    @Test
+    fun azNudeRowTitle_dailyVsTrending() {
+        val daily = sampleCatalog("cloudstream-aznude", "AzNude (18+)", "cs_aznude")
+        val trending = sampleCatalog("cloudstream-aznude", "AzNude Trending (18+)", "cs_aznude_trending")
+        val other = sampleCatalog("cloudstream-xnxx", "XNXX (18+)", "cs_xnxx")
+
+        assertEquals("Videos Added on 30 November 2026", AdultCatalogPolicy.azNudeRowTitle(daily, "30 November 2026"))
+        assertEquals("AzNude Trending (18+)", AdultCatalogPolicy.azNudeRowTitle(trending, "30 November 2026"))
+        assertEquals("XNXX (18+)", AdultCatalogPolicy.azNudeRowTitle(other, "30 November 2026"))
+    }
+
+    @Test
     fun sortPinnedFirst_keepsCuratedFirstThenRest() {
         val sorted = AdultCatalogPolicy.sortPinnedFirst(fullDefs())
 
         assertEquals(10, sorted.size)
         assertEquals("cs_film1k", sorted[0].id)
-        assertEquals(setOf("cs_aznude", "cs_aznude_repo"), sorted.subList(1, 3).map { it.id }.toSet())
+        assertEquals(listOf("cs_aznude", "cs_aznude_trending"), sorted.subList(1, 3).map { it.id })
         assertEquals("cs_xnxx", sorted[3].id)
         assertEquals("cs_xhamster", sorted[4].id)
         assertEquals("cs_pornhub", sorted[5].id)

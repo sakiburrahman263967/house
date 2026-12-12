@@ -256,8 +256,8 @@ object DirectSiteScrapers {
             sec == "trending" -> "https://www.aznude.com/browse/movies/trending/$p.html"
             sec == "celebs" || sec == "actresses" || cLetter.isNotBlank() ->
                 "https://www.aznude.com/browse/celebs/${cLetter.ifBlank { "updated" }}/$p.html"
-            p > 1 -> "https://www.aznude.com/browse/videos/recent/$p.html"
-            else -> "https://www.aznude.com/"
+            // "recent" (and the default home feed) = daily-added videos, paginated
+            else -> "https://www.aznude.com/browse/videos/recent/$p.html"
         }
 
         val html = HttpClients.getString(

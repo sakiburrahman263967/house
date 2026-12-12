@@ -25,6 +25,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -447,10 +450,11 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         defs: List<Catalog>,
         homeMap: Map<String, Catalog>,
     ): List<Catalog> = coroutineScope {
+        val todayLabel = SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date())
         defs.map { def ->
             async {
                 val cached = homeMap[def.catalogKey]
-                if (cached != null && cached.safeItems.isNotEmpty()) {
+                val hydrated = if (cached != null && cached.safeItems.isNotEmpty()) {
                     cached
                 } else {
                     val addonId = def.addonId.orEmpty()
@@ -460,6 +464,10 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     } else emptyList()
                     def.copy(items = items)
                 }
+                // AzNude rows get section titles: 1st = "Videos Added on <today>",
+                // 2nd = "AzNude Trending (18+)". Other rows keep their own name.
+                val title = AdultCatalogPolicy.azNudeRowTitle(hydrated, todayLabel)
+                if (title != hydrated.name) hydrated.copy(name = title) else hydrated
             }
         }.awaitAll().filter { it.safeItems.isNotEmpty() }
     }

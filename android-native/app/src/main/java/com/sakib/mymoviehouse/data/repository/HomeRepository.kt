@@ -231,6 +231,18 @@ open class HomeRepository {
                 name = "AzNude (18+)",
                 genres = listOf("Adult"),
             ),
+            Catalog(
+                addonId = "cloudstream-aznude",
+                addonName = "[CloudStream] AzNude",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "AzNude",
+                sourceType = "cloudstream",
+                id = "cs_aznude_trending",
+                type = "movie",
+                name = "AzNude Trending (18+)",
+                genres = listOf("Adult"),
+            ),
         )
 
         (builtInAdultDefs + repoDefs).distinctBy { it.catalogKey }
@@ -318,6 +330,16 @@ open class HomeRepository {
                     val targetKey = addonId.removePrefix("cloudstream-").ifBlank {
                         catalogId.removePrefix("cs_").removeSuffix("_series")
                     }
+                    // AzNude Trending row (cs_aznude_trending) must load the trending
+                    // section, not the daily "recent" feed of the 1st AzNude row.
+                    val effectiveExtra = if (
+                        catalogId.equals("cs_aznude_trending", ignoreCase = true) &&
+                        !extra.containsKey("section") && !extra.containsKey("type")
+                    ) {
+                        extra + ("section" to "trending")
+                    } else {
+                        extra
+                    }
                     val repos = LocalSourcesStore.getCloudStreamRepos()
                     var matchedRepoName = "CloudStream"
                     var matchedPlugin: CloudStreamPlugin? = null
@@ -341,7 +363,7 @@ open class HomeRepository {
                         repoName = matchedRepoName,
                         type = type,
                         page = page,
-                        extra = extra,
+                        extra = effectiveExtra,
                     )
                     HttpCacheEngine.RawFetchPayload(
                         body = HttpClients.gson.toJson(scraped),
