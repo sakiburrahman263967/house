@@ -119,6 +119,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel(),
     onOpenLiveTv: () -> Unit = {},
     onOpenAddons: () -> Unit = {},
+    onOpenSniffer: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val preferredQuality by viewModel.preferredQuality.collectAsStateWithLifecycle()
@@ -284,6 +285,14 @@ fun SettingsScreen(
                             modifier = Modifier.padding(9.dp).size(18.dp),
                         )
                     }
+                }
+            }
+        }
+
+        if (state.activeGroup == null) {
+            item(key = "media_sniffer_entry") {
+                AccentPillButton(onClick = onOpenSniffer, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Media Sniffer Browser", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
                 }
             }
         }

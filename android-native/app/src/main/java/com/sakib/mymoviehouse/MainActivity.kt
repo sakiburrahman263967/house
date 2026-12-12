@@ -63,6 +63,7 @@ import com.sakib.mymoviehouse.ui.ImageViewerScreen
 import com.sakib.mymoviehouse.ui.LiveTvScreen
 import com.sakib.mymoviehouse.ui.SearchScreen
 import com.sakib.mymoviehouse.ui.SettingsScreen
+import com.sakib.mymoviehouse.ui.SnifferBrowserScreen
 import com.sakib.mymoviehouse.ui.VideoPlayerScreen
 import com.sakib.mymoviehouse.ui.isImageDownloadItem
 import com.sakib.mymoviehouse.ui.components.AppNavTab
@@ -362,6 +363,26 @@ class MainActivity : ComponentActivity() {
                                 SettingsScreen(
                                     onOpenLiveTv = { navigateToTab(AppNavTab.LIVE_TV) },
                                     onOpenAddons = { navigateToTab(AppNavTab.ADDONS) },
+                                    onOpenSniffer = { navController.navigate("sniffer") },
+                                )
+                            }
+
+                            composable("sniffer") {
+                                SnifferBrowserScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onPlayMedia = { url, mediaTitle, mediaHeaders, isHls, isEmbed ->
+                                        val headers = if (mediaHeaders.isEmpty()) "" else Gson().toJson(mediaHeaders)
+                                        val route = buildString {
+                                            append("player?url=").append(Uri.encode(url))
+                                            append("&rawUrl=").append(Uri.encode(url))
+                                            append("&headers=").append(Uri.encode(headers))
+                                            append("&title=").append(Uri.encode(mediaTitle))
+                                            append("&preferLibVlc=").append(isHls || !isEmbed)
+                                            append("&isEmbed=").append(isEmbed)
+                                            append("&live=false&mediaType=movie&resumeMs=0")
+                                        }
+                                        navController.navigate(route)
+                                    },
                                 )
                             }
 
