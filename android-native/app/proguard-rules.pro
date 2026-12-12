@@ -21,3 +21,20 @@
 
 # JNA references desktop AWT classes that do not exist on Android (run #98 R8 missing classes)
 -dontwarn java.awt.**
+
+# UniFFI generated bindings use JNA reflection (structures/callbacks) — renaming breaks them.
+# Release v2.0.1 crashed instantly on launch while debug ran smooth (12 Dec 2026).
+-keep class uniffi.** { *; }
+-keep interface uniffi.** { *; }
+
+# App code: Gson models, Room entities and JNA callbacks rely on reflection.
+-keep class com.sakib.mymoviehouse.** { *; }
+-keepattributes Signature, *Annotation*, EnclosingMethod, InnerClasses, Exceptions
+
+# Gson / NanoHTTPD / Jsoup reflection safety
+-keep class com.google.gson.** { *; }
+-dontwarn com.google.gson.**
+-keep class org.nanohttpd.** { *; }
+-dontwarn org.nanohttpd.**
+-keep class org.jsoup.** { *; }
+-dontwarn org.jsoup.**
