@@ -128,7 +128,7 @@ object FourKhdHubClient {
         } ?: return@coroutineScope emptyList()
 
         val (baseUrl, html) = fetchDetailsHtml(path) ?: return@coroutineScope emptyList()
-        val isSeries = type.equals("series", true) || type.equals("tv", true) || path.contains("-series-", true)
+        val isSeries = type.equals("series", true) || type.equals("tv", true) || isSeriesSlug(path)
         val effSeason = if (isSeries) season.coerceAtLeast(1) else 0
         val effEpisode = if (isSeries) episode.coerceAtLeast(1) else 0
 
@@ -351,7 +351,7 @@ object FourKhdHubClient {
             if (title.isBlank()) continue
             val metaText = node.selectFirst(".movie-card-meta")?.text()?.trim().orEmpty()
             val year = firstFourDigitYear(metaText)
-            val isSeries = href.contains("-series-", ignoreCase = true)
+            val isSeries = isSeriesSlug(href)
             val poster = node.selectFirst("img")?.attr("src")?.takeIf { it.isNotBlank() }
             val seasonCount = parseSeasonCount(metaText)
 
@@ -380,7 +380,6 @@ object FourKhdHubClient {
             ?: metaContent(doc, "meta[property=\"og:title\"]")
             ?: return null
         val title = stripTrailingYear(rawTitle)
-        val isSeries = id.contains("-series-", ignoreCase = true)
         val description = doc.select(".content-section p.mt-4").firstOrNull { it.text().isNotBlank() }?.text()?.trim()
             ?: metaContent(doc, "meta[name=\"description\"]")
         val imdbRating = doc.select(".imdb-score").firstOrNull { it.text().isNotBlank() }?.text()?.trim()
@@ -413,6 +412,7 @@ object FourKhdHubClient {
             Season(seasonNumber = seNum, name = "Season $seNum", episodeCount = epMap.size)
         }
         val videos = seasonsMap.values.flatMap { it.values }
+        val isSeries = isSeriesSlug(id) || seasonsMap.isNotEmpty()
 
         return Meta(
             id = if (id.startsWith("4khd:")) id else "4khd:$id",
@@ -807,6 +807,11 @@ object FourKhdHubClient {
             .split('-', ' ', '•')
             .mapNotNull { it.removePrefix("S").toIntOrNull() }
             .maxOrNull()
+    }
+
+    private fun isSeriesSlug(value: String): Boolean {
+        val v = value.lowercase(Locale.US)
+        return v.contains("-series-") || v.contains("-series/") || v.endsWith("-series")
     }
 
     private fun isGenre(value: String): Boolean {
