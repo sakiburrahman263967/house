@@ -1085,9 +1085,9 @@ object DirectSiteScrapers {
                             Stream(
                                 url = m3u8,
                                 rawUrl = m3u8,
-                                name = if (idx == 0) "[AzNude] Direct HLS ⚡" else "[AzNude] HLS Mirror ${idx + 1}",
-                                title = "$labelPrefix • Direct HLS",
-                                quality = "HD",
+                                name = if (idx == 0) "[AzNude] Direct HD 1080p HLS ⚡" else "[AzNude] HD 1080p HLS Mirror ${idx + 1}",
+                                title = "$labelPrefix • Direct HD HLS",
+                                quality = "1080p HD",
                                 addonId = "cloudstream-AzNude",
                                 addonName = "[CloudStream] AzNude",
                                 serverName = "AzNude",
@@ -1116,15 +1116,14 @@ object DirectSiteScrapers {
                         }
                         .distinct()
 
-                    val orderedMp4 = listOfNotNull(
-                        mp4s.firstOrNull { it.contains("_hd.mp4", true) || it.contains("1080", true) }?.let { "1080P" to it },
-                        mp4s.firstOrNull { it.contains("_hi.mp4", true) || it.contains("720", true) }?.let { "720P" to it },
-                        mp4s.firstOrNull { it.contains("_lo.mp4", true) || it.contains("480", true) || it.contains("360", true) }?.let { "360P" to it },
-                    ).ifEmpty {
-                        mp4s.take(3).mapIndexed { i, url ->
-                            (if (i == 0) "1080P" else "720P") to url
-                        }
+                    // ONLY keep streams that have "HD" or "1080p" in their URL/name. Discard lower qualities.
+                    val hdMp4s = mp4s.filter {
+                        it.contains("_hd.mp4", ignoreCase = true) ||
+                            it.contains("1080", ignoreCase = true) ||
+                            it.contains("HD", ignoreCase = true)
                     }
+                    val orderedMp4 = hdMp4s.map { "1080p HD" to it }
+
                     orderedMp4.forEach { (qual, mp4Url) ->
                         streams.add(
                             Stream(
@@ -1174,6 +1173,15 @@ object DirectSiteScrapers {
                     AppLogger.streamsWarn(
                         "aznude filtered ${beforeFilter - streams.size} HTML page URL(s) from streams host=${AppLogger.maskUrl(pageUrl)}"
                     )
+                }
+                // ONLY keep streams that have "HD" or "1080p" in their name or URL. Discard other qualities to avoid broken links and save bandwidth.
+                streams.retainAll { st ->
+                    val n = st.name.orEmpty()
+                    val u = st.url.orEmpty()
+                    val q = st.quality.orEmpty()
+                    n.contains("HD", ignoreCase = true) || n.contains("1080p", ignoreCase = true) || n.contains("1080", ignoreCase = true) ||
+                        u.contains("HD", ignoreCase = true) || u.contains("1080p", ignoreCase = true) || u.contains("1080", ignoreCase = true) ||
+                        q.contains("HD", ignoreCase = true) || q.contains("1080p", ignoreCase = true) || q.contains("1080", ignoreCase = true)
                 }
                 AppLogger.streams(
                     "aznude extract host=${AppLogger.maskUrl(pageUrl)} totalStreams=${streams.size} " +

@@ -87,22 +87,28 @@ object VideoColorEffectApplier {
     }
 
     fun applyToContainer(container: ViewGroup?, state: VideoEqState) {
-        val tv = findTextureView(container) ?: return
-        applyToTextureView(tv, state)
+        if (container == null) return
+        val tv = findTextureView(container)
+        val target: View = tv ?: container
+        applyToView(target, state)
     }
 
     fun applyToTextureView(textureView: TextureView, state: VideoEqState) {
+        applyToView(textureView, state)
+    }
+
+    fun applyToView(view: View, state: VideoEqState) {
         if (state.isNeutral) {
-            clearEffects(textureView)
+            clearEffects(view)
             return
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val appliedAgsl = runCatching {
-                applyAgslShader(textureView, state)
+                applyAgslShader(view, state)
             }.isSuccess
             if (appliedAgsl) {
-                textureView.invalidate()
+                view.invalidate()
                 return
             }
         }
@@ -110,24 +116,24 @@ object VideoColorEffectApplier {
         val matrix = buildColorMatrix(state)
         val filter = ColorMatrixColorFilter(matrix)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            textureView.setRenderEffect(RenderEffect.createColorFilterEffect(filter))
+            view.setRenderEffect(RenderEffect.createColorFilterEffect(filter))
         } else {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = filter }
-            textureView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+            view.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
         }
-        textureView.invalidate()
+        view.invalidate()
     }
 
-    private fun clearEffects(textureView: TextureView) {
+    private fun clearEffects(view: View) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            textureView.setRenderEffect(null)
+            view.setRenderEffect(null)
         }
-        textureView.setLayerType(View.LAYER_TYPE_NONE, null)
-        textureView.invalidate()
+        view.setLayerType(View.LAYER_TYPE_NONE, null)
+        view.invalidate()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applyAgslShader(textureView: TextureView, state: VideoEqState) {
+    private fun applyAgslShader(view: View, state: VideoEqState) {
         val shader = RuntimeShader(AGSL_COLOR_SHADER).apply {
             setFloatUniform("uBrightness", state.brightnessFloat)
             setFloatUniform("uContrast", state.contrastFloat)
@@ -136,7 +142,7 @@ object VideoColorEffectApplier {
             setFloatUniform("uHueRad", (state.hueDegFloat * PI.toFloat()) / 180f)
             setFloatUniform("uSharpness", state.sharpnessFloat)
         }
-        textureView.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
     }
 
     private fun buildColorMatrix(state: VideoEqState): ColorMatrix {

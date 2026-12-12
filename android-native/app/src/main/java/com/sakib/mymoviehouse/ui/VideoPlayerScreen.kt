@@ -18,6 +18,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
 import android.util.Rational
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -77,6 +78,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
@@ -89,12 +91,14 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -206,6 +210,56 @@ private enum class PlayerOverlayPopup {
 private val ASPECT_MODES = listOf("Fit", "Fill", "16:9", "4:3", "21:9")
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
+fun MediaPlayer.setHWDecoderEnabled(enabled: Boolean, force: Boolean = false) {
+    runCatching { this.media?.setHWDecoderEnabled(enabled, force) }
+}
+
+fun applyLibVlcAdjustments(mediaPlayer: MediaPlayer?, state: VideoEqState) {
+    if (mediaPlayer == null) return
+    runCatching {
+        val mpClass = mediaPlayer.javaClass
+
+        // 1. Try setAdjustments(contrast, brightness, hue, saturation, gamma)
+        val setAdjustmentsMethod = mpClass.methods.firstOrNull { it.name == "setAdjustments" }
+        if (setAdjustmentsMethod != null && setAdjustmentsMethod.parameterTypes.size == 5) {
+            setAdjustmentsMethod.invoke(
+                mediaPlayer,
+                state.contrastFloat,
+                state.brightnessFloat,
+                state.hueDegFloat,
+                state.saturationFloat,
+                state.gammaFloat,
+            )
+        }
+
+        // 2. Try individual LibVLC adjusters
+        mpClass.methods.firstOrNull { it.name == "setAdjustFilter" }?.invoke(mediaPlayer, !state.isNeutral)
+        mpClass.methods.firstOrNull { it.name == "setBrightness" }?.invoke(mediaPlayer, state.brightnessFloat)
+        mpClass.methods.firstOrNull { it.name == "setContrast" }?.invoke(mediaPlayer, state.contrastFloat)
+        mpClass.methods.firstOrNull { it.name == "setSaturation" }?.invoke(mediaPlayer, state.saturationFloat)
+        mpClass.methods.firstOrNull { it.name == "setGamma" }?.invoke(mediaPlayer, state.gammaFloat)
+        mpClass.methods.firstOrNull { it.name == "setHue" }?.invoke(mediaPlayer, state.hueDegFloat)
+
+        // 3. For Vivid or EQ presets, apply LibVLC MediaPlayer.Equalizer
+        if (state.presetId == "vivid") {
+            val eq = MediaPlayer.Equalizer.create()
+            eq.setPreAmp(2.0f)
+            val bandCount = MediaPlayer.Equalizer.getBandCount()
+            for (i in 0 until bandCount) {
+                val gain = when (i) {
+                    0 -> 5.0f
+                    1 -> 3.5f
+                    bandCount - 2 -> 3.0f
+                    bandCount - 1 -> 4.5f
+                    else -> 0.0f
+                }
+                eq.setAmp(i, gain)
+            }
+            mediaPlayer.setEqualizer(eq)
+        }
+    }
+}
+
 /**
  * PotPlayer-style Unified LibVLC Landscape Video Player (single engine):
  * - UI1: Transparent top/bottom gradients over unobstructed fullscreen video, anchored Volume popup, 44dp bottom chip bar
@@ -310,6 +364,9 @@ fun VideoPlayerScreen(
     var activeSizeBadge by remember(initialStreamObj) { mutableStateOf(initialStreamObj?.sizeBadge) }
     val failedUrls = remember(mediaId, title) { mutableStateListOf<String>() }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    var hwDecoderEnabled by remember(activeStreamUrl, reloadNonce) { mutableStateOf(true) }
+    var videoFrameRendered by remember(activeStreamUrl, reloadNonce) { mutableStateOf(false) }
+    var voutRenderCount by remember(activeStreamUrl, reloadNonce) { mutableIntStateOf(0) }
     var resumeAnchorMs by remember(streamUrl) { mutableLongStateOf(resumePositionMs) }
     var initialStartCompleted by remember(currentStreamTargetId, isOfflineLocal) { mutableStateOf(false) }
     var watchdogSwitchesUsed by remember(currentStreamTargetId) { mutableIntStateOf(0) }
@@ -506,22 +563,32 @@ fun VideoPlayerScreen(
             val libVlc = LibVLC(context, options)
             val player = MediaPlayer(libVlc)
             var openedPfd: ParcelFileDescriptor? = null
-            val parsedUri = if (vlcPlayableUrl.startsWith("/")) {
-                Uri.fromFile(File(vlcPlayableUrl))
+            val effectiveUri: Uri = if (vlcPlayableUrl.startsWith("/") || vlcPlayableUrl.startsWith("file://", ignoreCase = true)) {
+                val file = if (vlcPlayableUrl.startsWith("file://", ignoreCase = true)) {
+                    File(Uri.parse(vlcPlayableUrl).path ?: vlcPlayableUrl.removePrefix("file://"))
+                } else {
+                    File(vlcPlayableUrl)
+                }
+                val providerUri = runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                }.recoverCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                }.getOrNull()
+                providerUri ?: Uri.fromFile(file)
             } else {
                 Uri.parse(vlcPlayableUrl)
             }
-            val media = if (vlcPlayableUrl.startsWith("content://", ignoreCase = true)) {
-                openedPfd = runCatching { context.contentResolver.openFileDescriptor(parsedUri, "r") }.getOrNull()
+            val media = if (effectiveUri.scheme?.equals("content", ignoreCase = true) == true) {
+                openedPfd = runCatching { context.contentResolver.openFileDescriptor(effectiveUri, "r") }.getOrNull()
                 if (openedPfd != null) {
                     Media(libVlc, openedPfd.fileDescriptor)
                 } else {
-                    Media(libVlc, parsedUri)
+                    Media(libVlc, effectiveUri)
                 }
             } else {
-                Media(libVlc, parsedUri)
+                Media(libVlc, effectiveUri)
             }.apply {
-                setHWDecoderEnabled(true, false)
+                setHWDecoderEnabled(hwDecoderEnabled, false)
                 addOption(":network-caching=2500")
                 (activeHeaders["User-Agent"] ?: activeHeaders["user-agent"])?.let {
                     addOption(":http-user-agent=$it")
@@ -530,6 +597,7 @@ fun VideoPlayerScreen(
                     addOption(":http-referrer=$it")
                 }
             }
+            player.setHWDecoderEnabled(hwDecoderEnabled, false)
             player.media = media
             media.release()
             Triple(libVlc, player, openedPfd)
@@ -550,12 +618,15 @@ fun VideoPlayerScreen(
 
     // Apply Video Color/Shader effects immediately on ANY change, whether playing OR paused
     val applyVideoEffectsNow: () -> Unit = {
+        vlcHolder?.second?.let { mp ->
+            applyLibVlcAdjustments(mp, displayedEqState)
+        }
         VideoColorEffectApplier.applyToContainer(vlcLayoutRef, displayedEqState)
     }
     SideEffect {
         applyVideoEffectsNow()
     }
-    LaunchedEffect(displayedEqState, vlcLayoutRef, isPlaying, playbackError, activeStreamUrl) {
+    LaunchedEffect(displayedEqState, vlcLayoutRef, isPlaying, playbackError, activeStreamUrl, vlcHolder) {
         applyVideoEffectsNow()
     }
 
@@ -1117,6 +1188,8 @@ fun VideoPlayerScreen(
     // Preset / EQ Helpers (Single Source of Truth -> VideoEqState + PrefsStore)
     val persistEq: (VideoEqState) -> Unit = { st ->
         eqState = st
+        vlcHolder?.second?.let { mp -> applyLibVlcAdjustments(mp, st) }
+        VideoColorEffectApplier.applyToContainer(vlcLayoutRef, st)
         PrefsStore.saveEqSettings(
             preset = st.presetId,
             intensity = st.intensityPct,
@@ -1230,6 +1303,10 @@ fun VideoPlayerScreen(
                         recordFirstStartIfNeeded("libvlc")
                         val len = mp.length
                         if (len > 0) durationMs = len
+                        val track = runCatching { mp.currentVideoTrack }.getOrNull()
+                        if (track != null && track.width > 0 && track.height > 0) {
+                            videoFrameRendered = true
+                        }
                         runCatching { mp.setVolume(if (isMuted) 0 else volumePct.coerceIn(0, 200)) }
                         AudioEffectsHelper.applyLibVlcAudioMode(
                             mp,
@@ -1242,6 +1319,10 @@ fun VideoPlayerScreen(
                         applyVideoEffectsNow()
                     }
                     MediaPlayer.Event.Vout -> {
+                        voutRenderCount = event.voutCount
+                        if (event.voutCount > 0) {
+                            videoFrameRendered = true
+                        }
                         applyVideoEffectsNow()
                     }
                     MediaPlayer.Event.Paused -> {
@@ -1249,6 +1330,12 @@ fun VideoPlayerScreen(
                         applyVideoEffectsNow()
                     }
                     MediaPlayer.Event.TimeChanged -> {
+                        if (!videoFrameRendered) {
+                            val track = runCatching { mp.currentVideoTrack }.getOrNull()
+                            if (track != null && track.width > 0) {
+                                videoFrameRendered = true
+                            }
+                        }
                         if (!isScrubbing) {
                             positionMs = event.timeChanged.coerceAtLeast(0L)
                         }
@@ -1296,6 +1383,28 @@ fun VideoPlayerScreen(
             }
         } else {
             onDispose { }
+        }
+    }
+
+    // 3-second hardware decoding watchdog fallback (fixes black screen by falling back to software decoding)
+    LaunchedEffect(vlcSession, hwDecoderEnabled) {
+        if (vlcSession != null && hwDecoderEnabled) {
+            val mp = vlcSession.second
+            delay(3000L)
+            val track = runCatching { mp.currentVideoTrack }.getOrNull()
+            val videoWidth = track?.width ?: 0
+            val isZeroSizeOrNoFrame = (videoWidth <= 0 || !videoFrameRendered || voutRenderCount <= 0)
+            if (isZeroSizeOrNoFrame && (mp.isPlaying || isBuffering)) {
+                AppLogger.player("HW decoder fallback triggered (size=$videoWidth, frameRendered=$videoFrameRendered, vout=$voutRenderCount). Falling back to software decoding.")
+                showOsd("Switching to Software Decoding...")
+                val currentPos = mp.time
+                if (currentPos > 0L) {
+                    resumeAnchorMs = currentPos
+                }
+                hwDecoderEnabled = false
+                mp.setHWDecoderEnabled(false, false)
+                reloadNonce++
+            }
         }
     }
 
@@ -2352,13 +2461,39 @@ fun VideoPlayerScreen(
                     val currentShown = if (isScrubbing) scrubPositionMs else positionMs
                     val tabularStyle = TextStyle(fontFeatureSettings = "tnum")
 
-                    // Chapter pills row: Prev Chapter | Console | ... | Crop | Next Chapter
+                    // Chapter pills row: Lock | Rotate | Prev Chapter | Console | Crop | Next Chapter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OverlayRoundIconButton(
+                                icon = if (controlsLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                contentDescription = if (controlsLocked) "Unlock controls" else "Lock controls",
+                                size = 36.dp,
+                                tint = if (controlsLocked) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                                containerColor = if (controlsLocked) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                                borderColor = if (controlsLocked) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                                onClick = {
+                                    controlsLocked = !controlsLocked
+                                    showOsd(if (controlsLocked) "Controls locked" else "Controls unlocked")
+                                },
+                            )
+                            OverlayRoundIconButton(
+                                icon = Icons.Filled.ScreenRotation,
+                                contentDescription = "Rotate",
+                                size = 36.dp,
+                                onClick = {
+                                    activity?.let { act ->
+                                        act.requestedOrientation = if (act.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        }
+                                    }
+                                },
+                            )
                             if (isSeries) {
                                 val prevEpPill = seriesEpisodes.firstOrNull { ep ->
                                     val curEp = parseEpisodeFromId(currentStreamTargetId)
@@ -2377,7 +2512,7 @@ fun VideoPlayerScreen(
                                 onClick = { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) },
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ChapterPill(
                                 label = "Crop",
                                 enabled = true,
@@ -2394,183 +2529,6 @@ fun VideoPlayerScreen(
                                 )
                             }
                         }
-                    }
-
-                    // Icon row: lock | rotate | speed | A-B | clock pill | part pill | ... | screenshot | fullscreen
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Lock controls
-                        OverlayRoundIconButton(
-                            icon = if (controlsLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            contentDescription = if (controlsLocked) "Unlock controls" else "Lock controls",
-                            size = 48.dp,
-                            tint = if (controlsLocked) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
-                            containerColor = if (controlsLocked) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
-                            borderColor = if (controlsLocked) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
-                            onClick = {
-                                controlsLocked = !controlsLocked
-                                showOsd(if (controlsLocked) "Controls locked" else "Controls unlocked")
-                            },
-                        )
-
-                        // Rotate orientation
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.ScreenRotation,
-                            contentDescription = "Rotate",
-                            size = 48.dp,
-                            onClick = {
-                                activity?.let { act ->
-                                    act.requestedOrientation = if (act.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                                    } else {
-                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    }
-                                }
-                            },
-                        )
-
-                        // Speed cycle
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.Speed,
-                            contentDescription = "Speed ${playbackSpeed}x",
-                            size = 48.dp,
-                            tint = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
-                            containerColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
-                            borderColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
-                            onClick = {
-                                val idx = SPEED_OPTIONS.indexOf(playbackSpeed).let { if (it < 0) 2 else it }
-                                playbackSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
-                                showOsd("Speed: ${playbackSpeed}x")
-                            },
-                        )
-
-                        // A-B loop
-                        if (!isLiveTv) {
-                            val abActiveIcon = loopStartMs != null || loopEndMs != null
-                            OverlayRoundIconButton(
-                                icon = Icons.Filled.Repeat,
-                                contentDescription = "A-B Loop",
-                                size = 48.dp,
-                                tint = if (abActiveIcon) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
-                                containerColor = if (abActiveIcon) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
-                                borderColor = if (abActiveIcon) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
-                                onClick = {
-                                    vpSectionExpanded["vp_ab_loop"] = true
-                                    PrefsStore.setSectionExpanded("vp_ab_loop", true)
-                                    openSettingsAt(PlayerSettingsTab.VIDEO_EQ)
-                                },
-                            )
-                        }
-
-                        // Clock + speed + percent pill
-                        val clockText = remember(clockTickMs) {
-                            SimpleDateFormat("h:mm a", Locale.US).format(Date(clockTickMs))
-                        }
-                        val pctShown = if (durationMs > 0L) ((currentShown * 100L) / durationMs).toInt() else 0
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(PlayerDesignTokens.TranslucentRound)
-                                .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Filled.Brightness6, null, tint = PlayerDesignTokens.Pink, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "$clockText • ${playbackSpeed}x | $pctShown%",
-                                    color = PlayerDesignTokens.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    style = tabularStyle,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-
-                        // Part / episode pill (pink time)
-                        val partLabel = remember(currentEpisodeLabel, seriesEpisodes.size) {
-                            val epNum = parseEpisodeFromLabel(currentEpisodeLabel)
-                                ?: parseEpisodeFromId(currentStreamTargetId)
-                            if (epNum != null) "Part %02d".format(epNum) else "Part 01"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(PlayerDesignTokens.TranslucentRound)
-                                .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = formatDuration(currentShown),
-                                    color = PlayerDesignTokens.Pink,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    style = tabularStyle,
-                                )
-                                Text(
-                                    text = "• $partLabel",
-                                    color = PlayerDesignTokens.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        // Volume (opens anchored popup)
-                        Box(
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                volumeChipCenterX = coords.boundsInRoot().center.x
-                            },
-                        ) {
-                            OverlayRoundIconButton(
-                                icon = if (isMuted || volumePct == 0) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                contentDescription = "Volume",
-                                size = 48.dp,
-                                tint = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
-                                containerColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
-                                borderColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
-                                onClick = { volumePopupOpen = !volumePopupOpen },
-                            )
-                        }
-
-                        // Sources
-                        if (!isLiveTv && sortedStreams.isNotEmpty()) {
-                            OverlayRoundIconButton(
-                                icon = Icons.Filled.Dns,
-                                contentDescription = "Sources (${sortedStreams.size})",
-                                size = 48.dp,
-                                onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
-                            )
-                        }
-
-                        // Screenshot
-                        OverlayRoundIconButton(
-                            icon = Icons.Filled.CameraAlt,
-                            contentDescription = "Screenshot",
-                            size = 48.dp,
-                            onClick = captureScreenshot,
-                        )
-
-                        // Fullscreen toggle
-                        OverlayRoundIconButton(
-                            icon = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
-                            size = 48.dp,
-                            tint = if (isFullscreen) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
-                            containerColor = if (isFullscreen) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
-                            borderColor = if (isFullscreen) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
-                            onClick = {
-                                volumePopupOpen = false
-                                isFullscreen = !isFullscreen
-                            },
-                        )
                     }
 
                     // Seekbar row: current time | pink slider | remaining/total time
@@ -2629,6 +2587,157 @@ fun VideoPlayerScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             style = tabularStyle,
+                        )
+                    }
+
+                    // Bottom Primary Controls Row: Play, Seek, Volume, Speed neatly arranged using Row and Spacer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 1. Play / Pause
+                        OverlayRoundIconButton(
+                            icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            size = 48.dp,
+                            tint = PlayerDesignTokens.Pink,
+                            containerColor = PlayerDesignTokens.PinkTint,
+                            borderColor = PlayerDesignTokens.Pink.copy(alpha = 0.7f),
+                            onClick = togglePlayPause,
+                        )
+
+                        // 2. Seek -10s & +10s
+                        if (!isLiveTv) {
+                            Spacer(Modifier.width(8.dp))
+                            OverlayRoundIconButton(
+                                icon = Icons.Filled.Replay10,
+                                contentDescription = "Seek -10s",
+                                size = 44.dp,
+                                onClick = {
+                                    seekToMs((positionMs - 10_000L).coerceAtLeast(0L))
+                                    showOsd("Seek -10s")
+                                },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            OverlayRoundIconButton(
+                                icon = Icons.Filled.Forward10,
+                                contentDescription = "Seek +10s",
+                                size = 44.dp,
+                                onClick = {
+                                    val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                                    seekToMs((positionMs + 10_000L).coerceAtMost(maxDur))
+                                    showOsd("Seek +10s")
+                                },
+                            )
+                        }
+
+                        Spacer(Modifier.width(10.dp))
+
+                        // Part / episode pill (pink time)
+                        val partLabel = remember(currentEpisodeLabel, seriesEpisodes.size) {
+                            val epNum = parseEpisodeFromLabel(currentEpisodeLabel)
+                                ?: parseEpisodeFromId(currentStreamTargetId)
+                            if (epNum != null) "Part %02d".format(epNum) else "Part 01"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(PlayerDesignTokens.TranslucentRound)
+                                .border(1.dp, PlayerDesignTokens.Border.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = formatDuration(currentShown),
+                                    color = PlayerDesignTokens.Pink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = tabularStyle,
+                                )
+                                Text(
+                                    text = "• $partLabel",
+                                    color = PlayerDesignTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        // 3. Speed cycle
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.Speed,
+                            contentDescription = "Speed ${playbackSpeed}x",
+                            size = 44.dp,
+                            tint = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (playbackSpeed != 1.0f) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                            onClick = {
+                                val idx = SPEED_OPTIONS.indexOf(playbackSpeed).let { if (it < 0) 2 else it }
+                                playbackSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+                                showOsd("Speed: ${playbackSpeed}x")
+                            },
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        // 4. Volume (opens anchored popup)
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                volumeChipCenterX = coords.boundsInRoot().center.x
+                            },
+                        ) {
+                            OverlayRoundIconButton(
+                                icon = if (isMuted || volumePct == 0) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                contentDescription = "Volume",
+                                size = 44.dp,
+                                tint = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                                containerColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                                borderColor = if (volumePopupOpen || volumePct > 100 || isMuted) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                                onClick = { volumePopupOpen = !volumePopupOpen },
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        // 5. Video EQ / Vivid quick button
+                        OverlayRoundIconButton(
+                            icon = Icons.Filled.Tune,
+                            contentDescription = "Video EQ & Effects",
+                            size = 44.dp,
+                            tint = if (!displayedEqState.isNeutral) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (!displayedEqState.isNeutral) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (!displayedEqState.isNeutral) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                            onClick = { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) },
+                        )
+
+                        // 6. Sources (if available)
+                        if (!isLiveTv && sortedStreams.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            OverlayRoundIconButton(
+                                icon = Icons.Filled.Dns,
+                                contentDescription = "Sources (${sortedStreams.size})",
+                                size = 44.dp,
+                                onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        // 7. Fullscreen toggle
+                        OverlayRoundIconButton(
+                            icon = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                            size = 44.dp,
+                            tint = if (isFullscreen) PlayerDesignTokens.Pink else PlayerDesignTokens.TextPrimary,
+                            containerColor = if (isFullscreen) PlayerDesignTokens.PinkTint else PlayerDesignTokens.TranslucentRound,
+                            borderColor = if (isFullscreen) PlayerDesignTokens.Pink.copy(alpha = 0.7f) else PlayerDesignTokens.Border,
+                            onClick = {
+                                volumePopupOpen = false
+                                isFullscreen = !isFullscreen
+                            },
                         )
                     }
                 }
