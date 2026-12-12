@@ -279,6 +279,7 @@ fun ImageViewerScreen(
                 }
             }
         }
+        }
 
         // Bottom Thumbnail Strip (draw-phase fade via graphicsLayer alpha)
         if (chromeVisible) {
@@ -402,6 +403,7 @@ fun ImageViewerScreen(
             }
         }
     }
+}
 }
 
 @Composable
