@@ -8,9 +8,9 @@
     "backend"
   ],
   "scripts": {
-      "build:frontend": "npm --prefix My-Movie-House-frontend run build",
-      "build": "npm --prefix My-Movie-House-frontend run build",
-      "dev": "npm --prefix My-Movie-House-frontend run build && node backend/server.js",
+      "build:frontend": "(command -v pnpm >/dev/null 2>&1 && pnpm --prefix My-Movie-House-frontend run build || npm --prefix My-Movie-House-frontend run build)",
+      "build": "(command -v pnpm >/dev/null 2>&1 && pnpm --prefix My-Movie-House-frontend run build || npm --prefix My-Movie-House-frontend run build)",
+      "dev": "(command -v pnpm >/dev/null 2>&1 && pnpm --prefix My-Movie-House-frontend run build || npm --prefix My-Movie-House-frontend run build) && node backend/server.js",
       "start": "node backend/server.js",
       "lint": "node --check backend/server.js"
     }

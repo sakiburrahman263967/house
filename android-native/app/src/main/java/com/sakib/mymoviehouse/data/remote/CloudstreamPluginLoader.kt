@@ -39,6 +39,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 
@@ -154,7 +155,7 @@ object CloudstreamPluginLoader {
                 read = fis.read(buffer)
             }
         }
-        return "sha256-" + digest.digest().joinToString("") { "%02x".format(it) }
+        return "sha256-" + digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
     fun doesFileHashMatch(expectedFileHash: String?, actualPrefixedHash: String): Boolean {
@@ -194,7 +195,13 @@ object CloudstreamPluginLoader {
             File(dir, "${sanitizedFileName(plugin.pluginKey)}.cs3")
         }
 
-        val shouldDownload = (forceUpdate || !targetFile.exists() || hasUpdate(plugin)) &&
+        val hashAlreadyValidOnDisk = !forceUpdate &&
+            targetFile.exists() &&
+            !plugin.fileHash.isNullOrBlank() &&
+            runCatching { doesFileHashMatch(plugin.fileHash, sha256HexWithPrefix(targetFile)) }.getOrDefault(false)
+
+        val shouldDownload = !hashAlreadyValidOnDisk &&
+            (forceUpdate || !targetFile.exists() || hasUpdate(plugin)) &&
             !plugin.url.isNullOrBlank() &&
             plugin.url.startsWith("http", ignoreCase = true)
 
@@ -473,6 +480,27 @@ object CloudstreamPluginLoader {
             file.setWritable(true)
             file.delete()
         }
+    }
+
+    fun unloadPluginsForRepo(
+        repo: CloudStreamRepo,
+        remainingRepos: List<CloudStreamRepo> = LocalSourcesStore.getCloudStreamRepos(),
+    ): Int {
+        val activeOtherKeys = remainingRepos
+            .asSequence()
+            .filter { it.id != repo.id }
+            .flatMap { it.plugins.asSequence() }
+            .map { it.pluginKey }
+            .toSet()
+
+        var removed = 0
+        for (plugin in repo.plugins) {
+            if (plugin.pluginKey !in activeOtherKeys) {
+                unloadPlugin(plugin.pluginKey)
+                removed++
+            }
+        }
+        return removed
     }
 
     suspend fun updateOutdatedPlugins(repos: List<CloudStreamRepo>): Cs3BatchResult = coroutineScope {

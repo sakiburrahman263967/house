@@ -1,10 +1,11 @@
 package com.sakib.mymoviehouse.data.remote
 
-import android.util.Base64
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.sakib.mymoviehouse.data.local.LocalSourcesStore
+import com.sakib.mymoviehouse.data.local.StoredMovieBoxSession
 import com.sakib.mymoviehouse.data.model.BehaviorHints
 import com.sakib.mymoviehouse.data.model.CastMember
 import com.sakib.mymoviehouse.data.model.Meta
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,12 +34,15 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Base64
+import java.util.Locale
 import java.util.Random
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.pow
 
 /**
  * Pure on-device ports of backend/providers/moviebox.js and backend/providers/dramachi.js.
@@ -82,6 +87,8 @@ object MovieBoxDramachiClient {
 
     private val RETRY_CODES = setOf(403, 406, 407, 429, 500, 502, 503, 504)
     private const val SIGNATURE_BODY_MAX_BYTES = 102400
+    private const val STOCK_CERT_SHA256 = "03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410"
+    private const val BUILD_TAG_SALT = "oneroom"
     private const val DRAMACHI_BASE = "https://api.nodeobjects.com/"
     private const val DRAMACHI_THUMB_BASE = "https://static.nodeobjects.com/thumbnail/"
     private const val DRAMACHI_UA =
@@ -96,6 +103,9 @@ object MovieBoxDramachiClient {
 
     @Volatile
     private var sessionToken: String? = null
+
+    @Volatile
+    private var sessionUserId: String? = null
 
     @Volatile
     private var sessionExpiresAt: Long? = null
@@ -150,6 +160,59 @@ object MovieBoxDramachiClient {
         get() = clientIdentity.first
 
     // ─── MovieBox Public API ───
+    suspend fun getMovieBoxHomepage(tabId: String = "0", page: Int = 1): List<Pair<String, List<Meta>>> {
+        val path = "/wefeed-mobile-bff/tab-operating?page=${page.coerceAtLeast(1)}&tabId=${enc(tabId)}&version="
+        val payload = runCatching { mbRequest("GET", path, null) }.getOrNull() ?: return emptyList()
+        val data = payload.obj("data") ?: payload
+        val sectionsArr = data.getAsJsonArray("items")
+            ?: data.getAsJsonArray("operatingList")
+            ?: return emptyList()
+        val out = mutableListOf<Pair<String, List<Meta>>>()
+        for (el in sectionsArr) {
+            if (!el.isJsonObject) continue
+            val sec = el.asJsonObject
+            val heading = sec.str("title").orEmpty().ifBlank { "Featured" }
+            val metas = mutableListOf<Meta>()
+            val bannerItems = sec.obj("banner")?.getAsJsonArray("items")
+            val subjectList = sec.getAsJsonArray("subjects")
+                ?: sec.obj("customData")?.getAsJsonArray("items")
+                ?: bannerItems
+            if (subjectList != null) {
+                for (sEl in subjectList) {
+                    if (!sEl.isJsonObject) continue
+                    val rawObj = sEl.asJsonObject
+                    val subj = rawObj.obj("subject") ?: rawObj
+                    val sid = subj.str("subjectId") ?: subj.str("id") ?: rawObj.str("subjectId") ?: continue
+                    val title = cleanMovieBoxTitle(subj.str("title") ?: subj.str("name") ?: rawObj.str("title") ?: continue)
+                    val stype = subj.int("subjectType") ?: subj.int("stype") ?: rawObj.int("subjectType") ?: 1
+                    val poster = subj.obj("cover")?.str("url")
+                        ?: subj.str("coverUrl")
+                        ?: subj.str("poster")
+                        ?: rawObj.obj("image")?.str("url")
+                    val year = extractYear(subj.str("releaseDate") ?: subj.str("year"))
+                    metas.add(
+                        Meta(
+                            id = "mb:$sid",
+                            type = if (stype == 2) "series" else "movie",
+                            name = title,
+                            title = title,
+                            poster = poster,
+                            background = poster,
+                            year = year,
+                            releaseInfo = year,
+                            addonId = "moviebox-tui",
+                            addonName = "MovieBox Sources",
+                        )
+                    )
+                }
+            }
+            if (metas.isNotEmpty()) {
+                out.add(heading to metas.distinctBy { it.id })
+            }
+        }
+        return out
+    }
+
     suspend fun searchMovieBox(query: String): List<Meta> {
         val q = query.trim()
         if (q.isBlank()) return emptyList()
@@ -262,46 +325,58 @@ object MovieBoxDramachiClient {
             resolveBestMovieBoxSubjectId(title, year, type)
         } ?: return@coroutineScope emptyList()
 
-        val details = fetchMbDetails(subjectId) ?: return@coroutineScope emptyList()
+        val detailsJob = async { runCatching { fetchMbDetails(subjectId) }.getOrNull() }
+        val playInfoJob = async { runCatching { fetchMbPlayInfo(subjectId, season, episode) }.getOrNull() }
+        val resourcesV2Job = async { runCatching { fetchMbResourcesV2(subjectId, season, episode) }.getOrNull() }
+
+        val details = detailsJob.await()
         val allStreams = mutableListOf<Stream>()
-        allStreams.addAll(detectorToStreams(details, season, episode, audioLang = null))
 
-        // Fetch other audio dubs (Hindi, Tamil, Telugu, Bangla, English, etc.)
-        val dubs = details.obj("data")?.getAsJsonArray("dubs")
-            ?: details.getAsJsonArray("dubs")
-            ?: JsonArray()
-        val otherDubs = dubs.mapNotNull { it.takeIf { el -> el.isJsonObject }?.asJsonObject }
-            .filter {
-                val dId = it.str("subjectId")
-                !dId.isNullOrBlank() && dId != subjectId
-            }
-            .take(8)
+        if (details != null) {
+            allStreams.addAll(detectorToStreams(details, season, episode, audioLang = null))
 
-        if (otherDubs.isNotEmpty()) {
-            val dubResults = otherDubs.map { dub ->
-                async {
-                    val dId = dub.str("subjectId") ?: return@async emptyList()
-                    val langLabel = dub.str("lanName") ?: dub.str("lanCode") ?: "Dub"
-                    val dDetails = runCatching { fetchMbDetails(dId) }.getOrNull() ?: return@async emptyList()
-                    detectorToStreams(dDetails, season, episode, audioLang = langLabel)
+            // Fetch other audio dubs (Hindi, Tamil, Telugu, Bangla, English, etc.)
+            val dubs = details.obj("data")?.getAsJsonArray("dubs")
+                ?: details.getAsJsonArray("dubs")
+                ?: JsonArray()
+            val otherDubs = dubs.mapNotNull { it.takeIf { el -> el.isJsonObject }?.asJsonObject }
+                .filter {
+                    val dId = it.str("subjectId")
+                    !dId.isNullOrBlank() && dId != subjectId
                 }
-            }.awaitAll().flatten()
-            allStreams.addAll(dubResults)
+                .take(8)
+
+            if (otherDubs.isNotEmpty()) {
+                val dubResults = otherDubs.map { dub ->
+                    async {
+                        val dId = dub.str("subjectId") ?: return@async emptyList()
+                        val langLabel = dub.str("lanName") ?: dub.str("lanCode") ?: "Dub"
+                        val dDetails = runCatching { fetchMbDetails(dId) }.getOrNull() ?: return@async emptyList()
+                        detectorToStreams(dDetails, season, episode, audioLang = langLabel)
+                    }
+                }.awaitAll().flatten()
+                allStreams.addAll(dubResults)
+            }
         }
 
-        if (allStreams.isEmpty()) {
-            val playInfoJob = async { runCatching { fetchMbPlayInfo(subjectId, season, episode) }.getOrNull() }
-            val resourcesJob = async { runCatching { fetchMbResources(subjectId, season, episode) }.getOrNull() }
-            playInfoJob.await()?.let { allStreams.addAll(playInfoToStreams(it, title, season, episode)) }
-            resourcesJob.await()?.let { allStreams.addAll(resourceToStreams(it)) }
+        playInfoJob.await()?.let { allStreams.addAll(playInfoToStreams(it, title, season, episode)) }
+
+        val resV2 = resourcesV2Job.await()
+        if (resV2 != null) {
+            allStreams.addAll(resourcePayloadToStreams(resV2, subjectId, season, episode))
+        }
+        if (allStreams.isEmpty() && resV2 == null) {
+            runCatching { fetchMbResources(subjectId, season, episode) }.getOrNull()?.let {
+                allStreams.addAll(resourcePayloadToStreams(it, subjectId, season, episode))
+            }
         }
 
         val ranked = allStreams
-            .distinctBy { "${it.name}|${it.quality}|${it.url}" }
+            .distinctBy { it.url.substringBefore('?').ifBlank { "${it.name}|${it.quality}" } }
             .sortedWith(
                 compareByDescending<Stream> {
                     Regex("(\\d{3,4})").find(it.quality.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                }
+                }.thenByDescending { parseDisplaySizeBytes(it.size) }
             )
         ranked.take(40)
     }
@@ -372,13 +447,16 @@ object MovieBoxDramachiClient {
                 val cap = capEl.asJsonObject
                 val rawUrl = cap.str("url") ?: continue
                 if (rawUrl.contains("aa348f2541d13ffe")) continue
-                if (!seenUrls.add(rawUrl)) continue
                 val langName = (cap.str("lanName") ?: cap.str("lan") ?: "Subtitle").trim()
+                val capSize = cap.longVal("size") ?: 0L
+                if (capSize in 1L..50L) continue
+                if (langName.equals("in", ignoreCase = true) && capSize <= 100L) continue
+                if (!seenUrls.add(rawUrl)) continue
                 tracks.add(
                     SubtitleTrack(
                         id = "mb-sub-${tracks.size + 1}",
                         url = rawUrl,
-                        lang = langName.lowercase().take(8),
+                        lang = languageToCode(langName),
                         name = langName,
                         addonId = "moviebox-tui",
                         addonName = "MovieBox Sources",
@@ -584,6 +662,28 @@ object MovieBoxDramachiClient {
         )
     }
 
+    private suspend fun fetchMbResourcesV2(subjectId: String, season: Int, episode: Int): JsonObject? {
+        val se = season.coerceAtLeast(0)
+        val ep = episode.coerceAtLeast(0)
+        return mbRequest(
+            "GET",
+            "/wefeed-mobile-bff/subject-api/resource/v2?subjectId=${enc(subjectId)}&page=1&perPage=20&all=0&startPosition=1&endPosition=1&pagerMode=2&resolution=0&se=$se&epFrom=$ep&epTo=$ep&isVip=true",
+            null,
+        )
+    }
+
+    private suspend fun fetchMbResourcePositionV2(
+        subjectId: String,
+        resourceId: String,
+        failUrl: String,
+    ): JsonObject? {
+        return mbRequest(
+            "GET",
+            "/wefeed-mobile-bff/subject-api/resource-position/v2?subjectId=${enc(subjectId)}&resourceId=${enc(resourceId)}&failUrl=${enc(failUrl)}&failCode=404&resourceNum=0&isVip=true",
+            null,
+        )
+    }
+
     private fun playInfoToStreams(
         payload: JsonObject,
         fallbackTitle: String,
@@ -592,7 +692,8 @@ object MovieBoxDramachiClient {
     ): List<Stream> {
         val data = payload.obj("data") ?: payload
         val streams = data.getAsJsonArray("streams") ?: return emptyList()
-        val titlePrefix = (data.str("title") ?: fallbackTitle).ifBlank { "MovieBox Stream" }
+        val rawPrefix = (data.str("title") ?: fallbackTitle).ifBlank { "MovieBox Stream" }
+        val titlePrefix = cleanMovieBoxTitle(rawPrefix).ifBlank { "MovieBox Stream" }
         val displayResolutions = data.str("displayResolutions").orEmpty()
         val out = mutableListOf<Stream>()
         for (el in streams) {
@@ -631,13 +732,21 @@ object MovieBoxDramachiClient {
                 }
 
             val codec = s.str("codecName") ?: s.str("codec") ?: s.str("format") ?: "H264"
-            val sizeStr = formatBytes(s.longVal("size"))
+            val totalSizeBytes = s.longVal("size") ?: 0L
+            val highestRes = (resolutions.firstOrNull() ?: 1080).toDouble()
             val epTag = if (season > 0 && episode > 0) {
                 " S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
             } else ""
 
             for (resNum in resolutions) {
                 val res = "${resNum}p"
+                val scaledBytes = if (totalSizeBytes > 0L && resolutions.size > 1 && highestRes > 0.0) {
+                    val ratio = (resNum.toDouble() / highestRes).pow(1.6).coerceIn(0.15, 1.0)
+                    (totalSizeBytes.toDouble() * ratio).toLong()
+                } else {
+                    totalSizeBytes
+                }
+                val sizeStr = formatBytes(scaledBytes)
                 val label = "$titlePrefix$epTag $res $codec"
                 out.add(
                     Stream(
@@ -664,17 +773,18 @@ object MovieBoxDramachiClient {
         return out
     }
 
-    private fun resolveDashManifestFromPolicy(signCookie: String): String? {
+    internal fun resolveDashManifestFromPolicy(signCookie: String): String? {
         if (signCookie.isBlank()) return null
+        val decoder = Base64.getDecoder()
         for (part in signCookie.split(';')) {
             val trimmed = part.trim()
             val idx = trimmed.indexOf("urlprefix=")
             if (idx != -1) {
                 val prefixPart = trimmed.substring(idx + "urlprefix=".length)
                 val b64Token = prefixPart.substringBefore(':').trim()
-                val normalized = b64Token.replace('-', '+').replace('_', '/')
+                val normalized = padBase64(b64Token.replace('-', '+').replace('_', '/'))
                 val decoded = runCatching {
-                    String(Base64.decode(normalized, Base64.DEFAULT), StandardCharsets.UTF_8)
+                    String(decoder.decode(normalized), StandardCharsets.UTF_8)
                 }.getOrNull()
                 if (!decoded.isNullOrBlank()) {
                     val base = decoded.trim().trimEnd('*').trimEnd('/')
@@ -685,9 +795,9 @@ object MovieBoxDramachiClient {
             }
             if (trimmed.startsWith("CloudFront-Policy=")) {
                 val policyClean = trimmed.removePrefix("CloudFront-Policy=").trim()
-                val normalized = policyClean.replace('-', '+').replace('_', '=').replace('~', '/')
+                val normalized = padBase64(policyClean.replace('-', '+').replace('_', '=').replace('~', '/'))
                 val decoded = runCatching {
-                    String(Base64.decode(normalized, Base64.DEFAULT), StandardCharsets.UTF_8)
+                    String(decoder.decode(normalized), StandardCharsets.UTF_8)
                 }.getOrNull() ?: continue
                 val resource = runCatching {
                     JsonParser.parseString(decoded).asJsonObject
@@ -704,27 +814,70 @@ object MovieBoxDramachiClient {
         return null
     }
 
-    private fun resourceToStreams(payload: JsonObject): List<Stream> {
+    private suspend fun resourcePayloadToStreams(
+        payload: JsonObject,
+        subjectId: String,
+        season: Int,
+        episode: Int,
+    ): List<Stream> = coroutineScope {
         val data = payload.obj("data") ?: payload
-        val list = data.getAsJsonArray("list") ?: return emptyList()
+        val list = data.getAsJsonArray("list") ?: return@coroutineScope emptyList()
         val cdnHeaders = ProxyHeaders(request = mapOf("User-Agent" to movieBoxUserAgent))
-        val out = mutableListOf<Stream>()
-        for (el in list) {
-            if (!el.isJsonObject) continue
-            val item = el.asJsonObject
-            val link = item.str("resourceLink") ?: item.str("url") ?: continue
-            if (!link.startsWith("http", true) || isDeprecationNoticeUrl(link)) continue
-            val res = item.int("resolution")?.let { "${it}p" } ?: item.str("resolution") ?: "HD"
-            val title = item.str("title") ?: "MovieBox $res"
-            val sizeStr = formatBytes(item.longVal("size"))
-            out.add(
+
+        val items = list.mapNotNull { it.takeIf { el -> el.isJsonObject }?.asJsonObject }
+            .filter { item ->
+                if (season > 0 || episode > 0) {
+                    val se = item.int("se")
+                    val ep = item.int("ep")
+                    (se == null || se == 0 || se == season) && (ep == null || ep == 0 || ep == episode)
+                } else true
+            }
+
+        items.map { item ->
+            async {
+                var link = item.str("resourceLink") ?: item.str("url") ?: return@async null
+                var recoveredSize = item.longVal("size")
+                if (isDeprecationNoticeUrl(link)) {
+                    val resId = item.str("resourceId") ?: item.str("id") ?: return@async null
+                    val posPayload = runCatching {
+                        fetchMbResourcePositionV2(subjectId, resId, link)
+                    }.getOrNull() ?: return@async null
+                    val posData = posPayload.obj("data") ?: posPayload
+                    val posList = posData.getAsJsonArray("list")
+                        ?: posData.getAsJsonArray("resourceList")
+                        ?: return@async null
+                    val recovered = posList.mapNotNull { it.takeIf { el -> el.isJsonObject }?.asJsonObject }
+                        .firstOrNull { cand ->
+                            val cid = cand.str("resourceId") ?: cand.str("id")
+                            val cLink = cand.str("resourceLink") ?: cand.str("url")
+                            val idMatch = cid.isNullOrBlank() || cid == resId
+                            val seEpMatch = if (season > 0 || episode > 0) {
+                                val se = cand.int("se")
+                                val ep = cand.int("ep")
+                                (se == null || se == 0 || se == season) && (ep == null || ep == 0 || ep == episode)
+                            } else true
+                            idMatch && seEpMatch && !cLink.isNullOrBlank() && cLink.startsWith("http", true) && !isDeprecationNoticeUrl(cLink)
+                        } ?: return@async null
+                    link = recovered.str("resourceLink") ?: recovered.str("url") ?: return@async null
+                    if ((recoveredSize ?: 0L) <= 0L) {
+                        recoveredSize = recovered.longVal("size")
+                    }
+                }
+                if (!link.startsWith("http", true) || isDeprecationNoticeUrl(link)) return@async null
+
+                val resInt = item.int("resolution") ?: resolutionFromSourceLink(link)
+                val quality = resInt?.let { "${it}p" } ?: item.str("resolution") ?: "HD"
+                val codec = item.str("codecName") ?: item.str("codec") ?: "H264"
+                val title = cleanMovieBoxTitle(item.str("title") ?: item.str("name") ?: "MovieBox $quality")
+                val sizeStr = formatBytes(recoveredSize)
                 Stream(
                     url = link,
                     rawUrl = link,
                     name = title,
                     title = "$title • MovieBox",
-                    quality = res.uppercase(),
+                    quality = quality.uppercase(),
                     size = sizeStr,
+                    codec = codec,
                     addonId = "moviebox-tui",
                     addonName = "MovieBox Sources",
                     serverName = "MovieBox",
@@ -734,9 +887,8 @@ object MovieBoxDramachiClient {
                         proxyHeaders = cdnHeaders,
                     ),
                 )
-            )
-        }
-        return out
+            }
+        }.awaitAll().filterNotNull()
     }
 
     private suspend fun fetchMbDetails(subjectId: String): JsonObject? {
@@ -773,7 +925,45 @@ object MovieBoxDramachiClient {
             val det = detEl.asJsonObject
             val detCodec = det.str("codecName")
             val detUploader = det.str("uploadBy") ?: "Direct"
-            val entries = det.getAsJsonArray("resolutionList") ?: continue
+            val entries = det.getAsJsonArray("resolutionList")
+
+            if (entries == null || entries.size() == 0) {
+                // Fallback to detector.downloadUrl (adapted from Rust adapt.rs) when resolutionList is empty
+                if (season == 0 && episode == 0) {
+                    val dlLink = det.str("downloadUrl") ?: det.str("url")
+                    if (!dlLink.isNullOrBlank() && dlLink.startsWith("http", true) && !isDeprecationNoticeUrl(dlLink)) {
+                        val inferRes = resolutionFromSourceLink(dlLink) ?: det.int("resolution")
+                        val quality = inferRes?.let { "${it}p" } ?: "HD"
+                        val codec = detCodec ?: "HEVC"
+                        val sizeStr = formatBytes(det.longVal("firstSize") ?: det.longVal("size"))
+                        val langSuffix = audioLang?.let { " [$it]" }.orEmpty()
+                        val baseTitle = "$detUploader $quality"
+                        out.add(
+                            Stream(
+                                url = dlLink,
+                                rawUrl = dlLink,
+                                name = "$baseTitle$langSuffix",
+                                title = "$baseTitle$langSuffix • $codec",
+                                quality = quality.uppercase(),
+                                size = sizeStr,
+                                language = audioLang?.let { "$it • $codec" } ?: codec,
+                                audioLangs = audioLang?.let { listOf(it) }.orEmpty(),
+                                isDubbed = audioLang != null,
+                                codec = codec,
+                                addonId = "moviebox-tui",
+                                addonName = "MovieBox Sources",
+                                serverName = audioLang?.let { "MovieBox ($it)" } ?: "MovieBox",
+                                behaviorHints = BehaviorHints(
+                                    notWebReady = dlLink.contains(".mkv", true) || codec.contains("hevc", true),
+                                    filename = baseTitle,
+                                    proxyHeaders = cdnHeaders,
+                                ),
+                            )
+                        )
+                    }
+                }
+                continue
+            }
 
             for (entEl in entries) {
                 if (!entEl.isJsonObject) continue
@@ -787,7 +977,7 @@ object MovieBoxDramachiClient {
                 val link = entry.str("resourceLink") ?: entry.str("url") ?: continue
                 if (!link.startsWith("http", true) || isDeprecationNoticeUrl(link)) continue
 
-                val resInt = entry.int("resolution")
+                val resInt = entry.int("resolution") ?: resolutionFromSourceLink(link)
                 val quality = resInt?.let { "${it}p" } ?: entry.str("resolution") ?: "HD"
                 val codec = entry.str("codecName") ?: detCodec ?: "HEVC"
                 val sizeStr = formatBytes(entry.longVal("size"))
@@ -833,7 +1023,8 @@ object MovieBoxDramachiClient {
             if (!el.isJsonObject) return@mapNotNull null
             val s = el.asJsonObject
             val id = s.str("subjectId") ?: s.str("id") ?: return@mapNotNull null
-            val title = s.str("title") ?: s.str("name") ?: return@mapNotNull null
+            val rawTitle = s.str("title") ?: s.str("name") ?: return@mapNotNull null
+            val title = cleanMovieBoxTitle(rawTitle).ifBlank { rawTitle }
             val stype = s.int("subjectType") ?: s.int("stype") ?: 1
             val poster = s.obj("cover")?.str("url") ?: s.str("coverUrl") ?: s.str("poster")
             val year = extractYear(s.str("releaseDate") ?: s.str("year"))
@@ -859,31 +1050,69 @@ object MovieBoxDramachiClient {
         if (!current.isNullOrBlank() && (if (exp != null) nowSec + 60 < exp else nowSec < sessionCreatedAt + 7 * 86400)) {
             return@withLock current
         }
-        val payload = mbRequestHosts("POST", "/wefeed-mobile-bff/user-api/visitor-login", "{}", null)
-            ?: return@withLock null
+
+        // Hydrate persisted visitor session before calling visitor-login
+        LocalSourcesStore.getMovieBoxSession()?.let { saved ->
+            val savedValid = if (saved.expiresAt != null) {
+                nowSec + 60 < saved.expiresAt
+            } else {
+                nowSec < saved.createdAt + 7 * 86400
+            }
+            if (savedValid) {
+                sessionToken = saved.token
+                sessionUserId = saved.userId
+                sessionExpiresAt = saved.expiresAt
+                sessionCreatedAt = saved.createdAt
+                return@withLock saved.token
+            }
+        }
+
+        val (payload, _) = mbRequestHostsWithStatus("POST", "/wefeed-mobile-bff/user-api/visitor-login", "{}", null)
+        if (payload == null) return@withLock null
         val tok = payload.str("token") ?: return@withLock null
+        val claims = parseJwtClaims(tok)
+        val uid = payload.str("userId") ?: claims.userId
         sessionToken = tok
+        sessionUserId = uid
         sessionCreatedAt = nowSec
-        sessionExpiresAt = parseJwtExp(tok)
+        sessionExpiresAt = claims.expiresAt
+        LocalSourcesStore.saveMovieBoxSession(
+            StoredMovieBoxSession(
+                token = tok,
+                userId = uid,
+                expiresAt = claims.expiresAt,
+                createdAt = nowSec,
+            )
+        )
         tok
     }
 
     private suspend fun mbRequest(method: String, pathAndQuery: String, body: String?): JsonObject? {
         val token = mbEnsureSession()
-        val first = mbRequestHosts(method, pathAndQuery, body, token)
+        val (first, _) = mbRequestHostsWithStatus(method, pathAndQuery, body, token)
         if (first != null) return first
-        sessionToken = null
+
+        // Invalidate both in-memory & persisted session on 401/403/HostsExhausted and retry once
+        sessionMutex.withLock {
+            sessionToken = null
+            sessionUserId = null
+            sessionExpiresAt = null
+            sessionCreatedAt = 0L
+            LocalSourcesStore.clearMovieBoxSession()
+        }
         val refreshed = mbEnsureSession() ?: return null
-        return mbRequestHosts(method, pathAndQuery, body, refreshed)
+        val (second, _) = mbRequestHostsWithStatus(method, pathAndQuery, body, refreshed)
+        return second
     }
 
-    private suspend fun mbRequestHosts(
+    private suspend fun mbRequestHostsWithStatus(
         method: String,
         pathAndQuery: String,
         body: String?,
         authToken: String?,
-    ): JsonObject? = withContext(Dispatchers.IO) {
+    ): Pair<JsonObject?, Boolean> = withContext(Dispatchers.IO) {
         val deadline = System.currentTimeMillis() + 14_000L
+        var sawAuthFailure = false
         for (i in HOST_POOL.indices) {
             if (System.currentTimeMillis() > deadline) {
                 AppLogger.streams("moviebox deadline reached on ${pathAndQuery.substringBefore('?')}")
@@ -892,6 +1121,10 @@ object MovieBoxDramachiClient {
             val idx = (activeHostIdx + i) % HOST_POOL.size
             val fullUrl = "${HOST_POOL[idx]}$pathAndQuery"
             val ts = System.currentTimeMillis()
+            val buildTag = generateXClientBuild(ts)
+            val clientInfoWithBuild = runCatching {
+                JSONObject(clientIdentity.second).apply { put("X-Client-Build", buildTag) }.toString()
+            }.getOrElse { clientIdentity.second }
             val accept = "application/json"
             val contentType = "application/json"
 
@@ -901,9 +1134,10 @@ object MovieBoxDramachiClient {
                 .header("Accept", accept)
                 .header("Content-Type", contentType)
                 .header("Connection", "keep-alive")
+                .header("x-client-build", buildTag)
                 .header("x-client-token", generateXClientToken(ts))
                 .header("x-tr-signature", generateXTrSignature(method, accept, contentType, fullUrl, body, ts))
-                .header("x-client-info", clientIdentity.second)
+                .header("x-client-info", clientInfoWithBuild)
                 .header("x-client-status", "0")
                 .header("x-forwarded-for", spoofedIp)
 
@@ -916,22 +1150,52 @@ object MovieBoxDramachiClient {
                 reqBuilder.get()
             }
 
+            var waitAfterMs = 0L
             try {
                 mbHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
                     resp.header("x-user")?.let { rawUser ->
-                        runCatching { JsonParser.parseString(rawUser).asJsonObject }.getOrNull()?.str("token")?.let { tok ->
-                            sessionToken = tok
-                            sessionCreatedAt = System.currentTimeMillis() / 1000L
-                            sessionExpiresAt = parseJwtExp(tok)
+                        runCatching { JsonParser.parseString(rawUser).asJsonObject }.getOrNull()?.let { uObj ->
+                            uObj.str("token")?.let { tok ->
+                                val nowSec = System.currentTimeMillis() / 1000L
+                                val claims = parseJwtClaims(tok)
+                                val uid = uObj.str("userId") ?: claims.userId
+                                sessionToken = tok
+                                sessionUserId = uid
+                                sessionCreatedAt = nowSec
+                                sessionExpiresAt = claims.expiresAt
+                                LocalSourcesStore.saveMovieBoxSession(
+                                    StoredMovieBoxSession(
+                                        token = tok,
+                                        userId = uid,
+                                        expiresAt = claims.expiresAt,
+                                        createdAt = nowSec,
+                                    )
+                                )
+                            }
                         }
                     }
                     if (resp.code == 401 && !authToken.isNullOrBlank()) {
                         AppLogger.streams("moviebox auth 401 on ${AppLogger.maskUrl(fullUrl)}")
-                        return@withContext null
+                        return@withContext null to true
+                    }
+                    if (resp.code == 403 && !authToken.isNullOrBlank()) {
+                        sawAuthFailure = true
+                    }
+                    if (resp.code == 429) {
+                        val retryAfterSecs = resp.header("Retry-After")?.trim()?.toLongOrNull()
+                        waitAfterMs = if (retryAfterSecs != null && retryAfterSecs > 0L) {
+                            minOf(retryAfterSecs * 1000L, 3_000L)
+                        } else {
+                            400L
+                        }
+                        AppLogger.streams("moviebox host=${AppLogger.maskUrl(fullUrl)} http=429 retryAfter=${waitAfterMs}ms")
+                        activeHostIdx = (idx + 1) % HOST_POOL.size
+                        return@use
                     }
                     if (resp.code in RETRY_CODES || resp.code == 401 || !resp.isSuccessful) {
                         AppLogger.streams("moviebox host=${AppLogger.maskUrl(fullUrl)} http=${resp.code}")
                         activeHostIdx = (idx + 1) % HOST_POOL.size
+                        waitAfterMs = 50L
                         return@use
                     }
                     val txt = resp.body?.string().orEmpty()
@@ -948,7 +1212,7 @@ object MovieBoxDramachiClient {
                     }
                     activeHostIdx = idx
                     val data = parsed.obj("data") ?: parsed
-                    return@withContext data
+                    return@withContext data to false
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -956,17 +1220,29 @@ object MovieBoxDramachiClient {
                 AppLogger.streams("moviebox host=${AppLogger.maskUrl(fullUrl)} err=${e.javaClass.simpleName}")
                 activeHostIdx = (idx + 1) % HOST_POOL.size
             }
+            if (waitAfterMs > 0L && i < HOST_POOL.lastIndex) {
+                delay(waitAfterMs)
+            }
         }
-        null
+        null to sawAuthFailure
     }
 
-    private fun generateXClientToken(ts: Long): String {
+    internal fun generateXClientBuild(tsMs: Long, randSuffix: Int = rng.nextInt(1000)): String {
+        val secs = tsMs / 1000L
+        val ms = (tsMs % 1000L).coerceAtLeast(0L)
+        val suffix = randSuffix.coerceIn(0, 999)
+        val stamp = "$secs${String.format(Locale.US, "%03d", ms)}000$suffix"
+        val hash = md5Hex("$STOCK_CERT_SHA256$BUILD_TAG_SALT$stamp".toByteArray(StandardCharsets.UTF_8))
+        return "$stamp.$hash"
+    }
+
+    internal fun generateXClientToken(ts: Long): String {
         val tsStr = ts.toString()
         val reversed = tsStr.reversed()
         return "$tsStr,${md5Hex(reversed.toByteArray(StandardCharsets.UTF_8))}"
     }
 
-    private fun generateXTrSignature(
+    internal fun generateXTrSignature(
         method: String,
         accept: String,
         contentType: String,
@@ -988,7 +1264,7 @@ object MovieBoxDramachiClient {
         }
 
         val canonical = listOf(
-            method.uppercase(),
+            method.uppercase(Locale.US),
             accept,
             contentType,
             bodyLen,
@@ -1000,7 +1276,7 @@ object MovieBoxDramachiClient {
         val mac = Mac.getInstance("HmacMD5")
         mac.init(SecretKeySpec(SIGNATURE_SECRET, "HmacMD5"))
         val digest = mac.doFinal(canonical.toByteArray(StandardCharsets.UTF_8))
-        val sig = Base64.encodeToString(digest, Base64.NO_WRAP)
+        val sig = Base64.getEncoder().encodeToString(digest)
         return "$ts|2|$sig"
     }
 
@@ -1024,27 +1300,121 @@ object MovieBoxDramachiClient {
     private fun md5Hex(bytes: ByteArray): String {
         val md = MessageDigest.getInstance("MD5")
         val digest = md.digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
-    private fun parseJwtExp(token: String): Long? {
+    internal data class JwtClaims(val userId: String?, val expiresAt: Long?)
+
+    internal fun parseJwtClaims(token: String): JwtClaims {
         return try {
             val parts = token.split(".")
-            if (parts.size < 2) return null
-            val jsonStr = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), StandardCharsets.UTF_8)
-            JsonParser.parseString(jsonStr).asJsonObject.longVal("exp")
+            if (parts.size < 2) return JwtClaims(null, null)
+            val jsonStr = String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
+            val obj = JsonParser.parseString(jsonStr).asJsonObject
+            val exp = obj.longVal("exp")
+            val uid = extractStringOrNum(obj, "userId")
+                ?: extractStringOrNum(obj, "uid")
+                ?: extractStringOrNum(obj, "sub")
+            JwtClaims(userId = uid, expiresAt = exp)
         } catch (_: Exception) {
-            null
+            JwtClaims(null, null)
         }
     }
 
-    private fun isDeprecationNoticeUrl(rawUrl: String): Boolean {
-        val lower = rawUrl.lowercase()
+    private fun extractStringOrNum(obj: JsonObject, key: String): String? {
+        val el = obj.get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive } ?: return null
+        val raw = el.asString.trim()
+        return raw.takeIf { it.isNotBlank() }
+    }
+
+    private fun padBase64(raw: String): String {
+        val mod = raw.length % 4
+        return if (mod == 0) raw else raw + "=".repeat(4 - mod)
+    }
+
+    internal fun isDeprecationNoticeUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.lowercase(Locale.US)
         return lower.contains("1c7de0bd3393702d9191801f15f88f8d") ||
             lower.contains("9a0461bc39da389663bf3dbb17091d3f") ||
             lower.contains("b164fbfb4347792950bdfbfb563d39d9") ||
             lower.contains("/notice.mp4") ||
             (lower.contains("macdn.aoneroom.com") && lower.contains("/other/"))
+    }
+
+    internal fun resolutionFromSourceLink(url: String): Int? {
+        val match = Regex("(\\d{3,4})[pP]").find(url) ?: return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it >= 144 }
+    }
+
+    internal fun cleanMovieBoxTitle(rawTitle: String): String {
+        var title = rawTitle.trim()
+        // Strip leading [Dub], [Hindi], [1080p], etc.
+        while (title.startsWith("[")) {
+            val end = title.indexOf(']')
+            if (end == -1) break
+            title = title.substring(end + 1).trimStart()
+        }
+        // Strip trailing [...]
+        title = title.replace(Regex("\\s*\\[[^\\]]+\\]\\s*$"), "").trim()
+        // Strip trailing (...) unless it is a 4-digit year like (2024)
+        val parenMatch = Regex("\\s*\\(([^)]+)\\)\\s*$").find(title)
+        if (parenMatch != null) {
+            val inner = parenMatch.groupValues[1].trim()
+            if (!(inner.length == 4 && inner.all { it.isDigit() })) {
+                title = title.removeRange(parenMatch.range).trim()
+            }
+        }
+        // Strip trailing " - Hindi Dub" / " - Multi Audio" / " - Season 1"
+        val dashSuffixes = listOf(
+            "dub", "dubbed", "hindi", "bangla", "bengali", "tamil", "telugu",
+            "malayalam", "kannada", "english", "dual", "multi", "sub", "subbed", "season"
+        )
+        val dashIdx = title.lastIndexOf(" - ")
+        if (dashIdx > 0) {
+            val after = title.substring(dashIdx + 3).lowercase(Locale.US)
+            if (dashSuffixes.any { after.contains(it) }) {
+                title = title.substring(0, dashIdx).trim()
+            }
+        }
+        // Strip trailing season / resolution markers
+        title = title.replace(Regex("\\s+[sS]\\d{1,2}(?:[eE]\\d{1,2})?$"), "")
+        title = title.replace(Regex("\\s+Season\\s+\\d+$", RegexOption.IGNORE_CASE), "")
+        title = title.replace(Regex("_\\d{3,4}[pP]$"), "")
+        return title.trim().ifBlank { rawTitle.trim() }
+    }
+
+    private fun languageToCode(language: String): String {
+        return when (language.trim().lowercase(Locale.US)) {
+            "english", "en", "eng" -> "eng"
+            "hindi", "hi", "hin" -> "hin"
+            "bangla", "bengali", "bn", "ben" -> "ben"
+            "tamil", "ta", "tam" -> "tam"
+            "telugu", "te", "tel" -> "tel"
+            "malayalam", "ml", "mal" -> "mal"
+            "kannada", "kn", "kan" -> "kan"
+            "spanish", "es", "spa" -> "spa"
+            "french", "fr", "fre", "fra" -> "fra"
+            "german", "de", "ger", "deu" -> "deu"
+            "arabic", "ar", "ara" -> "ara"
+            "indonesian", "in", "id", "ind" -> "ind"
+            "japanese", "ja", "jpn" -> "jpn"
+            "korean", "ko", "kor" -> "kor"
+            else -> language.trim().lowercase(Locale.US).take(8)
+        }
+    }
+
+    private fun parseDisplaySizeBytes(size: String?): Long {
+        if (size.isNullOrBlank()) return 0L
+        val m = Regex("([\\d.]+)\\s*(TB|GB|MB|KB|B)", RegexOption.IGNORE_CASE).find(size) ?: return 0L
+        val num = m.groupValues[1].toDoubleOrNull() ?: return 0L
+        val mult = when (m.groupValues[2].uppercase(Locale.US)) {
+            "TB" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
+            "GB" -> 1024.0 * 1024.0 * 1024.0
+            "MB" -> 1024.0 * 1024.0
+            "KB" -> 1024.0
+            else -> 1.0
+        }
+        return (num * mult).toLong()
     }
 
     // ─── Dramachi Helpers ───
@@ -1099,7 +1469,7 @@ object MovieBoxDramachiClient {
             v /= 1024.0
             idx++
         }
-        val rounded = if (v >= 100) v.toInt().toString() else String.format("%.1f", v)
+        val rounded = if (v >= 100) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
         return "$rounded ${units[idx]}"
     }
 

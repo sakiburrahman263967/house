@@ -37,6 +37,7 @@ import com.sakib.mymoviehouse.data.remote.CloudStreamClient
 import com.sakib.mymoviehouse.data.remote.CloudstreamPluginLoader
 import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
 import com.sakib.mymoviehouse.data.remote.EmbyAndBdixClient
+import com.sakib.mymoviehouse.data.remote.FourKhdHubClient
 import com.sakib.mymoviehouse.data.remote.FtpDirectoryScanner
 import com.sakib.mymoviehouse.data.remote.HttpClients
 import com.sakib.mymoviehouse.data.remote.IptvClient
@@ -457,7 +458,12 @@ open class HomeRepository {
                         cancellableOrDefault(emptyList()) { MovieBoxDramachiClient.searchDramachi(q) }
                     } else emptyList()
                 }
-                val combined = (cinemetaDef.await() + addonSearchDef.await() + mbDef.await() + drDef.await())
+                val fourKDef = async {
+                    if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_4KHDHUB)) {
+                        cancellableOrDefault(emptyList()) { FourKhdHubClient.search(q) }
+                    } else emptyList()
+                }
+                val combined = (cinemetaDef.await() + addonSearchDef.await() + mbDef.await() + drDef.await() + fourKDef.await())
                     .distinctBy { searchMetaKey(it) }
                 HttpCacheEngine.RawFetchPayload(
                     body = HttpClients.gson.toJson(combined),
@@ -637,6 +643,16 @@ open class HomeRepository {
                 )
             )
         }
+        if (includeAllIfDisabled || LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_4KHDHUB)) {
+            list.add(
+                SearchSourceDescriptor(
+                    sourceId = "4khdhub",
+                    label = "4KHDHub",
+                    timeoutMs = 9_500L,
+                    block = { q -> FourKhdHubClient.search(q) },
+                )
+            )
+        }
         return list
     }
 
@@ -764,6 +780,16 @@ open class HomeRepository {
             if (dr != null) {
                 val norm = normalizeMetaSeasons(mergeWithFallbackMeta(dr, previewFallback))
                 HttpCacheRepository.putCachedObject(metaCacheKey, CacheKind.META, norm, metaTtl, addonId = "dramachi")
+                onPartial(norm)
+                return norm
+            }
+            if (cached != null) return normalizeMetaSeasons(mergeWithFallbackMeta(cached.value, previewFallback))
+        }
+        if (id.startsWith("4khd:")) {
+            val fkh = runCatching { FourKhdHubClient.getMeta(id) }.getOrNull()
+            if (fkh != null) {
+                val norm = normalizeMetaSeasons(mergeWithFallbackMeta(fkh, previewFallback))
+                HttpCacheRepository.putCachedObject(metaCacheKey, CacheKind.META, norm, metaTtl, addonId = "4khdhub")
                 onPartial(norm)
                 return norm
             }
@@ -1416,6 +1442,7 @@ open class HomeRepository {
         val useCustomFtp = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_CUSTOM_FTP)
         val useMovieBox = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX) || id.startsWith("mb:")
         val useDramachi = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI) || id.startsWith("dr:")
+        val use4kHdHub = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_4KHDHUB) || id.startsWith("4khd:")
 
         val title = resolvedMeta?.displayTitle?.takeIf { it != "Untitled" }
         val year = resolvedMeta?.displayYear?.takeIf { it.length >= 4 }
@@ -1473,6 +1500,29 @@ open class HomeRepository {
                     season = season,
                     episode = episode,
                     explicitId = id.takeIf { it.startsWith("dr:") },
+                )
+            }
+        }
+
+        val fourKDeferred = async {
+            if (!use4kHdHub || title.isNullOrBlank()) emptyList()
+            else fetchCachedSourceStreams(
+                id = "4khdhub-direct",
+                name = "4KHDHub",
+                cacheKey = "streams|4khdhub-direct|$type|$stremioTargetId",
+                forceRefresh = forceRefresh,
+                isPrefetch = isPrefetch,
+                timeoutMs = 15_000L,
+                onAddonStatus = onAddonStatus,
+                onStreamsBatch = onStreamsBatch,
+            ) {
+                FourKhdHubClient.getStreams(
+                    title = title,
+                    year = year,
+                    type = if (isSeries) "series" else "movie",
+                    season = season,
+                    episode = episode,
+                    explicitId = id.takeIf { it.startsWith("4khd:") },
                 )
             }
         }
@@ -1577,6 +1627,7 @@ open class HomeRepository {
             runCatching { embyBdixDeferred.await() }.getOrDefault(emptyList()) +
             runCatching { movieBoxDeferred.await() }.getOrDefault(emptyList()) +
             runCatching { dramachiDeferred.await() }.getOrDefault(emptyList()) +
+            runCatching { fourKDeferred.await() }.getOrDefault(emptyList()) +
             runCatching { cs3Deferred.await() }.getOrDefault(emptyList()) +
             runCatching { stremioDeferred.await() }.getOrDefault(emptyList()))
             .filter { StreamUrlResolver.isInspectableStream(it) }
@@ -1677,6 +1728,25 @@ open class HomeRepository {
                     season = season,
                     episode = episode,
                     explicitId = id.takeIf { it.startsWith("dr:") },
+                )
+            }
+            "4khdhub-direct" -> if (title.isBlank()) emptyList() else fetchCachedSourceStreams(
+                id = "4khdhub-direct",
+                name = "4KHDHub",
+                cacheKey = "streams|4khdhub-direct|$type|$stremioTargetId",
+                forceRefresh = true,
+                isPrefetch = false,
+                timeoutMs = 15_000L,
+                onAddonStatus = onAddonStatus,
+                onStreamsBatch = onStreamsBatch,
+            ) {
+                FourKhdHubClient.getStreams(
+                    title = title,
+                    year = year,
+                    type = if (isSeries) "series" else "movie",
+                    season = season,
+                    episode = episode,
+                    explicitId = id.takeIf { it.startsWith("4khd:") },
                 )
             }
             "custom-ftp" -> if (title.isBlank()) emptyList() else fetchWithTimeoutStatus(
@@ -1912,6 +1982,7 @@ open class HomeRepository {
         val directDefs = listOf(
             Triple(LocalSourcesStore.PROVIDER_MOVIEBOX, "MovieBox Sources", "Signed multi-CDN direct streams, dubs & external captions"),
             Triple(LocalSourcesStore.PROVIDER_DRAMACHI, "Dramachi", "Fast Asian drama, movie & anime CDN episodes"),
+            Triple(LocalSourcesStore.PROVIDER_4KHDHUB, "4KHDHub + HubCloud", "Direct 4K UHD/HEVC movies, series & Pixeldrain/FSL mirrors"),
             Triple(LocalSourcesStore.PROVIDER_BDIX_FTP, "BDIX FTP & IBCCT", "Bangladesh BDIX mirrors (Discovery, CTG, Circle, Cloud, Ghuri, IBCCT)"),
             Triple(LocalSourcesStore.PROVIDER_EMBY_SERVERS, "Emby Media Servers", "RoarZone & custom Emby servers via X-Emby-Token"),
             Triple(LocalSourcesStore.PROVIDER_CUSTOM_FTP, "Custom FTP Scanners", "On-device Jsoup HTML directory listing scrapers"),
@@ -2083,8 +2154,13 @@ open class HomeRepository {
     }
 
     fun removeCloudStreamRepo(id: String): CloudStreamActionResponse {
-        val updated = LocalSourcesStore.getCloudStreamRepos().filterNot { it.id == id }
+        val existing = LocalSourcesStore.getCloudStreamRepos()
+        val removedRepo = existing.firstOrNull { it.id == id }
+        val updated = existing.filterNot { it.id == id }
         LocalSourcesStore.saveCloudStreamRepos(updated)
+        if (removedRepo != null) {
+            CloudstreamPluginLoader.unloadPluginsForRepo(removedRepo, updated)
+        }
         return CloudStreamActionResponse(success = true, repos = updated)
     }
 

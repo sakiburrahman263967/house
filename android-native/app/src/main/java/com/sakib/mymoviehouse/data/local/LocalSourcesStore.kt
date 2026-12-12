@@ -15,6 +15,14 @@ import com.sakib.mymoviehouse.util.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+
+data class StoredMovieBoxSession(
+    val token: String,
+    val userId: String? = null,
+    val expiresAt: Long? = null,
+    val createdAt: Long = 0L,
+)
 
 /**
  * 100% on-device SharedPreferences store for Stremio addons, Custom FTP servers,
@@ -37,6 +45,7 @@ object LocalSourcesStore {
     private const val KEY_IPTV_CHANNELS_BY_PL = "iptv_channels_by_playlist_v1"
     private const val KEY_IPTV_REMOVED_BUILTINS = "iptv_removed_builtins_v1"
     private const val KEY_DIRECT_SOURCES = "direct_providers_enabled_v1"
+    private const val KEY_MB_SESSION = "moviebox_session_v1"
 
     private const val KEY_YOUTUBIO_MIGRATED = "youtubio_builtin_migrated_v2"
     private const val KEY_YOUTUBIO_MIGRATED_V3 = "youtubio_builtin_enabled_v3"
@@ -661,7 +670,26 @@ object LocalSourcesStore {
         return updated
     }
 
+    // ─── MovieBox Persisted Visitor Session ───
+    fun getMovieBoxSession(): StoredMovieBoxSession? {
+        val raw = prefs?.getString(KEY_MB_SESSION, null) ?: return null
+        return runCatching {
+            gson.fromJson(raw, StoredMovieBoxSession::class.java)
+        }.getOrNull()?.takeIf { it.token.isNotBlank() }
+    }
+
+    fun saveMovieBoxSession(session: StoredMovieBoxSession) {
+        if (session.token.isBlank()) return
+        prefs?.edit()?.putString(KEY_MB_SESSION, gson.toJson(session))?.apply()
+    }
+
+    fun clearMovieBoxSession() {
+        prefs?.edit()?.remove(KEY_MB_SESSION)?.apply()
+    }
+
     // ─── CloudStream Repositories ───
+    private val csRepoLock = Any()
+
     fun isCloudStreamMasterEnabled(): Boolean = prefs?.getBoolean(KEY_CS_MASTER, true) ?: true
 
     fun setCloudStreamMasterEnabled(enabled: Boolean) {
@@ -678,9 +706,9 @@ object LocalSourcesStore {
         return redowan + rest
     }
 
-    fun getCloudStreamRepos(): List<CloudStreamRepo> {
-        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
-        return try {
+    fun getCloudStreamRepos(): List<CloudStreamRepo> = synchronized(csRepoLock) {
+        val raw = prefs?.getString(KEY_CS_REPOS, null) ?: return@synchronized prioritizeRepos(DEFAULT_CLOUDSTREAM_REPOS)
+        return@synchronized try {
             val type = object : TypeToken<List<CloudStreamRepo>>() {}.type
             val parsed = gson.fromJson<List<CloudStreamRepo>>(raw, type) ?: DEFAULT_CLOUDSTREAM_REPOS
             prioritizeRepos(parsed)
@@ -689,26 +717,27 @@ object LocalSourcesStore {
         }
     }
 
-    fun saveCloudStreamRepos(repos: List<CloudStreamRepo>) {
+    fun saveCloudStreamRepos(repos: List<CloudStreamRepo>) = synchronized(csRepoLock) {
         val prioritized = prioritizeRepos(repos)
         prefs?.edit()?.putString(KEY_CS_REPOS, gson.toJson(prioritized))?.apply()
         _sourcesVersionFlow.value = _sourcesVersionFlow.value + 1L
     }
 
-    fun setCloudStreamPluginsEnabledBatch(pluginKeys: Set<String>, enabled: Boolean): List<CloudStreamRepo> {
-        val updated = getCloudStreamRepos().map { repo ->
-            repo.copy(
-                plugins = repo.plugins.map { plugin ->
-                    val fullId = "cs:${repo.id}:${plugin.pluginKey}"
-                    if (plugin.pluginKey in pluginKeys || fullId in pluginKeys) {
-                        plugin.copy(enabled = enabled)
-                    } else plugin
-                }
-            )
+    fun setCloudStreamPluginsEnabledBatch(pluginKeys: Set<String>, enabled: Boolean): List<CloudStreamRepo> =
+        synchronized(csRepoLock) {
+            val updated = getCloudStreamRepos().map { repo ->
+                repo.copy(
+                    plugins = repo.plugins.map { plugin ->
+                        val fullId = "cs:${repo.id}:${plugin.pluginKey}"
+                        if (plugin.pluginKey in pluginKeys || fullId in pluginKeys) {
+                            plugin.copy(enabled = enabled)
+                        } else plugin
+                    }
+                )
+            }
+            saveCloudStreamRepos(updated)
+            updated
         }
-        saveCloudStreamRepos(updated)
-        return updated
-    }
 
     fun isJsDelivrMirrorEnabled(): Boolean = prefs?.getBoolean(KEY_CS_JSDELIVR_MIRROR, false) ?: false
 
@@ -753,7 +782,7 @@ object LocalSourcesStore {
         prefs?.edit()?.putStringSet(KEY_CS_VOTED_PLUGINS, updated)?.apply()
     }
 
-    fun upsertLocalImportedCs3Plugin(plugin: CloudStreamPlugin): List<CloudStreamRepo> {
+    fun upsertLocalImportedCs3Plugin(plugin: CloudStreamPlugin): List<CloudStreamRepo> = synchronized(csRepoLock) {
         val localRepoId = "cs-repo-local"
         val current = getCloudStreamRepos().toMutableList()
         val idx = current.indexOfFirst { it.id == localRepoId }
@@ -779,7 +808,7 @@ object LocalSourcesStore {
             )
         }
         saveCloudStreamRepos(current)
-        return current
+        current
     }
 
     // ─── IPTV Playlists & Cached Channels ───
@@ -971,12 +1000,13 @@ object LocalSourcesStore {
         return runCatching {
             val bytes = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(raw.toByteArray(Charsets.UTF_8))
-            bytes.take(8).joinToString("") { "%02x".format(it) }
+            bytes.take(8).joinToString("") { String.format(Locale.US, "%02x", it) }
         }.getOrElse { raw.hashCode().toString(16) }
     }
 
     const val PROVIDER_MOVIEBOX = "direct-moviebox"
     const val PROVIDER_DRAMACHI = "direct-dramachi"
+    const val PROVIDER_4KHDHUB = "direct-4khdhub"
     const val PROVIDER_BDIX_FTP = "direct-bdix-ftp"
     const val PROVIDER_EMBY_SERVERS = "direct-emby"
     const val PROVIDER_CUSTOM_FTP = "direct-custom-ftp"
@@ -984,6 +1014,7 @@ object LocalSourcesStore {
     val DEFAULT_DIRECT_PROVIDERS = listOf(
         PROVIDER_MOVIEBOX,
         PROVIDER_DRAMACHI,
+        PROVIDER_4KHDHUB,
         PROVIDER_BDIX_FTP,
         PROVIDER_EMBY_SERVERS,
         PROVIDER_CUSTOM_FTP,

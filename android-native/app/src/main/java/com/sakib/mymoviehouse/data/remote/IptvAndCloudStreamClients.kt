@@ -20,6 +20,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Pure on-device IPTV M3U / Xtream Codes streaming parser and fetcher.
@@ -29,6 +30,7 @@ class IptvClient {
     companion object {
         private const val MAX_M3U_CHANNELS = 50_000
         private const val M3U_BATCH_SIZE = 200
+        internal const val MAX_PLAYLIST_BYTES = 15L * 1024L * 1024L
         private val TVG_LOGO_REGEX = Regex("tvg-logo=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
         private val TVG_NAME_REGEX = Regex("tvg-name=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
         private val TVG_ID_REGEX = Regex("tvg-id=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
@@ -107,10 +109,13 @@ class IptvClient {
         var pendingTvgId = ""
         val pendingHeaders = linkedMapOf<String, String>()
 
+        var totalChars = 0L
         var line: String?
         while (reader.readLine().also { line = it } != null) {
             if (channels.size >= maxChannels) break
-            val trimmed = line!!.trim()
+            totalChars += line!!.length + 1L
+            if (totalChars > MAX_PLAYLIST_BYTES) break
+            val trimmed = line!!.trim().trimStart('\uFEFF')
             if (trimmed.isEmpty()) continue
 
             if (trimmed.startsWith("#EXTINF:", ignoreCase = true)) {
@@ -118,13 +123,13 @@ class IptvClient {
                 val nameAttr = TVG_NAME_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
                 val tvgId = TVG_ID_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
                 val groupAttr = GROUP_TITLE_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty().trim()
-                val commaIdx = trimmed.lastIndexOf(',')
+                val commaIdx = findExtinfTitleComma(trimmed)
                 val title = if (commaIdx != -1) trimmed.substring(commaIdx + 1).trim() else nameAttr.ifBlank { "Live Channel" }
 
                 pendingTitle = title.ifBlank { nameAttr.ifBlank { "Live Channel" } }
                 pendingLogo = logo
                 pendingRawGroup = groupAttr
-                pendingTvgId = tvgId
+                pendingTvgId = tvgId.ifBlank { pendingTitle!! }
                 pendingGroup = detectCategory(pendingTitle!!, groupAttr, logo, isAdult)
                 pendingHeaders.clear()
             } else if (trimmed.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
@@ -208,6 +213,23 @@ class IptvClient {
         }
     }
 
+    internal fun findExtinfTitleComma(line: String): Int {
+        var inQuote: Char? = null
+        for (i in line.indices) {
+            val ch = line[i]
+            when {
+                inQuote != null -> {
+                    if (ch == inQuote && (i == 0 || line[i - 1] != '\\')) {
+                        inQuote = null
+                    }
+                }
+                ch == '"' || ch == '\'' -> inQuote = ch
+                ch == ',' -> return i
+            }
+        }
+        return line.indexOf(',')
+    }
+
     private fun buildDeterministicId(
         playlistKey: String,
         index: Int,
@@ -218,7 +240,7 @@ class IptvClient {
         val hash = runCatching {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(raw.toByteArray(StandardCharsets.UTF_8))
-            digest.take(8).joinToString("") { "%02x".format(it) }
+            digest.take(8).joinToString("") { String.format(Locale.US, "%02x", it) }
         }.getOrElse { raw.hashCode().toUInt().toString(16) }
         return "iptv:$hash"
     }
@@ -239,6 +261,10 @@ class IptvClient {
         HttpClients.standardClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException("HTTP ${resp.code} fetching M3U playlist")
+            }
+            val contentLen = resp.body?.contentLength() ?: -1L
+            if (contentLen > MAX_PLAYLIST_BYTES) {
+                throw IllegalStateException("M3U playlist exceeds 15 MB size limit")
             }
             val bodyStream = resp.body?.charStream()
                 ?: throw IllegalStateException("Empty M3U response body")
@@ -519,8 +545,26 @@ class CloudStreamClient {
         return url
     }
 
-    suspend fun resolveRepoInput(rawInput: String): String {
+    companion object {
+        const val MAX_PLUGIN_LISTS = 10
+    }
+
+    fun parseRepoNameAndInput(rawInput: String): Pair<String?, String> {
         val trimmed = rawInput.trim()
+        val splitIdx = trimmed.indexOf(" : ")
+        if (splitIdx > 0) {
+            val leftName = trimmed.substring(0, splitIdx).trim()
+            val rightTarget = trimmed.substring(splitIdx + 3).trim()
+            if (leftName.isNotBlank() && rightTarget.isNotBlank()) {
+                return leftName to rightTarget
+            }
+        }
+        return null to trimmed
+    }
+
+    suspend fun resolveRepoInput(rawInput: String): String {
+        val (_, targetInput) = parseRepoNameAndInput(rawInput)
+        val trimmed = targetInput.trim()
         if (trimmed.matches(Regex("^[a-zA-Z0-9!_-]+$"))) {
             val resolvedLocation = if (trimmed.startsWith("!")) {
                 val code = trimmed.removePrefix("!")
@@ -539,6 +583,7 @@ class CloudStreamClient {
     }
 
     suspend fun fetchRepo(repoUrl: String, existingId: String? = null, existingBuiltin: Boolean = false): CloudStreamRepo {
+        val (customName, _) = parseRepoNameAndInput(repoUrl)
         val clean = resolveRepoInput(repoUrl)
         val preferCdn = LocalSourcesStore.isJsDelivrMirrorEnabled()
         val baseCandidates = buildList {
@@ -567,7 +612,7 @@ class CloudStreamClient {
         }
 
         val rootEl = JsonParser.parseString(body)
-        var repoName = "CloudStream Repository"
+        var repoName = customName ?: "CloudStream Repository"
         var repoDesc = ""
         val parsedPlugins = mutableListOf<CloudStreamPlugin>()
 
@@ -575,7 +620,9 @@ class CloudStreamClient {
             parsedPlugins.addAll(parsePluginArray(rootEl.asJsonArray))
         } else if (rootEl.isJsonObject) {
             val obj = rootEl.asJsonObject
-            repoName = obj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: repoName
+            if (customName == null) {
+                repoName = obj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: repoName
+            }
             repoDesc = obj.get("description")?.takeIf { !it.isJsonNull }?.asString ?: ""
 
             val directPlugins = obj.getAsJsonArray("plugins")
@@ -584,6 +631,9 @@ class CloudStreamClient {
             if (directPlugins != null && directPlugins.size() > 0) {
                 parsedPlugins.addAll(parsePluginArray(directPlugins))
             } else if (pluginLists != null && pluginLists.size() > 0) {
+                require(pluginLists.size() <= MAX_PLUGIN_LISTS) {
+                    "Repository rejected: contains ${pluginLists.size()} plugin lists (max $MAX_PLUGIN_LISTS)."
+                }
                 for (pUrlEl in pluginLists) {
                     val rawPUrl = pUrlEl.takeIf { it.isJsonPrimitive }?.asString ?: continue
                     val fullPUrl = resolveUrl(resolvedUrl, rawPUrl)

@@ -446,12 +446,31 @@ private fun CloudStreamTab(
     viewModel: AddonsViewModel,
 ) {
     val context = LocalContext.current
+    var repoName by remember { mutableStateOf("") }
     var repoUrl by remember { mutableStateOf("") }
     val importCs3Launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
             viewModel.importLocalCs3(context, uri)
+        }
+    }
+
+    val searchQ = state.csPluginSearch.trim()
+    val globalMatches = remember(state.csRepos, searchQ) {
+        if (searchQ.isBlank()) {
+            emptyList()
+        } else {
+            state.csRepos.flatMap { repo ->
+                repo.plugins.asSequence()
+                    .filter { p ->
+                        p.name.contains(searchQ, ignoreCase = true) ||
+                            p.description.orEmpty().contains(searchQ, ignoreCase = true) ||
+                            p.language.orEmpty().contains(searchQ, ignoreCase = true) ||
+                            p.tvTypes.any { t -> t.contains(searchQ, ignoreCase = true) }
+                    }
+                    .map { p -> repo to p }
+            }.take(60)
         }
     }
 
@@ -498,6 +517,53 @@ private fun CloudStreamTab(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+
+                    // 3-Segment Plugin Storage Breakdown Bar (Downloaded / Disabled / Available)
+                    val stats = state.pluginStorageStats
+                    if (stats.total > 0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(PillShape)
+                                    .background(Color.White.copy(alpha = 0.1f)),
+                            ) {
+                                if (stats.downloaded > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(stats.downloaded.toFloat())
+                                            .height(8.dp)
+                                            .background(GlassColors.Emerald),
+                                    )
+                                }
+                                if (stats.disabled > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(stats.disabled.toFloat())
+                                            .height(8.dp)
+                                            .background(GlassColors.Rose),
+                                    )
+                                }
+                                if (stats.notDownloaded > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(stats.notDownloaded.toFloat())
+                                            .height(8.dp)
+                                            .background(Color.White.copy(alpha = 0.24f)),
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                StorageLegendItem(GlassColors.Emerald, "${stats.downloaded} Downloaded")
+                                StorageLegendItem(GlassColors.Rose, "${stats.disabled} Disabled")
+                                StorageLegendItem(Color.White.copy(alpha = 0.4f), "${stats.notDownloaded} Available")
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier
@@ -584,6 +650,79 @@ private fun CloudStreamTab(
             }
         }
 
+        // Global Cross-Repo Search Bar
+        item(key = "cs_global_search", contentType = "cs_global_search") {
+            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Global Extension Search",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                        if (searchQ.isNotBlank()) {
+                            GlassPillButton(onClick = { viewModel.onCsPluginSearchChanged("") }) {
+                                Text(
+                                    "Clear (${globalMatches.size})",
+                                    color = GlassColors.AccentCyan,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    GlassInputField(
+                        value = state.csPluginSearch,
+                        onValueChange = { viewModel.onCsPluginSearchChanged(it) },
+                        placeholder = "Search all extensions across all repos (e.g. DhakaFlix, HDHub, Film1K)...",
+                    )
+                }
+            }
+        }
+
+        // Cross-Repo Search Results List
+        if (searchQ.isNotBlank()) {
+            if (globalMatches.isEmpty()) {
+                item(key = "cs_search_empty", contentType = "cs_search_empty") {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+                        Text(
+                            "No extensions matching \"$searchQ\" across ${state.csRepos.size} repositories.",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = globalMatches,
+                    key = { idx, pair -> "gs_${idx}_${pair.first.id}_${pair.second.pluginKey}" },
+                    contentType = { _, _ -> "cs_global_plugin_row" },
+                ) { _, (repo, plugin) ->
+                    CloudStreamPluginRow(
+                        plugin = plugin,
+                        repoNameBadge = repo.name,
+                        loadedCs3Keys = state.loadedCs3Keys,
+                        loadingCs3Key = state.loadingCs3Key,
+                        installedCs3Versions = state.installedCs3Versions,
+                        outdatedCs3Keys = state.outdatedCs3Keys,
+                        pluginVotes = state.pluginVotes,
+                        votedUrls = state.votedUrls,
+                        votingUrl = state.votingUrl,
+                        onTogglePlugin = { viewModel.toggleCloudStreamPlugin(repo.id, plugin.pluginKey) },
+                        onLoadCs3 = { viewModel.installOrUnloadCs3Plugin(plugin) },
+                        onUpdateCs3 = { viewModel.installOrUnloadCs3Plugin(plugin, forceUpdate = true) },
+                        onVotePlugin = { viewModel.voteForCs3Plugin(plugin) },
+                    )
+                }
+            }
+        }
+
         // Preset Repositories
         item(key = "cs_presets", contentType = "cs_presets_card") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -630,19 +769,39 @@ private fun CloudStreamTab(
             }
         }
 
-        // Custom Repo URL / Shortcode
+        // Custom Repo URL / Shortcode / "Name : URL"
         item(key = "cs_custom_form", contentType = "cs_custom_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Add Custom CloudStream Repo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     GlassInputField(
+                        value = repoName,
+                        onValueChange = { repoName = it },
+                        placeholder = "Display Name (optional — or paste 'Name : URL' below)",
+                    )
+                    GlassInputField(
                         value = repoUrl,
-                        onValueChange = { repoUrl = it },
+                        onValueChange = { raw ->
+                            val idx = raw.indexOf(" : ")
+                            if (idx > 0 && repoName.isBlank()) {
+                                val parsedName = raw.substring(0, idx).trim()
+                                val parsedTarget = raw.substring(idx + 3).trim()
+                                if (parsedName.isNotBlank() && parsedTarget.isNotBlank()) {
+                                    repoName = parsedName
+                                    repoUrl = parsedTarget
+                                } else {
+                                    repoUrl = raw
+                                }
+                            } else {
+                                repoUrl = raw
+                            }
+                        },
                         placeholder = "repo.json URL, cloudstreamrepo://, or !shortcode",
                     )
                     AccentPillButton(
                         onClick = {
-                            viewModel.addCloudStreamRepo(repoUrl)
+                            viewModel.addCloudStreamRepo(repoUrl, customName = repoName)
+                            repoName = ""
                             repoUrl = ""
                         },
                         enabled = !state.isSubmitting && repoUrl.isNotBlank(),
@@ -690,6 +849,27 @@ private fun CloudStreamTab(
                 onDisableAll = { viewModel.disableAllCloudStreamPlugins(repo.id) },
             )
         }
+    }
+}
+
+@Composable
+private fun StorageLegendItem(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(PillShape)
+                .background(color),
+        )
+        Text(
+            text = label,
+            color = GlassColors.TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -820,166 +1000,200 @@ private fun CloudStreamRepoCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     filteredPlugins.forEach { plugin ->
-                        val isLoadedCs3 = loadedCs3Keys.contains(plugin.pluginKey)
-                        val isLoadingThis = loadingCs3Key == plugin.pluginKey
-                        val isOutdated = outdatedCs3Keys.contains(plugin.pluginKey)
-                        val installedVer = installedCs3Versions[plugin.pluginKey]
-                        val pUrl = plugin.url
-                        val voteCount = if (pUrl != null) pluginVotes[pUrl] else null
-                        val hasVoted = pUrl != null && votedUrls.contains(pUrl)
-                        val isVoting = pUrl != null && votingUrl == pUrl
-                        val (statusLabel, statusColor) = when (plugin.status) {
-                            0 -> "Down" to GlassColors.Rose
-                            2 -> "Slow" to GlassColors.Gold
-                            3 -> "Beta" to GlassColors.AccentCyan
-                            else -> "OK" to GlassColors.Emerald
-                        }
-                        val sizeText = plugin.fileSize?.takeIf { it > 0L }?.let { bytes ->
-                            if (bytes >= 1024L * 1024L) {
-                                String.format(java.util.Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
-                            } else {
-                                "${(bytes / 1024L).coerceAtLeast(1L)}KB"
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
-                                .clickable { onTogglePlugin(plugin.pluginKey) }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            plugin.name,
-                                            color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(PillShape)
-                                                .background(statusColor.copy(alpha = 0.18f))
-                                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        ) {
-                                            Text(statusLabel, color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        val verToDisplay = if (plugin.version > 0) plugin.version else installedVer
-                                        if (verToDisplay != null && verToDisplay > 0) {
-                                            Text(
-                                                "v$verToDisplay",
-                                                color = GlassColors.TextTertiary,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
-                                    val metaParts = buildList {
-                                        add((plugin.language ?: "MULTI").uppercase())
-                                        add(if (plugin.enabled) "ON" else "OFF")
-                                        if (plugin.authors.isNotEmpty()) {
-                                            add(plugin.authors.take(2).joinToString(", "))
-                                        }
-                                        if (sizeText != null) add(sizeText)
-                                    }
-                                    Text(
-                                        metaParts.joinToString(" • "),
-                                        color = if (plugin.enabled) GlassColors.TextTertiary else GlassColors.Rose,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-
-                                if (isOutdated) {
-                                    GlassPillButton(
-                                        onClick = { onUpdateCs3(plugin) },
-                                        enabled = !isLoadingThis,
-                                        containerColor = GlassColors.Gold.copy(alpha = 0.22f),
-                                        borderColor = GlassColors.Gold,
-                                    ) {
-                                        Text(
-                                            text = if (isLoadingThis) "Updating..." else "Update",
-                                            color = GlassColors.Gold,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-
-                                if (!plugin.url.isNullOrBlank() || isLoadedCs3) {
-                                    GlassPillButton(
-                                        onClick = { onLoadCs3(plugin) },
-                                        enabled = !isLoadingThis,
-                                        containerColor = if (isLoadedCs3) GlassColors.Emerald.copy(alpha = 0.22f) else GlassColors.GlassFill,
-                                        borderColor = if (isLoadedCs3) GlassColors.Emerald else GlassColors.GlassBorder,
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                isLoadingThis -> "Loading..."
-                                                isLoadedCs3 -> "Loaded .cs3"
-                                                else -> "Load .cs3"
-                                            },
-                                            color = if (isLoadedCs3) GlassColors.Emerald else GlassColors.AccentCyan,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (!plugin.url.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = plugin.description?.takeIf { it.isNotBlank() } ?: plugin.tvTypes.take(3).joinToString(" • ").ifBlank { "CloudStream Provider" },
-                                        color = GlassColors.TextTertiary,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    )
-                                    GlassPillButton(
-                                        onClick = { onVotePlugin(plugin) },
-                                        enabled = !isVoting,
-                                        containerColor = if (hasVoted) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
-                                        borderColor = if (hasVoted) GlassColors.Accent else GlassColors.GlassBorder,
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                isVoting -> "..."
-                                                voteCount != null -> "▲ $voteCount"
-                                                else -> "▲ Vote"
-                                            },
-                                            color = if (hasVoted) Color.White else GlassColors.TextSecondary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        CloudStreamPluginRow(
+                            plugin = plugin,
+                            repoNameBadge = null,
+                            loadedCs3Keys = loadedCs3Keys,
+                            loadingCs3Key = loadingCs3Key,
+                            installedCs3Versions = installedCs3Versions,
+                            outdatedCs3Keys = outdatedCs3Keys,
+                            pluginVotes = pluginVotes,
+                            votedUrls = votedUrls,
+                            votingUrl = votingUrl,
+                            onTogglePlugin = { onTogglePlugin(plugin.pluginKey) },
+                            onLoadCs3 = { onLoadCs3(plugin) },
+                            onUpdateCs3 = { onUpdateCs3(plugin) },
+                            onVotePlugin = { onVotePlugin(plugin) },
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudStreamPluginRow(
+    plugin: CloudStreamPlugin,
+    repoNameBadge: String?,
+    loadedCs3Keys: Set<String>,
+    loadingCs3Key: String?,
+    installedCs3Versions: Map<String, Int>,
+    outdatedCs3Keys: Set<String>,
+    pluginVotes: Map<String, Int>,
+    votedUrls: Set<String>,
+    votingUrl: String?,
+    onTogglePlugin: () -> Unit,
+    onLoadCs3: () -> Unit,
+    onUpdateCs3: () -> Unit,
+    onVotePlugin: () -> Unit,
+) {
+    val isLoadedCs3 = loadedCs3Keys.contains(plugin.pluginKey)
+    val isLoadingThis = loadingCs3Key == plugin.pluginKey
+    val isOutdated = outdatedCs3Keys.contains(plugin.pluginKey)
+    val installedVer = installedCs3Versions[plugin.pluginKey]
+    val pUrl = plugin.url
+    val voteCount = if (pUrl != null) pluginVotes[pUrl] else null
+    val hasVoted = pUrl != null && votedUrls.contains(pUrl)
+    val isVoting = pUrl != null && votingUrl == pUrl
+    val (statusLabel, statusColor) = when (plugin.status) {
+        0 -> "Down" to GlassColors.Rose
+        2 -> "Slow" to GlassColors.Gold
+        3 -> "Beta" to GlassColors.AccentCyan
+        else -> "OK" to GlassColors.Emerald
+    }
+    val sizeText = plugin.fileSize?.takeIf { it > 0L }?.let { bytes ->
+        if (bytes >= 1024L * 1024L) {
+            String.format(java.util.Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
+        } else {
+            "${(bytes / 1024L).coerceAtLeast(1L)}KB"
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .clickable { onTogglePlugin() }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        plugin.name,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(statusColor.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(statusLabel, color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    val verToDisplay = if (plugin.version > 0) plugin.version else installedVer
+                    if (verToDisplay != null && verToDisplay > 0) {
+                        Text(
+                            "v$verToDisplay",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                val metaParts = buildList {
+                    if (!repoNameBadge.isNullOrBlank()) add(repoNameBadge)
+                    add((plugin.language ?: "MULTI").uppercase(java.util.Locale.US))
+                    add(if (plugin.enabled) "ON" else "OFF")
+                    if (plugin.authors.isNotEmpty()) {
+                        add(plugin.authors.take(2).joinToString(", "))
+                    }
+                    if (sizeText != null) add(sizeText)
+                }
+                Text(
+                    metaParts.joinToString(" • "),
+                    color = if (plugin.enabled) GlassColors.TextTertiary else GlassColors.Rose,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (isOutdated) {
+                GlassPillButton(
+                    onClick = onUpdateCs3,
+                    enabled = !isLoadingThis,
+                    containerColor = GlassColors.Gold.copy(alpha = 0.22f),
+                    borderColor = GlassColors.Gold,
+                ) {
+                    Text(
+                        text = if (isLoadingThis) "Updating..." else "Update",
+                        color = GlassColors.Gold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            if (!plugin.url.isNullOrBlank() || isLoadedCs3) {
+                GlassPillButton(
+                    onClick = onLoadCs3,
+                    enabled = !isLoadingThis,
+                    containerColor = if (isLoadedCs3) GlassColors.Emerald.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                    borderColor = if (isLoadedCs3) GlassColors.Emerald else GlassColors.GlassBorder,
+                ) {
+                    Text(
+                        text = when {
+                            isLoadingThis -> "Loading..."
+                            isLoadedCs3 -> "Loaded .cs3"
+                            else -> "Load .cs3"
+                        },
+                        color = if (isLoadedCs3) GlassColors.Emerald else GlassColors.AccentCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+
+        if (!plugin.url.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = plugin.description?.takeIf { it.isNotBlank() } ?: plugin.tvTypes.take(3).joinToString(" • ").ifBlank { "CloudStream Provider" },
+                    color = GlassColors.TextTertiary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                GlassPillButton(
+                    onClick = onVotePlugin,
+                    enabled = !isVoting,
+                    containerColor = if (hasVoted) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                    borderColor = if (hasVoted) GlassColors.Accent else GlassColors.GlassBorder,
+                ) {
+                    Text(
+                        text = when {
+                            isVoting -> "..."
+                            voteCount != null -> "▲ $voteCount"
+                            else -> "▲ Vote"
+                        },
+                        color = if (hasVoted) Color.White else GlassColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
             }
         }

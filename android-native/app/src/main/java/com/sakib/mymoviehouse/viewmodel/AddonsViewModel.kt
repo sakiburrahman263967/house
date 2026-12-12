@@ -34,6 +34,13 @@ enum class AddonsTab(val label: String) {
     IPTV("IPTV Playlists"),
 }
 
+data class PluginStorageStats(
+    val total: Int = 0,
+    val downloaded: Int = 0,
+    val disabled: Int = 0,
+    val notDownloaded: Int = 0,
+)
+
 data class AddonsUiState(
     val activeTab: AddonsTab = AddonsTab.ADDONS,
     val isLoading: Boolean = true,
@@ -61,6 +68,7 @@ data class AddonsUiState(
     val votingUrl: String? = null,
     val outdatedCs3Keys: Set<String> = emptySet(),
     val installedCs3Versions: Map<String, Int> = emptyMap(),
+    val pluginStorageStats: PluginStorageStats = PluginStorageStats(),
     val jsDelivrMirrorEnabled: Boolean = false,
     val isBatchCs3Running: Boolean = false,
     // IPTV
@@ -105,6 +113,8 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                     h.await() to c.await()
                 }
                 val csReposList = cs?.repos ?: emptyList()
+                val loadedKeys = repository.getLoadedCs3Keys()
+                val installedVersions = repository.getInstalledCs3Versions()
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     addons = addons,
@@ -113,13 +123,14 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                     embyServers = emby,
                     csRepos = csReposList,
                     csMasterEnabled = cs?.masterEnabled ?: true,
-                    loadedCs3Keys = repository.getLoadedCs3Keys(),
+                    loadedCs3Keys = loadedKeys,
                     localProxyUrl = LocalCloudstreamProxy.baseUrl,
                     isLocalProxyRunning = LocalCloudstreamProxy.isRunning,
                     pluginVotes = CloudStreamVotingApi.getCachedVotesMap(),
                     votedUrls = repository.getVotedCs3UrlsForRepos(csReposList),
                     outdatedCs3Keys = repository.getOutdatedCs3Keys(csReposList),
-                    installedCs3Versions = repository.getInstalledCs3Versions(),
+                    installedCs3Versions = installedVersions,
+                    pluginStorageStats = computePluginStorageStats(csReposList, installedVersions, loadedKeys),
                     jsDelivrMirrorEnabled = repository.isJsDelivrMirrorEnabled(),
                     iptvPlaylists = iptv,
                 )
@@ -131,6 +142,34 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                 )
             }
         }
+    }
+
+    private fun computePluginStorageStats(
+        repos: List<CloudStreamRepo>,
+        installedVersions: Map<String, Int>,
+        loadedKeys: Set<String>,
+    ): PluginStorageStats {
+        val uniquePlugins = repos.asSequence()
+            .flatMap { it.plugins.asSequence() }
+            .distinctBy { it.pluginKey }
+            .toList()
+        val installedKeys = installedVersions.keys + loadedKeys
+        var downloaded = 0
+        var disabled = 0
+        var notDownloaded = 0
+        for (plugin in uniquePlugins) {
+            when {
+                !plugin.enabled -> disabled++
+                plugin.pluginKey in installedKeys -> downloaded++
+                else -> notDownloaded++
+            }
+        }
+        return PluginStorageStats(
+            total = uniquePlugins.size,
+            downloaded = downloaded,
+            disabled = disabled,
+            notDownloaded = notDownloaded,
+        )
     }
 
     // ─── Stremio Addons Actions ───
@@ -266,17 +305,29 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         )
     }
 
-    fun addCloudStreamRepo(url: String) {
+    fun addCloudStreamRepo(url: String, customName: String = "") {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return
+        val cleanName = customName.trim()
+        val inputWithOptionalName = if (cleanName.isNotBlank() && !trimmed.contains(" : ")) {
+            "$cleanName : $trimmed"
+        } else {
+            trimmed
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSubmitting = true, statusMessage = null, isError = false)
             try {
-                val res = repository.addCloudStreamRepo(trimmed)
+                val res = repository.addCloudStreamRepo(inputWithOptionalName)
+                val updatedRepos = res.repos ?: repository.fetchCloudStreamRepos().repos
                 _uiState.value = _uiState.value.copy(
                     isSubmitting = false,
-                    csRepos = res.repos ?: repository.fetchCloudStreamRepos().repos,
+                    csRepos = updatedRepos,
                     csMasterEnabled = res.masterEnabled ?: _uiState.value.csMasterEnabled,
+                    pluginStorageStats = computePluginStorageStats(
+                        updatedRepos,
+                        _uiState.value.installedCs3Versions,
+                        _uiState.value.loadedCs3Keys,
+                    ),
                     statusMessage = "Repository added: ${res.repo?.name ?: "CloudStream Repo"}",
                     isError = false,
                 )
@@ -291,16 +342,30 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
     }
 
     fun toggleCloudStreamRepo(repoId: String) {
-        repository.toggleCloudStreamRepo(repoId).repos?.let {
-            _uiState.value = _uiState.value.copy(csRepos = it)
+        repository.toggleCloudStreamRepo(repoId).repos?.let { updated ->
+            _uiState.value = _uiState.value.copy(
+                csRepos = updated,
+                pluginStorageStats = computePluginStorageStats(
+                    updated,
+                    _uiState.value.installedCs3Versions,
+                    _uiState.value.loadedCs3Keys,
+                ),
+            )
         }
     }
 
     fun removeCloudStreamRepo(repoId: String) {
         val res = repository.removeCloudStreamRepo(repoId)
+        val updated = res.repos ?: _uiState.value.csRepos.filterNot { it.id == repoId }
+        val loadedKeys = repository.getLoadedCs3Keys()
+        val installedVersions = repository.getInstalledCs3Versions()
         _uiState.value = _uiState.value.copy(
-            csRepos = res.repos ?: _uiState.value.csRepos.filterNot { it.id == repoId },
-            statusMessage = "Repository removed.",
+            csRepos = updated,
+            loadedCs3Keys = loadedKeys,
+            installedCs3Versions = installedVersions,
+            outdatedCs3Keys = repository.getOutdatedCs3Keys(updated),
+            pluginStorageStats = computePluginStorageStats(updated, installedVersions, loadedKeys),
+            statusMessage = "Repository and exclusive plugins removed.",
             isError = false,
         )
     }
@@ -319,20 +384,41 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
     }
 
     fun toggleCloudStreamPlugin(repoId: String, pluginKey: String) {
-        repository.toggleCloudStreamPlugin(repoId, pluginKey).repos?.let {
-            _uiState.value = _uiState.value.copy(csRepos = it)
+        repository.toggleCloudStreamPlugin(repoId, pluginKey).repos?.let { updated ->
+            _uiState.value = _uiState.value.copy(
+                csRepos = updated,
+                pluginStorageStats = computePluginStorageStats(
+                    updated,
+                    _uiState.value.installedCs3Versions,
+                    _uiState.value.loadedCs3Keys,
+                ),
+            )
         }
     }
 
     fun enableAllCloudStreamPlugins(repoId: String) {
-        repository.enableAllCloudStreamPlugins(repoId).repos?.let {
-            _uiState.value = _uiState.value.copy(csRepos = it)
+        repository.enableAllCloudStreamPlugins(repoId).repos?.let { updated ->
+            _uiState.value = _uiState.value.copy(
+                csRepos = updated,
+                pluginStorageStats = computePluginStorageStats(
+                    updated,
+                    _uiState.value.installedCs3Versions,
+                    _uiState.value.loadedCs3Keys,
+                ),
+            )
         }
     }
 
     fun disableAllCloudStreamPlugins(repoId: String) {
-        repository.disableAllCloudStreamPlugins(repoId).repos?.let {
-            _uiState.value = _uiState.value.copy(csRepos = it)
+        repository.disableAllCloudStreamPlugins(repoId).repos?.let { updated ->
+            _uiState.value = _uiState.value.copy(
+                csRepos = updated,
+                pluginStorageStats = computePluginStorageStats(
+                    updated,
+                    _uiState.value.installedCs3Versions,
+                    _uiState.value.loadedCs3Keys,
+                ),
+            )
         }
     }
 
@@ -341,11 +427,17 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
             _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
             runCatching { repository.refreshCloudStreamRepos() }
                 .onSuccess { res ->
+                    val installedVersions = repository.getInstalledCs3Versions()
                     _uiState.value = _uiState.value.copy(
                         isBatchCs3Running = false,
                         csRepos = res.repos,
                         outdatedCs3Keys = repository.getOutdatedCs3Keys(res.repos),
-                        installedCs3Versions = repository.getInstalledCs3Versions(),
+                        installedCs3Versions = installedVersions,
+                        pluginStorageStats = computePluginStorageStats(
+                            res.repos,
+                            installedVersions,
+                            _uiState.value.loadedCs3Keys,
+                        ),
                         votedUrls = repository.getVotedCs3UrlsForRepos(res.repos),
                         statusMessage = "Refreshed ${res.repos.size} CloudStream repositories.",
                         isError = false,
@@ -375,10 +467,17 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         val key = plugin.pluginKey
         if (!forceUpdate && _uiState.value.loadedCs3Keys.contains(key)) {
             repository.unloadCs3Plugin(key)
+            val loadedKeys = repository.getLoadedCs3Keys()
+            val installedVersions = repository.getInstalledCs3Versions()
             _uiState.value = _uiState.value.copy(
-                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                loadedCs3Keys = loadedKeys,
                 outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
-                installedCs3Versions = repository.getInstalledCs3Versions(),
+                installedCs3Versions = installedVersions,
+                pluginStorageStats = computePluginStorageStats(
+                    _uiState.value.csRepos,
+                    installedVersions,
+                    loadedKeys,
+                ),
                 statusMessage = "Unloaded .cs3 extension: ${plugin.name}",
                 isError = false,
             )
@@ -391,11 +490,18 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
                 isError = false,
             )
             val info = repository.loadCs3Plugin(plugin, forceUpdate = forceUpdate)
+            val loadedKeys = repository.getLoadedCs3Keys()
+            val installedVersions = repository.getInstalledCs3Versions()
             _uiState.value = _uiState.value.copy(
                 loadingCs3Key = null,
-                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                loadedCs3Keys = loadedKeys,
                 outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
-                installedCs3Versions = repository.getInstalledCs3Versions(),
+                installedCs3Versions = installedVersions,
+                pluginStorageStats = computePluginStorageStats(
+                    _uiState.value.csRepos,
+                    installedVersions,
+                    loadedKeys,
+                ),
                 statusMessage = if (info.error == null) {
                     val verb = if (forceUpdate) "Updated" else "Loaded"
                     "$verb .cs3 v${info.version.coerceAtLeast(1)}: ${info.name} (${info.apiCount} providers)"
@@ -411,11 +517,18 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
             val res = repository.updateAllOutdatedCs3()
+            val loadedKeys = repository.getLoadedCs3Keys()
+            val installedVersions = repository.getInstalledCs3Versions()
             _uiState.value = _uiState.value.copy(
                 isBatchCs3Running = false,
-                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                loadedCs3Keys = loadedKeys,
                 outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
-                installedCs3Versions = repository.getInstalledCs3Versions(),
+                installedCs3Versions = installedVersions,
+                pluginStorageStats = computePluginStorageStats(
+                    _uiState.value.csRepos,
+                    installedVersions,
+                    loadedKeys,
+                ),
                 statusMessage = when {
                     res.succeeded == 0 && res.failed == 0 -> "All installed .cs3 plugins are already up to date."
                     res.failed == 0 -> "Updated ${res.succeeded} outdated .cs3 plugin(s)."
@@ -430,11 +543,18 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
             val res = repository.downloadMissingCs3InRepo(repoId)
+            val loadedKeys = repository.getLoadedCs3Keys()
+            val installedVersions = repository.getInstalledCs3Versions()
             _uiState.value = _uiState.value.copy(
                 isBatchCs3Running = false,
-                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                loadedCs3Keys = loadedKeys,
                 outdatedCs3Keys = repository.getOutdatedCs3Keys(_uiState.value.csRepos),
-                installedCs3Versions = repository.getInstalledCs3Versions(),
+                installedCs3Versions = installedVersions,
+                pluginStorageStats = computePluginStorageStats(
+                    _uiState.value.csRepos,
+                    installedVersions,
+                    loadedKeys,
+                ),
                 statusMessage = when {
                     res.succeeded == 0 && res.failed == 0 -> "No missing enabled .cs3 plugins left in this repository."
                     res.failed == 0 -> "Downloaded & loaded ${res.succeeded} .cs3 extension(s)."
@@ -450,12 +570,19 @@ class AddonsViewModel(private val repository: HomeRepository = HomeRepository())
             _uiState.value = _uiState.value.copy(isBatchCs3Running = true, statusMessage = null, isError = false)
             val info = repository.importLocalCs3(context, uri)
             val refreshedRepos = LocalSourcesStore.getCloudStreamRepos()
+            val loadedKeys = repository.getLoadedCs3Keys()
+            val installedVersions = repository.getInstalledCs3Versions()
             _uiState.value = _uiState.value.copy(
                 isBatchCs3Running = false,
                 csRepos = refreshedRepos,
-                loadedCs3Keys = repository.getLoadedCs3Keys(),
+                loadedCs3Keys = loadedKeys,
                 outdatedCs3Keys = repository.getOutdatedCs3Keys(refreshedRepos),
-                installedCs3Versions = repository.getInstalledCs3Versions(),
+                installedCs3Versions = installedVersions,
+                pluginStorageStats = computePluginStorageStats(
+                    refreshedRepos,
+                    installedVersions,
+                    loadedKeys,
+                ),
                 statusMessage = if (info.error == null) {
                     "Imported & loaded local .cs3: ${info.name} (${info.apiCount} providers)"
                 } else {
