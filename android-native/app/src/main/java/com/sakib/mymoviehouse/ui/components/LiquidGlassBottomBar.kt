@@ -251,7 +251,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrain(
         for (c in 0 until cols) {
             drawImage(
                 image = grain,
-                topLeft = Offset(c * tileW, r * tileH),
+                dstOffset = androidx.compose.ui.unit.IntOffset((c * tileW).toInt(), (r * tileH).toInt()),
                 dstSize = androidx.compose.ui.unit.IntSize(tileW.toInt(), tileH.toInt()),
                 alpha = grainAlpha,
             )
