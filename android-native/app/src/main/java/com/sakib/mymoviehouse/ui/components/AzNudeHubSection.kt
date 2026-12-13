@@ -343,11 +343,36 @@ fun LazyListScope.azNudeHubItems(
         // ─── Movie Page Default: Separated All Videos Section + All Images Gallery ───
         detail.kind != "celeb" && selectedTab == AzNudeHubTab.PRIMARY -> {
             item(key = "az_mov_videos_hdr", contentType = "az_section_hdr") {
-                SectionHeadingRow(
-                    icon = Icons.Filled.VideoLibrary,
-                    title = "Movie Videos (${detail.allVideos.size})",
-                    tint = GlassColors.Rose,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Movie Videos (${detail.allVideos.size})",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                    if (detail.allVideos.isNotEmpty()) {
+                        GlassPillButton(
+                            onClick = {
+                                onDownloadAllVideos(detail.title, detail.allVideos)
+                            },
+                            containerColor = GlassColors.Rose.copy(alpha = 0.2f),
+                        ) {
+                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                }
             }
             if (detail.allVideos.isEmpty()) {
                 item(key = "az_mov_videos_empty", contentType = "az_notice") {
@@ -427,6 +452,38 @@ fun LazyListScope.azNudeHubItems(
 
         // ─── All Videos Grid Tab ───
         selectedTab == AzNudeHubTab.ALL_VIDEOS -> {
+            if (detail.allVideos.isNotEmpty()) {
+                item(key = "az_allv_download_hdr", contentType = "az_section_hdr") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "All Videos (${detail.allVideos.size})",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                onDownloadAllVideos(detail.title, detail.allVideos)
+                            },
+                            containerColor = GlassColors.Rose.copy(alpha = 0.2f),
+                        ) {
+                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+            }
             if (detail.allVideos.isEmpty()) {
                 item(key = "az_allv_empty", contentType = "az_notice") { EmptyAzNotice("No videos found.") }
             } else {
