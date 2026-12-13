@@ -159,7 +159,7 @@ fun PosterGlassCard(
         Column(modifier = Modifier.padding(horizontal = 4.dp)) {
             Text(
                 text = meta.displayTitle,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -199,7 +199,7 @@ fun ServerWakeLoadingCard(
             CircularProgressIndicator(color = GlassColors.Accent)
             Text(
                 text = title,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -228,7 +228,7 @@ fun BackendErrorCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
             )
@@ -259,8 +259,8 @@ fun BackendErrorCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Filled.Settings, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Settings", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Filled.Settings, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(16.dp))
+                        Text("Settings", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -362,7 +362,7 @@ fun LandscapePlatformCard(
             ) {
                 Text(
                     text = meta.displayTitle,
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

@@ -200,7 +200,7 @@ fun QualitySizeLangPicker(
                         ) {
                             Text(
                                 text = "$qCanon$sizeHint",
-                                color = if (isSel) PlayerDesignTokens.Amber else Color.White,
+                                color = if (isSel) PlayerDesignTokens.Amber else GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -216,7 +216,7 @@ fun QualitySizeLangPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF131D32))
+                .background(GlassColors.SurfaceVariant)
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -227,7 +227,7 @@ fun QualitySizeLangPicker(
             ) {
                 Text(
                     text = "2. Size Range for $canonicalQ (GB)",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -333,7 +333,7 @@ fun QualitySizeLangPicker(
                         ) {
                             Text(
                                 text = presetLabel,
-                                color = if (isPresetSel) Color.White else GlassColors.TextSecondary,
+                                color = if (isPresetSel) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -368,12 +368,12 @@ fun QualitySizeLangPicker(
                         label = { Text("Min GB", fontSize = 10.sp, color = GlassColors.TextTertiary) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold),
+                        textStyle = TextStyle(fontSize = 12.sp, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = GlassColors.AccentCyan,
                             unfocusedBorderColor = GlassColors.GlassBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = GlassColors.TextPrimary,
+                            unfocusedTextColor = GlassColors.TextPrimary,
                         ),
                         modifier = Modifier.weight(1f),
                     )
@@ -395,12 +395,12 @@ fun QualitySizeLangPicker(
                         label = { Text("Max GB", fontSize = 10.sp, color = GlassColors.TextTertiary) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold),
+                        textStyle = TextStyle(fontSize = 12.sp, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = GlassColors.AccentCyan,
                             unfocusedBorderColor = GlassColors.GlassBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = GlassColors.TextPrimary,
+                            unfocusedTextColor = GlassColors.TextPrimary,
                         ),
                         modifier = Modifier.weight(1f),
                     )
@@ -479,7 +479,7 @@ fun QualitySizeLangPicker(
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = lang,
-                                    color = if (isSel) Color.White else GlassColors.TextSecondary,
+                                    color = if (isSel) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -495,7 +495,7 @@ fun QualitySizeLangPicker(
             Surface(
                 onClick = onOpenSaveLocationPicker,
                 shape = RoundedCornerShape(12.dp),
-                color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger.copy(alpha = 0.16f) else Color(0xFF131D32),
+                color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger.copy(alpha = 0.16f) else GlassColors.SurfaceVariant,
                 border = BorderStroke(
                     1.dp,
                     if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else GlassColors.GlassBorder,
@@ -520,7 +520,7 @@ fun QualitySizeLangPicker(
                         )
                         Text(
                             text = "Save to: ${saveLocationSummary ?: "Phone storage"}",
-                            color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else Color.White,
+                            color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else GlassColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -591,8 +591,8 @@ fun SaveLocationPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0F172A),
-        titleContentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        titleContentColor = GlassColors.TextPrimary,
         textContentColor = GlassColors.TextSecondary,
         title = {
             Text("Choose Save Location", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -628,7 +628,7 @@ fun SaveLocationPickerDialog(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) GlassColors.Accent.copy(alpha = 0.2f) else Color(0xFF131D32),
+                        color = if (isSelected) GlassColors.Accent.copy(alpha = 0.2f) else GlassColors.SurfaceVariant,
                         border = BorderStroke(1.dp, if (isSelected) GlassColors.Accent else GlassColors.GlassBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -651,7 +651,7 @@ fun SaveLocationPickerDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "${vol.label} (free $freeStr)",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -670,7 +670,7 @@ fun SaveLocationPickerDialog(
                 Surface(
                     onClick = { openTreeLauncher.launch(null) },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isSafSel) GlassColors.AccentCyan.copy(alpha = 0.2f) else Color(0xFF131D32),
+                    color = if (isSafSel) GlassColors.AccentCyan.copy(alpha = 0.2f) else GlassColors.SurfaceVariant,
                     border = BorderStroke(1.dp, if (isSafSel) GlassColors.AccentCyan else GlassColors.GlassBorder),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -693,7 +693,7 @@ fun SaveLocationPickerDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Choose folder...",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                             )

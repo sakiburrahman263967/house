@@ -373,10 +373,10 @@ fun DetailScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
-                                    tint = Color.White,
+                                    tint = GlassColors.TextPrimary,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Text("Back", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Back", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
@@ -390,7 +390,7 @@ fun DetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Icon(Icons.Filled.Star, null, tint = GlassColors.Gold, modifier = Modifier.size(14.dp))
-                                        Text("$rating IMDb", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("$rating IMDb", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -399,7 +399,7 @@ fun DetailScreen(
                                 Icon(
                                     imageVector = if (state.isSavedInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                     contentDescription = "Watchlist",
-                                    tint = if (state.isSavedInWatchlist) GlassColors.Gold else Color.White,
+                                    tint = if (state.isSavedInWatchlist) GlassColors.Gold else GlassColors.TextPrimary,
                                     modifier = Modifier.padding(9.dp).size(18.dp),
                                 )
                             }
@@ -599,7 +599,7 @@ fun DetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
-                                            Text("Download Season", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Download Season", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                     val seasonCount = (meta?.safeSeasons.orEmpty().count { it.seasonNumber > 0 || it.episodeCount > 0 })
@@ -614,7 +614,7 @@ fun DetailScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                             ) {
                                                 Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
-                                                Text("Download All Seasons", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("Download All Seasons", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                     }
@@ -629,7 +629,7 @@ fun DetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Filled.FileDownload, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
-                                            Text("Download", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Download", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -651,7 +651,7 @@ fun DetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
-                                            Text("Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Trailer", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -758,7 +758,7 @@ fun DetailScreen(
                     if (!meta?.description.isNullOrBlank()) {
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Overview", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Overview", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(meta?.description.orEmpty(), color = GlassColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
                                 if (meta?.safeDirector?.isNotEmpty() == true) {
                                     Text(
@@ -817,7 +817,7 @@ fun DetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Cast & Filmography",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 20.dp),
@@ -865,7 +865,7 @@ fun DetailScreen(
                                     Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
                                     Text(
                                         text = "TRAILER",
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 1.sp,
@@ -877,7 +877,7 @@ fun DetailScreen(
                                             Icon(
                                                 imageVector = if (state.isTrailerPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                                 contentDescription = if (state.isTrailerPlaying) "Pause trailer" else "Play trailer",
-                                                tint = Color.White,
+                                                tint = GlassColors.TextPrimary,
                                                 modifier = Modifier.padding(6.dp).size(16.dp),
                                             )
                                         }
@@ -998,7 +998,7 @@ fun DetailScreen(
                                             )
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 GlassPillButton(onClick = { viewModel.openAndPlayTrailerSection(forceRefetch = true) }) {
-                                                    Text("Retry", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                    Text("Retry", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                                 }
                                                 val fallbackUrl = state.trailerFallbackUrl
                                                 if (!fallbackUrl.isNullOrBlank()) {
@@ -1030,7 +1030,7 @@ fun DetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Seasons & Episodes",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 20.dp),
@@ -1157,7 +1157,7 @@ fun DetailScreen(
                             Icon(Icons.Filled.Subtitles, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
                             Text(
                                 text = "Available Subtitles (${state.subtitles.size})",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -1176,7 +1176,7 @@ fun DetailScreen(
                                 ) {
                                     Text(
                                         text = "${sub.name} (${sub.lang.uppercase()})",
-                                        color = if (isSel) Color.White else GlassColors.TextSecondary,
+                                        color = if (isSel) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1240,7 +1240,7 @@ fun DetailScreen(
                                     Icon(Icons.Filled.FilterList, "Filter Addons", tint = GlassColors.AccentHover, modifier = Modifier.size(13.dp))
                                     Text(
                                         text = if (state.selectedAddonFilterId.isNullOrBlank()) "Filter Addons" else "Filtered",
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -1291,7 +1291,7 @@ fun DetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = "More Like This",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 20.dp),
@@ -1325,7 +1325,7 @@ fun DetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Download Videos: $azBatchGroupTitle",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1355,7 +1355,7 @@ fun DetailScreen(
                                 ) {
                                     Text(
                                         text = plan.clip.title,
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -1387,7 +1387,7 @@ fun DetailScreen(
                                                 ) {
                                                     Text(
                                                         text = cand.qualityBadge,
-                                                        color = Color.White,
+                                                        color = GlassColors.TextPrimary,
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1432,8 +1432,8 @@ fun DetailScreen(
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeAddonFilterModal() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0C1222),
-            contentColor = Color.White,
+            containerColor = GlassColors.Surface,
+            contentColor = GlassColors.TextPrimary,
         ) {
             Column(
                 modifier = Modifier
@@ -1447,9 +1447,9 @@ fun DetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Filter Addon Sources", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("Filter Addon Sources", color = GlassColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Black)
                     GlassPillButton(onClick = { viewModel.closeAddonFilterModal() }) {
-                        Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                        Icon(Icons.Filled.Close, "Close", tint = GlassColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                     }
                 }
 
@@ -1468,7 +1468,7 @@ fun DetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("All Sources", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("All Sources", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text("${state.streams.size} total streams available", color = GlassColors.TextTertiary, fontSize = 11.sp)
                         }
                         if (isAll) {
@@ -1517,7 +1517,7 @@ fun DetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(status.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(status.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     val subText = when (status.status) {
                                         "loading" -> "Scanning..."
                                         "error" -> status.error ?: "Failed"
@@ -1547,8 +1547,8 @@ fun DetailScreen(
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeActorModal() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0C1222),
-            contentColor = Color.White,
+            containerColor = GlassColors.Surface,
+            contentColor = GlassColors.TextPrimary,
         ) {
             val credits = state.actorCredits
             val person = credits?.person
@@ -1600,7 +1600,7 @@ fun DetailScreen(
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(actor.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                            Text(actor.name, color = GlassColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
                             if (!actor.character.isNullOrBlank()) {
                                 Text("as ${actor.character}", color = GlassColors.AccentCyan, fontSize = 12.sp)
                             }
@@ -1621,7 +1621,7 @@ fun DetailScreen(
                         }
                     }
                     GlassPillButton(onClick = { viewModel.closeActorModal() }) {
-                        Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                        Icon(Icons.Filled.Close, "Close", tint = GlassColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                     }
                 }
 
@@ -1807,7 +1807,7 @@ private fun CastChipCard(
             }
             Text(
                 text = actor.name,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -1908,7 +1908,7 @@ private fun EpisodeGlassCard(
 
             Text(
                 text = episode.name.ifBlank { "Episode ${episode.episodeNumber}" },
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -2064,8 +2064,8 @@ private fun MovieDownloadBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        contentColor = GlassColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -2081,7 +2081,7 @@ private fun MovieDownloadBottomSheet(
             } else {
                 "Download Movie"
             }
-            Text(headerTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(headerTitle, color = GlassColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = if (targetEpisode != null) "$movieTitle • ${targetEpisode.name}" else movieTitle,
                 color = GlassColors.TextSecondary,
@@ -2157,7 +2157,7 @@ private fun MovieDownloadBottomSheet(
                                     ) {
                                         Text(
                                             text = activeStream.serverLabel,
-                                            color = Color.White,
+                                            color = GlassColors.TextPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -2246,7 +2246,7 @@ private fun MovieDownloadBottomSheet(
                                         showAllSources = false
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isAltSel) GlassColors.Accent.copy(alpha = 0.2f) else Color(0xFF131D32),
+                                    color = if (isAltSel) GlassColors.Accent.copy(alpha = 0.2f) else GlassColors.SurfaceVariant,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, if (isAltSel) GlassColors.Accent else GlassColors.GlassBorder),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -2256,7 +2256,7 @@ private fun MovieDownloadBottomSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(altStream.serverLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(altStream.serverLabel, color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             Text(
                                                 text = listOfNotNull(altStream.sizeBadge, if (!altInRange) "Outside range" else null, altStream.detailsLine).joinToString(" • "),
                                                 color = if (!altInRange) PlayerDesignTokens.Amber else GlassColors.TextTertiary,
@@ -2529,8 +2529,8 @@ private fun SeasonBatchDownloadSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        contentColor = GlassColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -2551,7 +2551,7 @@ private fun SeasonBatchDownloadSheet(
                             0 -> "Batch Download Specials"
                             else -> "Batch Download Season $activeBatchSeason"
                         },
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -2618,7 +2618,7 @@ private fun SeasonBatchDownloadSheet(
                             Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = sLabel,
-                                    color = if (isSel) Color.White else GlassColors.TextSecondary,
+                                    color = if (isSel) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -2774,7 +2774,7 @@ private fun SeasonBatchDownloadSheet(
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isChecked) Color(0xFF131D32) else Color(0xFF0B1020),
+                            color = if (isChecked) GlassColors.SurfaceVariant else GlassColors.Surface,
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (isChecked) GlassColors.Accent else GlassColors.GlassBorder),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -2795,7 +2795,7 @@ private fun SeasonBatchDownloadSheet(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = "S${ep.seasonNumber}E${ep.episodeNumber}: ${ep.name.ifBlank { "Episode ${ep.episodeNumber}" }}",
-                                            color = Color.White,
+                                            color = GlassColors.TextPrimary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -2968,8 +2968,8 @@ private fun SeasonBatchDownloadSheet(
         val ep = editingEpPlan.episode
         AlertDialog(
             onDismissRequest = { candidatePickerPlan = null },
-            containerColor = Color(0xFF0F172A),
-            titleContentColor = Color.White,
+            containerColor = GlassColors.Surface,
+            titleContentColor = GlassColors.TextPrimary,
             textContentColor = GlassColors.TextSecondary,
             title = {
                 Text(
@@ -3000,7 +3000,7 @@ private fun SeasonBatchDownloadSheet(
                                 candidatePickerPlan = null
                             },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isSel) GlassColors.Accent.copy(alpha = 0.22f) else Color(0xFF131D32),
+                            color = if (isSel) GlassColors.Accent.copy(alpha = 0.22f) else GlassColors.SurfaceVariant,
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) GlassColors.Accent else GlassColors.GlassBorder),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -3011,7 +3011,7 @@ private fun SeasonBatchDownloadSheet(
                                 ) {
                                     Text(
                                         text = "${cand.serverLabel} ($srcType)",
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.weight(1f),

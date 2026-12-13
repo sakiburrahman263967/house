@@ -365,7 +365,7 @@ fun ImageViewerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Delete image?",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )

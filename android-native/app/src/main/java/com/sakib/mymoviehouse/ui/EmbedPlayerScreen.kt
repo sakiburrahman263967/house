@@ -69,14 +69,14 @@ fun EmbedPlayerScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = GlassColors.TextPrimary,
                         modifier = Modifier.padding(8.dp).size(18.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -101,7 +101,7 @@ fun EmbedPlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.OpenInBrowser,
                         contentDescription = "Open in browser",
-                        tint = Color.White,
+                        tint = GlassColors.TextPrimary,
                         modifier = Modifier.padding(8.dp).size(18.dp),
                     )
                 }

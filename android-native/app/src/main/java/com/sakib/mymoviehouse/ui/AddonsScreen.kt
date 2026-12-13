@@ -107,7 +107,7 @@ fun AddonsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Addons & Providers", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text("Addons & Providers", color = GlassColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
                 Text(
                     "Stremio Addons, Custom FTP, Emby, CloudStream & IPTV",
                     color = GlassColors.TextTertiary,
@@ -216,7 +216,7 @@ private fun StremioAddonsTab(
         item(key = "install_custom_addon", contentType = "addon_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Install Custom Stremio / Nuvio Addon", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Install Custom Stremio / Nuvio Addon", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "Paste any Stremio or Nuvio addon manifest.json URL (Cinemeta, Torrentio, Sootio, MediaFusion, etc.). Saved locally on device.",
                         color = GlassColors.TextTertiary,
@@ -261,7 +261,7 @@ private fun StremioAddonsTab(
         // Quick Install Presets
         item(key = "addon_presets", contentType = "addon_presets") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Quick Install Presets", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Quick Install Presets", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 PRESET_ADDONS.forEach { preset ->
                     val alreadyInstalled = state.addons.any {
                         it.url.equals(preset.url, ignoreCase = true) ||
@@ -275,7 +275,7 @@ private fun StremioAddonsTab(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(preset.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(preset.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Box(
                                         modifier = Modifier
                                             .clip(PillShape)
@@ -318,7 +318,7 @@ private fun StremioAddonsTab(
             ) {
                 Text(
                     "Installed Addons (${state.addons.size})",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                 )
@@ -378,7 +378,7 @@ private fun InstalledAddonCard(
                 ) {
                     Text(
                         text = addon.name.ifBlank { addon.id },
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -491,7 +491,7 @@ private fun CloudStreamTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CloudStream (.cs3) & BDIX Engine", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("CloudStream (.cs3) & BDIX Engine", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text(
                                 if (state.csMasterEnabled) {
                                     "DexClassLoader (${state.loadedCs3Keys.size} loaded) • ${state.installedCs3Versions.size} installed"
@@ -576,7 +576,7 @@ private fun CloudStreamTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Prioritize jsDelivr CDN Mirror", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Prioritize jsDelivr CDN Mirror", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("Speeds up GitHub raw repos & .cs3 downloads", color = GlassColors.TextTertiary, fontSize = 10.sp)
                         }
                         Switch(
@@ -661,7 +661,7 @@ private fun CloudStreamTab(
                     ) {
                         Text(
                             text = "Global Extension Search",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                         )
@@ -726,7 +726,7 @@ private fun CloudStreamTab(
         // Preset Repositories
         item(key = "cs_presets", contentType = "cs_presets_card") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("1-Click BDIX & CloudStream Repos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("1-Click BDIX & CloudStream Repos", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 PRESET_CLOUDSTREAM_REPOS.forEach { preset ->
                     val installed = state.csRepos.any { it.url == preset.url || it.rawUrl == preset.url }
                     GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
@@ -736,7 +736,7 @@ private fun CloudStreamTab(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(preset.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text(preset.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                                 Box(
                                     modifier = Modifier
                                         .clip(PillShape)
@@ -773,7 +773,7 @@ private fun CloudStreamTab(
         item(key = "cs_custom_form", contentType = "cs_custom_form") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Add Custom CloudStream Repo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Add Custom CloudStream Repo", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     GlassInputField(
                         value = repoName,
                         onValueChange = { repoName = it },
@@ -909,7 +909,7 @@ private fun CloudStreamRepoCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(repo.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(repo.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "$activeCount / ${repo.plugins.size} extensions active",
                         color = GlassColors.AccentCyan,
@@ -937,7 +937,7 @@ private fun CloudStreamRepoCard(
             ) {
                 Text(
                     if (isExpanded) "Hide Extensions" else "Manage Extensions (${repo.plugins.size})",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -985,7 +985,7 @@ private fun CloudStreamRepoCard(
                         ) {
                             Text(
                                 if (isBatchRunning) "Downloading..." else "Download Missing (.cs3)",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1081,7 +1081,7 @@ private fun CloudStreamPluginRow(
                 ) {
                     Text(
                         plugin.name,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1189,7 +1189,7 @@ private fun CloudStreamPluginRow(
                             voteCount != null -> "▲ $voteCount"
                             else -> "▲ Vote"
                         },
-                        color = if (hasVoted) Color.White else GlassColors.TextSecondary,
+                        color = if (hasVoted) GlassColors.TextPrimary else GlassColors.TextSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1219,7 +1219,7 @@ private fun FtpAndEmbyTab(
         item(key = "add_ftp_card", contentType = "ftp_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Custom FTP / HTTP Directory Servers", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Custom FTP / HTTP Directory Servers", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "Scanned directly on-device with Jsoup HTML directory parsing (zero backend server).",
                         color = GlassColors.TextTertiary,
@@ -1262,7 +1262,7 @@ private fun FtpAndEmbyTab(
                 ) {
                     Text(
                         text = serverUrl,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1279,7 +1279,7 @@ private fun FtpAndEmbyTab(
         item(key = "add_emby_card", contentType = "emby_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Emby Media Servers (X-Emby-Token)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Emby Media Servers (X-Emby-Token)", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "Connects directly with OkHttp passing X-Emby-Token or guest credentials, playing MKV natively via MPV.",
                         color = GlassColors.TextTertiary,
@@ -1326,7 +1326,7 @@ private fun FtpAndEmbyTab(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(srv.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(srv.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
                             srv.serverUrl,
                             color = GlassColors.TextTertiary,
@@ -1368,7 +1368,7 @@ private fun IptvPlaylistsTab(
         item(key = "iptv_add_card", contentType = "iptv_form_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Add IPTV Playlist", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Add IPTV Playlist", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("url" to "M3U URL", "raw" to "Paste M3U", "xtream" to "Xtream Codes").forEach { (key, label) ->
@@ -1380,7 +1380,7 @@ private fun IptvPlaylistsTab(
                             ) {
                                 Text(
                                     label,
-                                    color = if (selected) Color.White else GlassColors.TextSecondary,
+                                    color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1500,7 +1500,7 @@ private fun IptvPlaylistsTab(
             ) {
                 Text(
                     "Configured IPTV Playlists (${state.iptvPlaylists.size})",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     modifier = Modifier.weight(1f),
@@ -1552,7 +1552,7 @@ private fun IptvPlaylistCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(playlist.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(playlist.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(
                         "${playlist.type.uppercase()} • ${playlist.url ?: playlist.serverUrl ?: "Raw M3U"}",
                         color = GlassColors.TextTertiary,
@@ -1602,7 +1602,7 @@ private fun IptvPlaylistCard(
                     ) {
                         Text(
                             "Retry",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1631,10 +1631,10 @@ fun GlassInputField(
         visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            focusedContainerColor = Color.Black.copy(alpha = 0.25f),
-            unfocusedContainerColor = Color.Black.copy(alpha = 0.20f),
+            focusedTextColor = GlassColors.TextPrimary,
+            unfocusedTextColor = GlassColors.TextPrimary,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
             focusedBorderColor = GlassColors.Accent,
             unfocusedBorderColor = GlassColors.GlassBorder,
             cursorColor = GlassColors.Accent,

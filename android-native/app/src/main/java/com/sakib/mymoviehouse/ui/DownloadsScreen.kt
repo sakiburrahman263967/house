@@ -264,13 +264,13 @@ fun DownloadsScreen(
             ) {
                 if (onBack != null) {
                     GlassPillButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = GlassColors.TextPrimary, modifier = Modifier.size(18.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = "Downloads",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -300,7 +300,7 @@ fun DownloadsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
-                                Text("Retry Failed", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Retry Failed", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -328,7 +328,7 @@ fun DownloadsScreen(
                             )
                             Text(
                                 text = if (anyActive) "Pause All" else "Resume All",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -360,7 +360,7 @@ fun DownloadsScreen(
                             } else {
                                 Icon(Icons.Filled.CheckCircle, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
                             }
-                            Text("Verify downloads", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Verify downloads", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -401,7 +401,7 @@ fun DownloadsScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(Icons.Filled.FolderOpen, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
-                    Text("Play File", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Play File", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -414,7 +414,7 @@ fun DownloadsScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(Icons.Filled.Link, null, tint = GlassColors.Emerald, modifier = Modifier.size(14.dp))
-                    Text("+ URL", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("+ URL", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -438,12 +438,12 @@ fun DownloadsScreen(
                     Icon(
                         imageVector = if (isMultiSelectMode) Icons.Filled.Close else Icons.Filled.Checklist,
                         contentDescription = null,
-                        tint = if (isMultiSelectMode) Color.White else GlassColors.TextSecondary,
+                        tint = if (isMultiSelectMode) GlassColors.TextPrimary else GlassColors.TextSecondary,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
                         text = if (isMultiSelectMode) "Cancel Select" else "Select",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -480,7 +480,7 @@ fun DownloadsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${selectedIds.size} selected",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -525,7 +525,7 @@ fun DownloadsScreen(
                                 Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(13.dp))
                                 Text(
                                     "Delete (${selectedIds.size})",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -559,7 +559,7 @@ fun DownloadsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "MMH Multi-Connection Engine",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -594,7 +594,7 @@ fun DownloadsScreen(
                 ) {
                     Text(
                         text = "Verify downloads: $vMsg",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -631,7 +631,7 @@ fun DownloadsScreen(
                         ) {
                             Text(
                                 text = "Choose Location",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -675,7 +675,7 @@ fun DownloadsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Batch result: ${summary.seriesTitle}",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -762,7 +762,7 @@ fun DownloadsScreen(
                     ) {
                         Text(
                             text = "${tab.label} ($count)",
-                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         )
@@ -796,7 +796,7 @@ fun DownloadsScreen(
                     ) {
                         Text(
                             text = "${filter.label} ($count)",
-                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -841,7 +841,7 @@ fun DownloadsScreen(
                     )
                     Text(
                         text = if (selectedTab == DownloadTab.DOWNLOADING) "No Active Downloads" else "No Completed Downloads Yet",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1058,7 +1058,7 @@ fun DownloadsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Delete ${summarySnap.invalidEntries.size} invalid files?",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1107,7 +1107,7 @@ fun DownloadsScreen(
                 contentPadding = 16.dp,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("File Info", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("File Info", color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     Text(target.title, color = GlassColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     HorizontalDivider(color = GlassColors.GlassBorder)
                     if (isInspectingFile) {
@@ -1144,7 +1144,7 @@ fun DownloadsScreen(
                                         DownloadManager.emitSnackbar(message)
                                     }
                                 }) {
-                                    Text("Open with another app", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
+                                    Text("Open with another app", color = GlassColors.TextPrimary, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
                                 }
                             }
                         }
@@ -1153,7 +1153,7 @@ fun DownloadsScreen(
                                 DownloadManager.retryDownloadItem(context, target)
                                 fileInfoTarget = null
                             }) {
-                                Text("Re-download / Resume", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
+                                Text("Re-download / Resume", color = GlassColors.TextPrimary, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
                             }
                             GlassPillButton(onClick = { pendingFileDelete = target }) {
                                 Text("Delete", color = PlayerDesignTokens.Danger, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
@@ -1176,11 +1176,11 @@ fun DownloadsScreen(
         androidx.compose.ui.window.Dialog(onDismissRequest = { pendingFileDelete = null }) {
             GlassCard(modifier = Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(18.dp), contentPadding = 16.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Delete downloaded file?", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Delete downloaded file?", color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text("${item.title} will be removed from Downloads and local storage.", color = GlassColors.TextSecondary, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassPillButton(onClick = { pendingFileDelete = null }) {
-                            Text("Cancel", color = Color.White, modifier = Modifier.padding(10.dp))
+                            Text("Cancel", color = GlassColors.TextPrimary, modifier = Modifier.padding(10.dp))
                         }
                         GlassPillButton(onClick = {
                             DownloadManager.deleteDownload(context, item.id, deleteFiles = true)
@@ -1207,7 +1207,7 @@ fun DownloadsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Delete $countToDelete Selected Item(s)?",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1241,7 +1241,7 @@ fun DownloadsScreen(
                             containerColor = PlayerDesignTokens.Danger.copy(alpha = 0.25f),
                             borderColor = PlayerDesignTokens.Danger,
                         ) {
-                            Text("Delete All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Delete All", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
                     }
                 }
@@ -1277,7 +1277,7 @@ fun DownloadsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Play or Download URL", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Play or Download URL", color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                         GlassPillButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -1303,10 +1303,10 @@ fun DownloadsScreen(
                     }
 
                     val fieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedContainerColor = Color.Black.copy(alpha = 0.28f),
-                        unfocusedContainerColor = Color.Black.copy(alpha = 0.22f),
+                        focusedTextColor = GlassColors.TextPrimary,
+                        unfocusedTextColor = GlassColors.TextPrimary,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
                         focusedBorderColor = GlassColors.AccentCyan,
                         unfocusedBorderColor = GlassColors.GlassBorder,
                         cursorColor = GlassColors.AccentCyan,
@@ -1388,7 +1388,7 @@ fun DownloadsScreen(
                             containerColor = GlassColors.Emerald.copy(alpha = 0.22f),
                             borderColor = GlassColors.Emerald,
                         ) {
-                            Text("Play Now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Play Now", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
 
                         AccentPillButton(
@@ -1529,7 +1529,7 @@ private fun DownloadItemCard(
                 ) {
                     Text(
                         text = if (!item.episodeLabel.isNullOrBlank()) "${item.title} • ${item.episodeLabel}" else item.title,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1550,7 +1550,7 @@ private fun DownloadItemCard(
                                 .background(GlassColors.Accent.copy(alpha = 0.28f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(formatLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatLabel, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                         }
 
                         Box(
@@ -1793,7 +1793,7 @@ private fun DownloadItemCard(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(Icons.Filled.Refresh, "Retry", tint = PlayerDesignTokens.Amber, modifier = Modifier.size(14.dp))
-                                Text("Retry", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Retry", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         if (item.downloadedBytes > 0L) {
@@ -1801,7 +1801,7 @@ private fun DownloadItemCard(
                                 Text("Why? / File info", color = GlassColors.AccentCyan, fontSize = 10.sp, modifier = Modifier.padding(6.dp))
                             }
                             GlassPillButton(onClick = onPlayOffline) {
-                                Text("Play partial", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(6.dp))
+                                Text("Play partial", color = GlassColors.TextPrimary, fontSize = 10.sp, modifier = Modifier.padding(6.dp))
                             }
                         }
 
@@ -1891,7 +1891,7 @@ private fun SegmentBlockMap(segments: List<DownloadSegmentEntity>) {
             .fillMaxWidth()
             .height(8.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF0F172A)),
+            .background(GlassColors.SurfaceVariant),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         segments.forEach { seg ->
@@ -1928,7 +1928,7 @@ private fun SeriesGroupAccordionCard(
     Surface(
         onClick = onToggleExpand,
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF131D32),
+        color = GlassColors.SurfaceVariant,
         border = BorderStroke(1.dp, GlassColors.GlassBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1948,7 +1948,7 @@ private fun SeriesGroupAccordionCard(
                 Column {
                     Text(
                         text = seriesTitle,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1994,7 +1994,7 @@ private fun DeviceStorageBar(
     val freeWeight = (freeBytes.toFloat() / totalBytes.toFloat()).coerceAtLeast(0.01f)
 
     Surface(
-        color = Color(0xFF090D18),
+        color = GlassColors.Surface,
         border = BorderStroke(1.dp, GlassColors.GlassBorder),
         modifier = Modifier
             .fillMaxWidth()
@@ -2019,7 +2019,7 @@ private fun DeviceStorageBar(
                     Icon(Icons.Filled.Storage, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
                     Text(
                         text = info.locationLabel,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -2060,7 +2060,7 @@ private fun DeviceStorageBar(
                     modifier = Modifier
                         .weight(freeWeight)
                         .fillMaxHeight()
-                        .background(Color(0xFF1E293B)),
+                        .background(GlassColors.SecondaryContainer),
                 )
             }
 
@@ -2121,8 +2121,8 @@ private fun DownloadDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        contentColor = GlassColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -2140,7 +2140,7 @@ private fun DownloadDetailBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -2210,7 +2210,7 @@ private fun DownloadDetailBottomSheet(
                             } else {
                                 "Mark host as BDIX / Wi-Fi Only"
                             },
-                            color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan else Color.White,
+                            color = if (isUserMarkedWifiOnly) GlassColors.AccentCyan else GlassColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -2224,7 +2224,7 @@ private fun DownloadDetailBottomSheet(
 
             // Segments overview
             if (segments.isNotEmpty()) {
-                Text("Segment Progress (${segments.size} parts)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Segment Progress (${segments.size} parts)", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 SegmentBlockMap(segments = segments)
                 LazyColumn(
                     modifier = Modifier.height(110.dp),
@@ -2276,7 +2276,7 @@ private fun DownloadDetailBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Filled.Info, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(16.dp))
-                            Text("File info", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("File info", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
@@ -2341,7 +2341,7 @@ private fun DetailRow(label: String, value: String) {
         Text(label, color = GlassColors.TextTertiary, fontSize = 12.sp)
         Text(
             value,
-            color = Color.White,
+            color = GlassColors.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

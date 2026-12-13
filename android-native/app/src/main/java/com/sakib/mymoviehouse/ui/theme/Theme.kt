@@ -1,22 +1,20 @@
 package com.sakib.mymoviehouse.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 /**
- * Pure black flat theme. Replaces the VisionOS "Liquid Glass" look.
- * Background is a solid black Box — no gradients, no orbs, no blur.
+ * Light white theme. Soft white background with dark text.
  */
 @Composable
 fun LiquidGlassTheme(content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
+    val scheme = lightColorScheme(
         primary = GlassColors.Primary,
         secondary = GlassColors.Secondary,
         background = GlassColors.Background,
@@ -24,8 +22,8 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
         surfaceVariant = GlassColors.SurfaceVariant,
         onPrimary = Color.White,
         onSecondary = Color.White,
-        onBackground = Color.White,
-        onSurface = Color.White,
+        onBackground = GlassColors.TextPrimary,
+        onSurface = GlassColors.TextPrimary,
         onSurfaceVariant = GlassColors.TextSecondary,
         outline = GlassColors.GlassBorder,
     )
@@ -33,13 +31,12 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * Plain black background. No gradient, no radial orbs, no blur.
- * Content is drawn on top of a solid #000000 fill.
+ * Soft white background fill.
  */
 @Composable
 fun LiquidGlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        modifier = modifier.fillMaxSize().background(Color.Black),
+        modifier = modifier.fillMaxSize().background(GlassColors.Background),
     ) {
         content()
     }

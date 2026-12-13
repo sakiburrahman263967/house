@@ -170,13 +170,13 @@ fun SnifferBrowserScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(Color(0xFF070B14))) {
+    Column(modifier = modifier.fillMaxSize().background(GlassColors.Background)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = GlassColors.TextPrimary) }
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
@@ -250,7 +250,7 @@ fun SnifferBrowserScreen(
             if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center), color = GlassColors.AccentCyan)
         }
 
-        Surface(color = Color(0xFF111827), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = GlassColors.Surface, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -258,7 +258,7 @@ fun SnifferBrowserScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(18.dp))
-                    Text("${urls.size} media links found", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("${urls.size} media links found", color = GlassColors.TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 AccentPillButton(onClick = {
                     webView?.evaluateJavascript("document.querySelectorAll('iframe,embed,video,audio,source').forEach(function(e){var u=e.currentSrc||e.src;if(u&&window.__mmhSniffed&&!window.__mmhSniffed.some(function(x){return x.url===u}))window.__mmhSniffed.push({url:u,kind:e.tagName==='IFRAME'||e.tagName==='EMBED'?'embed':'media'});});window.__mmhSniffed||[]", null)
@@ -273,7 +273,7 @@ fun SnifferBrowserScreen(
     if (showLinks) {
         ModalBottomSheet(onDismissRequest = { showLinks = false }, sheetState = sheetState) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text("Sniffed media", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Sniffed media", color = GlassColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 if (urls.isEmpty()) {
                     Text("No media detected yet. Start playback on the page or open an embedded video.", color = GlassColors.TextSecondary)
@@ -286,10 +286,10 @@ fun SnifferBrowserScreen(
                             val type = if (embed) "Embed page" else SnifferMediaTypes.typeLabel(url).let {
                                 if (it != "Media link") it else if (detectedKind == "audio") "Audio stream" else "Video stream"
                             }
-                            Surface(color = Color(0xFF151C2A), shape = RoundedCornerShape(16.dp)) {
+                            Surface(color = GlassColors.SurfaceVariant, shape = RoundedCornerShape(16.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                     Text(type, color = GlassColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(url, color = Color.White, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(url, color = GlassColors.TextPrimary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = {
                                             val title = mediaTitle(url)

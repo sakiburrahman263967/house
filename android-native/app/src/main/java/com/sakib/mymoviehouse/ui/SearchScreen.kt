@@ -118,7 +118,7 @@ fun SearchScreen(
     ) {
         Text(
             text = "Search & Discover",
-            color = Color.White,
+            color = GlassColors.TextPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.Black,
             modifier = Modifier.padding(top = 12.dp),
@@ -157,8 +157,8 @@ fun SearchScreen(
                 keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
                 shape = PillShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = GlassColors.TextPrimary,
+                    unfocusedTextColor = GlassColors.TextPrimary,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedBorderColor = Color.Transparent,
@@ -233,7 +233,7 @@ fun SearchScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Searching enabled sources...",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -281,7 +281,7 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Recent Searches", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Recent Searches", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 GlassPillButton(onClick = { viewModel.clearRecentSearches() }) {
                                     Text(
                                         "Clear",
@@ -314,7 +314,7 @@ fun SearchScreen(
                     item(key = "trending_header", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                         Text(
                             "Suggested Movies & Series",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp,
                             modifier = Modifier.padding(top = 8.dp),
@@ -393,7 +393,7 @@ fun SearchScreen(
                     item(key = "results_header", span = { GridItemSpan(maxLineSpan) }, contentType = "section_header") {
                         Text(
                             text = "Results (${filteredResults.size})",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(top = 4.dp),
@@ -499,7 +499,7 @@ private fun LiveSuggestionRow(
         ) {
             Text(
                 text = meta.displayTitle,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -594,7 +594,7 @@ private fun SearchSourceStatusChip(
                 )
                 Text(
                     text = "Retry",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                 )

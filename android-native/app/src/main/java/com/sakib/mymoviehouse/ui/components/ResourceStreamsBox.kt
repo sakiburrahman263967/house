@@ -129,7 +129,7 @@ fun ResourceStreamsBox(
     onDownloadStream: ((ResolvedStream) -> Unit)? = null,
     idleHintMessage: String? = null,
     isSeries: Boolean = false,
-    lightTheme: Boolean = false,
+    lightTheme: Boolean = true,
 ) {
     val palette = PlayerDesignTokens.palette(lightTheme)
     val context = LocalContext.current

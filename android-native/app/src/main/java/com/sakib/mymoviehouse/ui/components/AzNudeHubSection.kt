@@ -201,7 +201,7 @@ fun LazyListScope.azNudeHubItems(
                                 Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
                                 Text(
                                     text = "View All Videos & Images in ${detail.parentMovieTitle}",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -357,7 +357,7 @@ fun LazyListScope.azNudeHubItems(
                         Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(18.dp))
                         Text(
                             text = "Movie Videos (${detail.allVideos.size})",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -369,7 +369,7 @@ fun LazyListScope.azNudeHubItems(
                             },
                             containerColor = GlassColors.Rose.copy(alpha = 0.2f),
                         ) {
-                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("Download All Videos", color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                 }
@@ -468,7 +468,7 @@ fun LazyListScope.azNudeHubItems(
                             Icon(Icons.Filled.VideoLibrary, null, tint = GlassColors.Rose, modifier = Modifier.size(18.dp))
                             Text(
                                 text = "All Videos (${detail.allVideos.size})",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
@@ -479,7 +479,7 @@ fun LazyListScope.azNudeHubItems(
                             },
                             containerColor = GlassColors.Rose.copy(alpha = 0.2f),
                         ) {
-                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("Download All Videos", color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                 }
@@ -540,7 +540,7 @@ private fun SectionHeadingRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text(title, color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -607,7 +607,7 @@ private fun AzNudeActressPillCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = celeb.name,
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -674,7 +674,7 @@ private fun AzNudeMovieCategoryCard(
                         )
                         Text(
                             text = group.title,
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
                             maxLines = 2,
@@ -706,11 +706,11 @@ private fun AzNudeMovieCategoryCard(
                         ) {
                             Text(
                                 text = if (isCelebPage) "Open Movie" else "Actress Page",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                             )
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(12.dp))
                         }
                     }
                 }
@@ -742,7 +742,7 @@ private fun AzNudeMovieCategoryCard(
                             },
                             containerColor = GlassColors.Rose.copy(alpha = 0.2f),
                         ) {
-                            Text("Download All Videos", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("Download All Videos", color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -814,7 +814,7 @@ private fun AzNudeMovieCategoryCard(
                             },
                             containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
                         ) {
-                            Text("Download All Images", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text("Download All Images", color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,7 +916,7 @@ private fun AzNudeVideoCard(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Download Options: ${clip.title}",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -929,7 +929,7 @@ private fun AzNudeVideoCard(
                     ) {
                         Text(
                             text = "Download Video Clip",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(10.dp),
@@ -943,7 +943,7 @@ private fun AzNudeVideoCard(
                     ) {
                         Text(
                             text = "Play Clip Now",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(10.dp),
@@ -1041,7 +1041,7 @@ private fun AzNudeVideoCard(
 
         Text(
             text = clip.title,
-            color = Color.White,
+            color = GlassColors.TextPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,

@@ -132,7 +132,7 @@ fun LiveTvScreen(
                 ) {
                     Text(
                         text = "Live TV",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
                     )
@@ -165,7 +165,7 @@ fun LiveTvScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Filled.PlaylistAdd, null, tint = GlassColors.AccentHover, modifier = Modifier.size(16.dp))
-                        Text("Playlists", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Playlists", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 GlassPillButton(
@@ -217,8 +217,8 @@ fun LiveTvScreen(
                 singleLine = true,
                 shape = PillShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = GlassColors.TextPrimary,
+                    unfocusedTextColor = GlassColors.TextPrimary,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedBorderColor = Color.Transparent,
@@ -296,7 +296,7 @@ fun LiveTvScreen(
                         val suffix = if (failedPl.usingSavedCopy) " (using saved list)" else ""
                         Text(
                             text = "${failedPl.name}$suffix",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -316,7 +316,7 @@ fun LiveTvScreen(
                     ) {
                         Text(
                             text = if (state.retryingPlaylistId == failedPl.id) "Retrying..." else "Retry",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -354,7 +354,7 @@ fun LiveTvScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -391,7 +391,7 @@ fun LiveTvScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(Icons.Filled.LiveTv, null, tint = GlassColors.Rose, modifier = Modifier.size(38.dp))
-                            Text("No Live Channels Found", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("No Live Channels Found", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
                                 text = if (state.allChannels.isEmpty()) {
                                     "Add an M3U playlist or Xtream Codes account in Settings -> Live TV to stream channels."
@@ -511,7 +511,7 @@ private fun LiveChannelCard(
 
             Text(
                 text = channel.name,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

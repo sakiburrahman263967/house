@@ -150,29 +150,29 @@ fun LiquidGlassBottomBar(
                 .drawWithContent {
                     drawContent()
 
-                    // Hairline: 2 real pixels white at 5% alpha, just inside the bar edge.
+                    // Hairline: 2 real pixels dark at 5% alpha, just inside the bar edge.
                     val strokePx = 2f
                     val inset = strokePx / 2f
                     drawLine(
-                        color = Color.White.copy(alpha = hairlineAlpha),
+                        color = GlassColors.TextPrimary.copy(alpha = hairlineAlpha),
                         start = Offset(inset, inset),
                         end = Offset(size.width - inset, inset),
                         strokeWidth = strokePx,
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = hairlineAlpha),
+                        color = GlassColors.TextPrimary.copy(alpha = hairlineAlpha),
                         start = Offset(inset, size.height - inset),
                         end = Offset(size.width - inset, size.height - inset),
                         strokeWidth = strokePx,
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = hairlineAlpha),
+                        color = GlassColors.TextPrimary.copy(alpha = hairlineAlpha),
                         start = Offset(inset, inset),
                         end = Offset(inset, size.height - inset),
                         strokeWidth = strokePx,
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = hairlineAlpha),
+                        color = GlassColors.TextPrimary.copy(alpha = hairlineAlpha),
                         start = Offset(size.width - inset, inset),
                         end = Offset(size.width - inset, size.height - inset),
                         strokeWidth = strokePx,
@@ -195,7 +195,7 @@ fun LiquidGlassBottomBar(
                         .weight(1f)
                         .clip(PillShape)
                         .background(
-                            if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent
+                            if (selected) GlassColors.TextPrimary.copy(alpha = 0.08f) else Color.Transparent
                         )
                         .clickable { onSelectTab(tab) }
                         .padding(vertical = 8.dp),
@@ -205,12 +205,12 @@ fun LiquidGlassBottomBar(
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) Color.White else Color.White.copy(alpha = 0.60f),
+                        tint = if (selected) GlassColors.TextPrimary else GlassColors.TextPrimary.copy(alpha = 0.60f),
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = tab.label,
-                        color = if (selected) Color.White else Color.White.copy(alpha = 0.60f),
+                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextPrimary.copy(alpha = 0.60f),
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,

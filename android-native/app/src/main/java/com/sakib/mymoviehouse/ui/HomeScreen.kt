@@ -209,7 +209,7 @@ fun HomeScreen(
             Text(
                 text = "MyMovieHouse",
                 style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.weight(1f),
             )
@@ -308,7 +308,7 @@ fun HomeScreen(
                                     )
                                     Text(
                                         text = "Updating catalog rows from addons...",
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -366,7 +366,7 @@ fun HomeScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "My Watchlist",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -447,7 +447,7 @@ fun HomeScreen(
                                             } else {
                                                 "Featured Adult (18+) Channels"
                                             },
-                                            color = Color.White,
+                                            color = GlassColors.TextPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -491,7 +491,7 @@ fun HomeScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
                                         text = "No Addon Catalogs Loaded",
-                                        color = Color.White,
+                                        color = GlassColors.TextPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -572,8 +572,8 @@ fun HomeScreen(
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeRepoGroupModal() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF0C1222),
-            contentColor = Color.White,
+            containerColor = GlassColors.Surface,
+            contentColor = GlassColors.TextPrimary,
         ) {
             Column(
                 modifier = Modifier
@@ -588,11 +588,11 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(groupData.first, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                        Text(groupData.first, color = GlassColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
                         Text("${groupData.second.size} catalogs in this source group", color = GlassColors.TextTertiary, fontSize = 11.sp)
                     }
                     GlassPillButton(onClick = { viewModel.closeRepoGroupModal() }) {
-                        Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                        Icon(Icons.Filled.Close, "Close", tint = GlassColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                     }
                 }
                 LazyColumn(
@@ -619,7 +619,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(cat.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(cat.name, color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     Text(cat.type.uppercase(), color = GlassColors.AccentCyan, fontSize = 10.sp)
                                 }
                                 Text("Browse →", color = GlassColors.AccentHover, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -747,7 +747,7 @@ private fun FeaturedHeroCarousel(
                             .width(if (active) 20.dp else 6.dp)
                             .clip(CircleShape)
                             .background(
-                                if (active) GlassColors.Accent else Color.White.copy(alpha = 0.25f)
+                                if (active) GlassColors.Accent else GlassColors.TextPrimary.copy(alpha = 0.25f)
                             )
                     )
                 }
@@ -881,8 +881,8 @@ private fun HeroSlideCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Filled.Info, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                            Text("Details", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Filled.Info, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(15.dp))
+                            Text("Details", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -929,7 +929,7 @@ private fun LiveTvQuickCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("Live TV & IPTV", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Live TV & IPTV", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
@@ -950,7 +950,7 @@ private fun LiveTvQuickCard(
             GlassPillButton(onClick = onClick) {
                 Text(
                     text = "Watch Live TV →",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -970,7 +970,7 @@ private fun ContinueWatchingRow(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = "Continue Watching",
-            color = Color.White,
+            color = GlassColors.TextPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(horizontal = 20.dp),
@@ -1052,7 +1052,7 @@ private fun ContinueWatchingRow(
 
                         Text(
                             text = entry.title,
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -1111,7 +1111,7 @@ private fun StreamingPlatformsSection(
             ) {
                 Text(
                     text = "Streaming Platforms",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
@@ -1154,7 +1154,7 @@ private fun StreamingPlatformsSection(
                 ) {
                     Text(
                         text = label,
-                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1193,7 +1193,7 @@ private fun StreamingPlatformsSection(
                         ) {
                             Text(
                                 text = platform.name,
-                                color = if (active) Color.White else GlassColors.TextSecondary,
+                                color = if (active) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 1,
@@ -1241,7 +1241,7 @@ private fun StreamingPlatformsSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Popular on ${state.selectedPlatform.name}",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1347,7 +1347,7 @@ private fun CatalogRowSection(
                     }
                     Text(
                         text = catalog.name.ifBlank { "Featured" },
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -1428,8 +1428,8 @@ private fun PlatformFullModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C1222),
-        contentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        contentColor = GlassColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -1444,11 +1444,11 @@ private fun PlatformFullModalSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(state.selectedPlatform.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    Text(state.selectedPlatform.name, color = GlassColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text("${state.selectedPlatform.badge} • Landscape Cinema Mode", color = GlassColors.AccentCyan, fontSize = 11.sp)
                 }
                 GlassPillButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                    Icon(Icons.Filled.Close, "Close", tint = GlassColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                 }
             }
 
@@ -1475,7 +1475,7 @@ private fun PlatformFullModalSheet(
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) Color.White else GlassColors.TextSecondary,
+                            color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1537,8 +1537,8 @@ private fun CatalogExplorerModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C1222),
-        contentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        contentColor = GlassColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -1553,11 +1553,11 @@ private fun CatalogExplorerModalSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(catalog.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text(catalog.name, color = GlassColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Black)
                     Text(catalog.addonName ?: "Catalog Explorer", color = GlassColors.TextTertiary, fontSize = 11.sp)
                 }
                 GlassPillButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                    Icon(Icons.Filled.Close, "Close", tint = GlassColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                 }
             }
 
@@ -1613,7 +1613,7 @@ private fun CatalogExplorerModalSheet(
                             containerColor = if (active) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
                             borderColor = if (active) GlassColors.Rose else GlassColors.GlassBorder,
                         ) {
-                            Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
@@ -1640,7 +1640,7 @@ private fun CatalogExplorerModalSheet(
                             },
                             containerColor = if (active) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
                         ) {
-                            Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
@@ -1659,7 +1659,7 @@ private fun CatalogExplorerModalSheet(
                             containerColor = if (active) Color(0xFFFFB703).copy(alpha = 0.28f) else GlassColors.GlassFill,
                             borderColor = if (active) Color(0xFFFFB703) else GlassColors.GlassBorder,
                         ) {
-                            Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
@@ -1680,7 +1680,7 @@ private fun CatalogExplorerModalSheet(
                             },
                             containerColor = if (active) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
                         ) {
-                            Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
@@ -1697,7 +1697,7 @@ private fun CatalogExplorerModalSheet(
                             },
                             containerColor = if (active) GlassColors.Accent.copy(alpha = 0.35f) else GlassColors.GlassFill,
                         ) {
-                            Text(if (l.isBlank()) "All A-Z" else l, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text(if (l.isBlank()) "All A-Z" else l, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                 }
@@ -1725,7 +1725,7 @@ private fun CatalogExplorerModalSheet(
                             )
                         },
                     ) {
-                        Text("← Prev", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text("← Prev", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                     GlassPillButton(
                         enabled = !state.isLoading,
@@ -1792,8 +1792,8 @@ private fun AddPlatformDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1629),
-        titleContentColor = Color.White,
+        containerColor = GlassColors.Surface,
+        titleContentColor = GlassColors.TextPrimary,
         textContentColor = GlassColors.TextSecondary,
         title = { Text("Add Streaming Platform", fontWeight = FontWeight.Black, fontSize = 17.sp) },
         text = {
@@ -1807,7 +1807,7 @@ private fun AddPlatformDialog(
                             onClick = { category = k },
                             containerColor = if (act) GlassColors.Accent.copy(alpha = 0.35f) else GlassColors.GlassFill,
                         ) {
-                            Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                         }
                     }
                 }

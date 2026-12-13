@@ -255,7 +255,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.activeGroup?.label ?: "Settings & Admin Hub",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
@@ -317,7 +317,7 @@ fun SettingsScreen(
                         )
                         Text(
                             text = "All Setting Groups",
-                            color = Color.White,
+                            color = GlassColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -338,7 +338,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Filled.Memory, null, tint = GlassColors.Emerald, modifier = Modifier.size(20.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Standalone On-Device Engine Active", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Standalone On-Device Engine Active", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
                                 text = if (state.isLocalProxyRunning) {
                                     "Proxy ${state.localProxyUrl} • ${state.loadedCs3Keys.size} .cs3 loaded • Auto Backup ON"
@@ -369,7 +369,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
                         text = "Blur & Animation",
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -379,7 +379,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Enable backdrop blur", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Enable backdrop blur", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text("Bottom nav bar only. Off on API < 31.", color = GlassColors.TextTertiary, fontSize = 10.sp)
                         }
                         Switch(
@@ -397,7 +397,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Blur quality", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Blur quality", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text("High = 48px radius + grain, Low = 24px", color = GlassColors.TextTertiary, fontSize = 10.sp)
                         }
                         GlassPillButton(
@@ -406,7 +406,7 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = blurQuality,
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -419,7 +419,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Reduce animations", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Reduce animations", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text("Scale all animation durations", color = GlassColors.TextTertiary, fontSize = 10.sp)
                         }
                         Switch(
@@ -438,7 +438,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Animation speed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Animation speed", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text("${(animSpeed * 100).toInt()}% of normal", color = GlassColors.TextTertiary, fontSize = 10.sp)
                             }
                             // Simple speed picker as pills
@@ -451,7 +451,7 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = label,
-                                            color = Color.White,
+                                            color = GlassColors.TextPrimary,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -527,7 +527,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         mode.displayLabel,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -547,7 +547,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         label,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -567,7 +567,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         label,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -599,7 +599,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Filled.Movie, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(18.dp))
                                 Column {
-                                    Text("Autoplay trailers", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("Autoplay trailers", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     Text(
                                         "Automatically play trailers via YouTubio on details page",
                                         color = GlassColors.TextTertiary,
@@ -620,7 +620,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Trailer sound", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Trailer sound", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = if (state.trailerSoundMuted) "Muted by default (tap speaker icon to unmute)" else "Start trailers unmuted",
                                     color = GlassColors.TextTertiary,
@@ -634,7 +634,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = if (state.trailerSoundMuted) "Muted" else "Unmuted",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -702,7 +702,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Wi-Fi only prefetch", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Wi-Fi only prefetch", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Background pre-warming of Home metadata & next episode streams skips metered/mobile connections when ON",
                                     color = GlassColors.TextTertiary,
@@ -722,7 +722,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Prefetch streams", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Prefetch streams", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "When selecting a season, also prefetch the 1st episode's stream list in the background (default OFF)",
                                     color = GlassColors.TextTertiary,
@@ -750,7 +750,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = "Advanced cache limits & TTLs",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -787,7 +787,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "${mb} MB",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -807,7 +807,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "${mins}m",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -827,7 +827,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "${hrs}h",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -847,7 +847,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "${mins}m",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -867,7 +867,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "Subs ${hrs}h",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -883,7 +883,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "Cast ${hrs}h",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -899,7 +899,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "Trailers ${hrs}h",
-                                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -927,7 +927,7 @@ fun SettingsScreen(
                 // Addon Management entry (navigates to existing AddonsScreen)
                 item(key = "addon_management_entry", contentType = "addon_management_entry") {
                     GlassPillButton(onClick = onOpenAddons) {
-                        Text("Addon Management", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Addon Management", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 addImportTabItems(
@@ -1055,7 +1055,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         label,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1100,7 +1100,7 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = lbl,
-                                            color = if (sel) Color.White else GlassColors.TextSecondary,
+                                            color = if (sel) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1134,7 +1134,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         "$count",
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1154,7 +1154,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         "$count",
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1180,7 +1180,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         label,
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1200,7 +1200,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         "$retries retries",
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1216,7 +1216,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         "${sec}s stall",
-                                        color = if (selected) Color.White else GlassColors.TextSecondary,
+                                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1231,7 +1231,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Wi-Fi only", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Wi-Fi only", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Pause queued downloads unless Wi-Fi/Ethernet is active",
                                     color = GlassColors.TextTertiary,
@@ -1251,7 +1251,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Allow mobile data", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Allow mobile data", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Permit cellular downloads when Wi-Fi is unavailable",
                                     color = GlassColors.TextTertiary,
@@ -1273,7 +1273,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     "Wi-Fi + mobile data together",
-                                    color = if (boostEligible) Color.White else GlassColors.TextTertiary,
+                                    color = if (boostEligible) GlassColors.TextPrimary else GlassColors.TextTertiary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -1353,7 +1353,7 @@ fun SettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                             ) {
-                                                Text(host, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(host, color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                                 Icon(Icons.Filled.DeleteOutline, "Remove", tint = GlassColors.Rose, modifier = Modifier.size(13.dp))
                                             }
                                         }
@@ -1368,7 +1368,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Single-connection HTTP GET fallback (no segmentation)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Single-connection HTTP GET fallback (no segmentation)", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Uses 1 direct HTTP GET stream without Range headers or parallel chunk splitting",
                                     color = GlassColors.TextTertiary,
@@ -1433,7 +1433,7 @@ fun SettingsScreen(
                             },
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Save location", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Save location", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 
                                 (resolvedSaveLoc as? ResolvedSaveLocation.Unavailable)?.let { unavail ->
                                     Row(
@@ -1483,7 +1483,7 @@ fun SettingsScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "${vol.label} (free $freeStr)",
-                                                    color = Color.White,
+                                                    color = GlassColors.TextPrimary,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                 )
@@ -1518,7 +1518,7 @@ fun SettingsScreen(
                                         )
                                         Icon(Icons.Filled.Folder, null, tint = GlassColors.Gold, modifier = Modifier.size(18.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Choose folder...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text("Choose folder...", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             Text(
                                                 text = safFolderStatus ?: "Pick Movies/, Download/, or an SD folder via system picker",
                                                 color = if (isSafSel && resolvedSaveLoc is ResolvedSaveLocation.Unavailable) {
@@ -1568,7 +1568,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Trailer debug", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Trailer debug", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Show live YouTubio manifest, search count, ytId, stream result, and YouTube player code/state under hero trailer & TRAILER logs (host-only).",
                                     color = GlassColors.TextTertiary,
@@ -1612,7 +1612,7 @@ fun SettingsScreen(
                             GlassPillButton(onClick = { viewModel.refreshApiCacheStats() }) {
                                 Text(
                                     "Refresh",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1631,7 +1631,7 @@ fun SettingsScreen(
                             borderColor = GlassColors.GlassBorder,
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Entries per CacheKind (SHA-256 keyed)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Entries per CacheKind (SHA-256 keyed)", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 cacheStats.byKind.forEach { ks ->
                                     Text(
                                         text = "${ks.kind.name}: ${ks.entries} entries (${formatStorageSize(ks.bytes)})",
@@ -1691,7 +1691,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     "Via service",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1709,7 +1709,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     "Compare",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1748,7 +1748,7 @@ fun SettingsScreen(
                                 borderColor = GlassColors.AccentCyan.copy(alpha = 0.55f),
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Kotlin vs Rust Comparison", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Kotlin vs Rust Comparison", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     listOf(cmp.kotlin, cmp.rust).forEach { entry ->
                                         val speedMb = entry.avgSpeedBps / (1024.0 * 1024.0)
                                         Text(
@@ -1802,7 +1802,7 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 "${step.stepIndex}. [${step.engine}] ${step.title}",
-                                                color = Color.White,
+                                                color = GlassColors.TextPrimary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
@@ -1862,7 +1862,7 @@ private fun ParentGroupEntryCard(
                 Icon(icon, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = GlassColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = GlassColors.TextTertiary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1896,7 +1896,7 @@ private fun SettingsAccordionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(title, color = GlassColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     if (!subtitle.isNullOrBlank() && !isExpanded) {
                         Text(subtitle, color = GlassColors.TextTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -1947,7 +1947,7 @@ private fun AccordionListSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = GlassColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (!subtitle.isNullOrBlank()) {
                     Text(subtitle, color = GlassColors.TextTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -2063,7 +2063,7 @@ private fun LazyListScope.addImportTabItems(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(preset.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(preset.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Box(
                                 modifier = Modifier
                                     .clip(PillShape)
@@ -2157,7 +2157,7 @@ private fun LazyListScope.providersTabItems(
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (selected) Color.White else GlassColors.TextSecondary,
+                                    color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
@@ -2226,7 +2226,7 @@ private fun ProviderResourceCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = item.name,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -2329,7 +2329,7 @@ private fun LazyListScope.installedAddonsTabItems(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = addon.name.ifBlank { addon.id },
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -2431,7 +2431,7 @@ private fun LazyListScope.liveTvTabItems(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Live TV & IPTV Manager", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Live TV & IPTV Manager", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text("${state.iptvPlaylists.size} playlists • ${state.iptvChannelCount} active channels", color = GlassColors.AccentCyan, fontSize = 11.sp)
                     }
                 }
@@ -2448,7 +2448,7 @@ private fun LazyListScope.liveTvTabItems(
                             Icon(Icons.Filled.Refresh, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
                             Text(
                                 text = if (state.isRefreshingIptv) "Refreshing..." else "Refresh Channels",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -2474,7 +2474,7 @@ private fun LazyListScope.liveTvTabItems(
         var iptvAdult by remember { mutableStateOf(false) }
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Add IPTV Playlist", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Add IPTV Playlist", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "url" to "M3U URL",
@@ -2490,7 +2490,7 @@ private fun LazyListScope.liveTvTabItems(
                         ) {
                             Text(
                                 label,
-                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
@@ -2523,7 +2523,7 @@ private fun LazyListScope.liveTvTabItems(
                                 Icon(Icons.Filled.UploadFile, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = if (uploadedFileName.isBlank()) "Choose .m3u / .m3u8 File" else "Selected: $uploadedFileName (${uploadedRawContent.length} chars)",
-                                    color = Color.White,
+                                    color = GlassColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -2627,7 +2627,7 @@ private fun LazyListScope.liveTvTabItems(
         ) {
             Text(
                 "Configured IPTV Playlists (${state.iptvPlaylists.size})",
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f),
@@ -2656,7 +2656,7 @@ private fun LazyListScope.liveTvTabItems(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(pl.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
                             "${pl.type.uppercase()} • ${pl.url ?: pl.serverUrl ?: "Raw M3U"}",
                             color = GlassColors.TextTertiary,
@@ -2707,7 +2707,7 @@ private fun LazyListScope.liveTvTabItems(
                         ) {
                             Text(
                                 "Retry",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -2758,7 +2758,7 @@ private fun LazyListScope.cloudStreamTabItems(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Master CloudStream Engine", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Master CloudStream Engine", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(
                         text = if (state.csMasterEnabled) "Active (${state.loadedCs3Keys.size} .cs3 loaded)" else "Paused",
                         color = GlassColors.AccentCyan,
@@ -2816,7 +2816,7 @@ private fun LazyListScope.cloudStreamTabItems(
     if (reposExp) {
         // Preset Repos
         item(key = "cs_presets_header") {
-            Text("Preset BDIX & CloudStream Repos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Preset BDIX & CloudStream Repos", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
 
     items(PRESET_CLOUDSTREAM_REPOS, key = { "csp_${it.url}" }, contentType = { "preset_cs_repo" }) { preset ->
@@ -2828,7 +2828,7 @@ private fun LazyListScope.cloudStreamTabItems(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(preset.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(preset.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Box(
                         modifier = Modifier
                             .clip(PillShape)
@@ -2863,7 +2863,7 @@ private fun LazyListScope.cloudStreamTabItems(
     item(key = "cs_custom_repo_form") {
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Add Custom CloudStream Repo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Add Custom CloudStream Repo", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 GlassInputField(
                     value = csRepoUrl,
                     onValueChange = onCsRepoUrlChange,
@@ -2923,7 +2923,7 @@ private fun LazyListScope.cloudStreamTabItems(
         item(key = "cs_ftp_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Custom FTP / BDIX Directory Servers", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Custom FTP / BDIX Directory Servers", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "Scanned natively via Jsoup HTML parsing inside the app.",
                         color = GlassColors.TextTertiary,
@@ -2962,7 +2962,7 @@ private fun LazyListScope.cloudStreamTabItems(
                 ) {
                     Text(
                         text = serverUrl,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -2992,7 +2992,7 @@ private fun LazyListScope.cloudStreamTabItems(
         item(key = "cs_emby_card") {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Emby Media Servers (X-Emby-Token)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Emby Media Servers (X-Emby-Token)", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     GlassInputField(value = embyName, onValueChange = onEmbyNameChange, placeholder = "Server Name (e.g. Home Emby)")
                     GlassInputField(value = embyUrl, onValueChange = onEmbyUrlChange, placeholder = "https://emby.example.com")
                     GlassInputField(value = embyToken, onValueChange = onEmbyTokenChange, placeholder = "X-Emby-Token / API Key (optional if guest)")
@@ -3025,7 +3025,7 @@ private fun LazyListScope.cloudStreamTabItems(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(srv.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(srv.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(srv.serverUrl, color = GlassColors.TextTertiary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Switch(checked = srv.enabled, onCheckedChange = { viewModel.toggleEmbyServer(srv.id) })
@@ -3066,7 +3066,7 @@ private fun SettingsCloudStreamRepoAccordion(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(repo.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(repo.name, color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text("$activeCount / ${repo.plugins.size} extensions active", color = GlassColors.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Switch(checked = repo.enabled, onCheckedChange = { onToggleRepo() })
@@ -3089,7 +3089,7 @@ private fun SettingsCloudStreamRepoAccordion(
             ) {
                 Text(
                     if (isExpanded) "Hide Extensions" else "Manage Extensions (${repo.plugins.size})",
-                    color = Color.White,
+                    color = GlassColors.TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -3142,7 +3142,7 @@ private fun SettingsCloudStreamRepoAccordion(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(plugin.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(plugin.name, color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "${(plugin.language ?: "MULTI").uppercase()} • ${if (plugin.enabled) "ON" else "OFF"}",
                                     color = if (plugin.enabled) GlassColors.TextTertiary else GlassColors.Rose,
@@ -3205,7 +3205,7 @@ private fun LazyListScope.homeCatalogTabItems(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Home Catalog Sections", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Home Catalog Sections", color = GlassColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
                             "${state.enabledSectionKeys.size} active / ${state.allCatalogs.size} total catalogs",
                             color = GlassColors.AccentCyan,
@@ -3217,7 +3217,7 @@ private fun LazyListScope.homeCatalogTabItems(
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassPillButton(onClick = { viewModel.expandAllCatalogGroups() }) {
-                        Text("Expand All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                        Text("Expand All", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                     }
                     GlassPillButton(onClick = { viewModel.collapseAllCatalogGroups() }) {
                         Text("Collapse All", color = GlassColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
@@ -3251,7 +3251,7 @@ private fun LazyListScope.homeCatalogTabItems(
                         ) {
                             Text(
                                 label,
-                                color = if (selected) Color.White else GlassColors.TextSecondary,
+                                color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
@@ -3293,7 +3293,7 @@ private fun LazyListScope.homeCatalogTabItems(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(groupName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(groupName, color = GlassColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "$activeInGroup / ${groupCatalogs.size} catalogs active",
                                 color = GlassColors.AccentCyan,
@@ -3338,7 +3338,7 @@ private fun LazyListScope.homeCatalogTabItems(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(cat.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(cat.name, color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${cat.type.uppercase()} • ${cat.addonName ?: cat.addonId.orEmpty()}",
                                     color = GlassColors.TextTertiary,
