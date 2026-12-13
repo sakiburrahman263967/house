@@ -2,41 +2,25 @@ package com.sakib.mymoviehouse.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-/**
- * Light white theme palette.
- * Soft white background with very light grey surfaces and dark text.
- * Accent colors stay the same so CTAs keep their identity.
- */
 object GlassColors {
-    // Background / surface — soft white
-    val Background = Color(0xFFF7F7F8)
-    val Surface = Color(0xFFFFFFFF)
+    val Background = Color(0xB308090B)
+    val Surface = Color(0xF014161B)
+    val SurfaceVariant = Color(0xF01A1C21)
+    val CardFill = SurfaceVariant
 
-    // Card / surface fill — very light grey
-    val SurfaceVariant = Color(0xFFECECEE)
-    val CardFill = Color(0xFFECECEE)
+    val Primary = Color(0xFFF2F3F5)
+    val PrimaryContainer = Color(0xFF292C32)
+    val Secondary = Color(0xFFB8BBC2)
+    val SecondaryContainer = Color(0xFF24262B)
 
-    // Primary — dark grey for text/icons on light
-    val Primary = Color(0xFF1A1A1A)
-    val PrimaryContainer = Color(0xFFE4E4E7)
+    val TextPrimary = Color(0xFFF5F5F6)
+    val TextSecondary = Color(0xFFCACCD1)
+    val TextTertiary = Color(0xFF9A9DA5)
 
-    // Secondary — medium grey
-    val Secondary = Color(0xFF52525B)
-    val SecondaryContainer = Color(0xFFE4E4E7)
-
-    // Text — dark at various opacities
-    val TextPrimary = Color(0xFF111113)
-    val TextSecondary = Color(0xFF111113).copy(alpha = 0.70f)
-    val TextTertiary = Color(0xFF111113).copy(alpha = 0.45f)
-
-    // Floating bottom bar
-    val FloatingBar = Color(0xFFFFFFFF)
-
-    // Accent — used very rarely (play / CTA only)
+    val FloatingBar = Color(0xF0121419)
     val Accent = Color(0xFF3B82F6)
     val AccentHover = Color(0xFF60A5FA)
 
-    // Deprecated aliases kept for call sites that still reference old names.
     val BackgroundTop = Background
     val BackgroundMid = Background
     val BackgroundBottom = Background
@@ -45,16 +29,16 @@ object GlassColors {
     val OrbCyan = Color.Transparent
     val OrbIndigo = Color.Transparent
 
-    val GlassFill = SurfaceVariant
-    val GlassFillStrong = SurfaceVariant
-    val GlassFillElevated = SurfaceVariant
-    val GlassBorder = Color(0xFF111113).copy(alpha = 0.10f)
-    val GlassBorderBright = Color(0xFF111113).copy(alpha = 0.14f)
-    val GlassHighlight = Color.White.copy(alpha = 0.10f)
+    val GlassFill = Color(0xCC17191E)
+    val GlassFillStrong = Color(0xE61A1C21)
+    val GlassFillElevated = Color(0xF01D2026)
+    val GlassBorder = Color(0xFFBFC3CC).copy(alpha = 0.22f)
+    val GlassBorderBright = Color(0xFFDDE0E6).copy(alpha = 0.36f)
+    val GlassHighlight = Color.White.copy(alpha = 0.08f)
     val GlassBottomRim = Color.Transparent
-    val Shadow = Color.Transparent
+    val Shadow = Color.Black.copy(alpha = 0.34f)
 
-    val AccentCyan = Accent
+    val AccentCyan = Color(0xFFCBD0D8)
     val Gold = Color(0xFFFBBF24)
     val Emerald = Color(0xFF34D399)
     val Rose = Color(0xFFFB7185)

@@ -73,7 +73,7 @@ fun CleanEmbedWebView(
     onProgressChanged: ((Int) -> Unit)? = null,
     onLoadingStateChanged: ((Boolean) -> Unit)? = null,
     onDirectMediaCaptured: ((mediaUrl: String, mediaHeaders: Map<String, String>) -> Unit)? = null,
-    lightTheme: Boolean = true,
+    lightTheme: Boolean = false,
 ) {
     val palette = PlayerDesignTokens.palette(lightTheme)
     val context = LocalContext.current
