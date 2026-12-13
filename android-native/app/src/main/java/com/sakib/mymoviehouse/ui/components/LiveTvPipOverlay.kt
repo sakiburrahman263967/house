@@ -76,10 +76,7 @@ import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import com.sakib.mymoviehouse.viewmodel.detectLiveCategory
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.util.VLCVideoLayout
+import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 import kotlin.math.roundToInt
 
 data class LivePipSession(
@@ -113,11 +110,11 @@ fun LiveTvPipOverlay(
     var isPlaying by remember(channel.url, reloadNonce) { mutableStateOf(true) }
     var streamError by remember(channel.url, reloadNonce) { mutableStateOf<String?>(null) }
 
-    // Unified LibVLC engine (single player for PiP + expanded inline).
+    // Unified MPV engine (single player for PiP + expanded inline).
     // Guarded: a blank/unsupported URL (e.g. from a stale cached channel) or a
     // failed native init must never crash the app — the overlay shows its
     // error state instead.
-    val vlcSession = remember(context, channel.url, channel.headers, reloadNonce) {
+    val mpvPlayer = remember(context, channel.url, channel.headers, reloadNonce) {
         val safeUrl = runCatching { channel.url }.getOrNull().orEmpty().trim()
         val safeHeaders = runCatching { channel.headers }.getOrNull() ?: emptyMap()
         val lowerUrl = safeUrl.lowercase()
@@ -136,65 +133,46 @@ fun LiveTvPipOverlay(
                     "--no-drop-late-frames",
                     "--no-skip-frames",
                 )
-                val libVlc = LibVLC(context, options)
-                val player = MediaPlayer(libVlc)
-                val media = Media(libVlc, android.net.Uri.parse(safeUrl)).apply {
-                    setHWDecoderEnabled(true, false)
-                    addOption(":network-caching=2500")
-                    (safeHeaders["User-Agent"] ?: safeHeaders["user-agent"]
-                        ?: "MyMovieHouse-LiveTV/2.0 (LibVLC)").let { addOption(":http-user-agent=$it") }
-                    (safeHeaders["Referer"] ?: safeHeaders["referer"])?.let {
-                        addOption(":http-referrer=$it")
-                    }
-                    safeHeaders.forEach { (k, v) ->
-                        if (!k.equals("User-Agent", true) && !k.equals("Referer", true)) {
-                            addOption(":http-header=$k: $v")
-                        }
-                    }
-                }
-                player.media = media
-                media.release()
-                libVlc to player
+                MpvPlayerWrapper.create(context, options.toList())
             }.getOrNull()
         }
     }
-    val vlcPlayer = vlcSession?.second
     val effectiveStreamError = streamError
-        ?: if (vlcSession == null) "Invalid or unsupported stream URL" else null
+        ?: if (mpvPlayer == null) "Invalid or unsupported stream URL" else null
 
     LaunchedEffect(channel.url, channel.headers, reloadNonce) {
         isBuffering = true
         streamError = null
     }
 
-    LaunchedEffect(session.isMuted, vlcPlayer) {
-        runCatching { vlcPlayer?.setVolume(if (session.isMuted) 0 else 100) }
+    LaunchedEffect(session.isMuted, mpvPlayer) {
+        runCatching { mpvPlayer?.volume = if (session.isMuted) 0 else 100 }
     }
 
-    DisposableEffect(vlcSession) {
-        val (libVlc, mp) = vlcSession ?: return@DisposableEffect onDispose { }
-        mp.setEventListener { event ->
+    DisposableEffect(mpvPlayer) {
+        val mp = mpvPlayer ?: return@DisposableEffect onDispose { }
+        mp.onEvent = { event ->
             when (event.type) {
-                MediaPlayer.Event.Opening -> {
+                "Opening" -> {
                     isBuffering = true
                 }
-                MediaPlayer.Event.Buffering -> {
-                    isBuffering = event.buffering < 99f
+                "Buffering" -> {
+                    isBuffering = (event.value as? Float ?: 0f) < 99f
                 }
-                MediaPlayer.Event.Playing -> {
+                "Playing" -> {
                     isBuffering = false
                     isPlaying = true
                     streamError = null
-                    runCatching { mp.setVolume(if (session.isMuted) 0 else 100) }
+                    runCatching { mp.volume = if (session.isMuted) 0 else 100 }
                 }
-                MediaPlayer.Event.Paused -> {
+                "Paused" -> {
                     isPlaying = false
                 }
-                MediaPlayer.Event.EndReached -> {
+                "EndReached" -> {
                     isPlaying = false
                     isBuffering = false
                 }
-                MediaPlayer.Event.EncounteredError -> {
+                "Error" -> {
                     isBuffering = false
                     isPlaying = false
                     streamError = "Live stream format error"
@@ -203,16 +181,15 @@ fun LiveTvPipOverlay(
         }
         mp.play()
         onDispose {
-            mp.setEventListener(null)
+            mp.onEvent = null
             runCatching { mp.stop() }
             runCatching { mp.detachViews() }
             runCatching { mp.release() }
-            runCatching { libVlc.release() }
         }
     }
 
     val togglePlayPause: () -> Unit = {
-        val player = vlcPlayer
+        val player = mpvPlayer
         if (player == null) {
             reloadNonce++
         } else if (runCatching { player.isPlaying }.getOrDefault(false)) {
@@ -233,7 +210,7 @@ fun LiveTvPipOverlay(
         ExpandedLiveInlineOverlay(
             session = session,
             channel = channel,
-            vlcPlayer = vlcPlayer,
+            mpvPlayer = mpvPlayer,
             isBuffering = isBuffering && effectiveStreamError == null,
             isPlaying = isPlaying,
             streamError = effectiveStreamError,
@@ -361,19 +338,19 @@ fun LiveTvPipOverlay(
                         .aspectRatio(16f / 9f)
                         .background(Color.Black),
                 ) {
-                    if (vlcPlayer != null) {
+                    if (mpvPlayer != null) {
                         AndroidView(
                             factory = { ctx ->
-                                VLCVideoLayout(ctx).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    )
-                                    runCatching { vlcPlayer.attachViews(this, null, true, true) }
-                                }
+                                val surface = android.view.SurfaceView(ctx)
+                                surface.layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                mpvPlayer.setVideoSurface(surface)
+                                surface
                             },
                             update = { layout ->
-                                runCatching { vlcPlayer.attachViews(layout, null, true, true) }
+                                mpvPlayer.setVideoSurface(layout)
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -508,7 +485,7 @@ fun LiveTvPipOverlay(
 private fun ExpandedLiveInlineOverlay(
     session: LivePipSession,
     channel: IptvChannel,
-    vlcPlayer: MediaPlayer?,
+    mpvPlayer: MpvPlayerWrapper?,
     isBuffering: Boolean,
     isPlaying: Boolean,
     streamError: String?,
@@ -612,18 +589,20 @@ private fun ExpandedLiveInlineOverlay(
                 .background(Color.Black)
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp)),
         ) {
-            if (vlcPlayer != null) {
+            if (mpvPlayer != null) {
                 AndroidView(
                     factory = { ctx ->
-                        VLCVideoLayout(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                            runCatching { vlcPlayer.attachViews(this, null, true, true) }
-                        }
+                        val surface = android.view.SurfaceView(ctx)
+                        surface.layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        mpvPlayer.setVideoSurface(surface)
+                        surface
                     },
-                    update = { layout -> runCatching { vlcPlayer.attachViews(layout, null, true, true) } },
+                    update = { layout ->
+                        mpvPlayer.setVideoSurface(layout)
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -671,7 +650,7 @@ private fun ExpandedLiveInlineOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Filled.Fullscreen, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Open Fullscreen VLC", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Open Fullscreen MPV", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

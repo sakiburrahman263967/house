@@ -22,10 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sakib.mymoviehouse.util.AppLogger
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.util.VLCVideoLayout
+import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 
 /**
  * Inline hero backdrop trailer player:
@@ -57,28 +54,19 @@ fun YouTubeTrailerBackdrop(
     val currentOnErrorCode by rememberUpdatedState(onErrorCode)
 
     if (!directUrl.isNullOrBlank()) {
-        val vlcSession = remember(directUrl) {
-            val libVlc = LibVLC(context, arrayListOf("--aout=opensles", "--network-caching=1500"))
-            val player = MediaPlayer(libVlc)
-            val media = Media(libVlc, android.net.Uri.parse(directUrl)).apply {
-                setHWDecoderEnabled(true, false)
-                addOption(":network-caching=1500")
-            }
-            player.media = media
-            media.release()
-            libVlc to player
+        val mpvPlayer = remember(directUrl) {
+            MpvPlayerWrapper.create(context, listOf("--aout=opensles", "--network-caching=1500"))
         }
-        val vlcPlayer = vlcSession.second
 
-        LaunchedEffect(vlcPlayer, isMuted, isActive) {
+        LaunchedEffect(mpvPlayer, isMuted, isActive) {
             AppLogger.trailer("Direct trailer state update muted=$isMuted active=$isActive host=${AppLogger.maskUrl(directUrl)}")
-            runCatching { vlcPlayer.setVolume(if (isMuted) 0 else 100) }
+            runCatching { mpvPlayer?.volume = if (isMuted) 0 else 100 }
             if (isActive) {
-                if (!vlcPlayer.isPlaying) vlcPlayer.play()
+                if (!mpvPlayer?.isPlaying == true) mpvPlayer?.play()
             } else {
-                vlcPlayer.pause()
+                mpvPlayer?.pause()
             }
-            if (vlcPlayer.isPlaying) {
+            if (mpvPlayer?.isPlaying == true) {
                 currentOnStatusUpdate?.invoke(
                     when {
                         !isActive -> "paused"
@@ -89,48 +77,47 @@ fun YouTubeTrailerBackdrop(
             }
         }
 
-        DisposableEffect(vlcSession) {
-            val (libVlc, mp) = vlcSession
-            mp.setEventListener { event ->
+        DisposableEffect(mpvPlayer) {
+            val mp = mpvPlayer
+            mp?.onEvent = { event ->
                 when (event.type) {
-                    MediaPlayer.Event.Playing -> {
+                    "Playing" -> {
                         AppLogger.trailer("Direct trailer PLAYING muted=$isMuted")
                         currentOnStatusUpdate?.invoke(if (isMuted) "playing/muted" else "playing/unmuted")
                     }
-                    MediaPlayer.Event.EndReached -> {
+                    "EndReached" -> {
                         AppLogger.trailer("Direct trailer ENDED")
                         currentOnStatusUpdate?.invoke("ended")
                         currentOnEnded()
                     }
-                    MediaPlayer.Event.EncounteredError -> {
-                        AppLogger.trailerError("Direct trailer LibVLC error", null)
-                        currentOnErrorCode?.invoke(-1, "libvlc_error")
+                    "Error" -> {
+                        AppLogger.trailerError("Direct trailer MPV error", null)
+                        currentOnErrorCode?.invoke(-1, "mpv_error")
                         currentOnFailed()
                     }
                 }
             }
-            if (isActive) mp.play()
+            if (isActive) mp?.play()
             onDispose {
-                mp.setEventListener(null)
-                runCatching { mp.stop() }
-                runCatching { mp.detachViews() }
-                runCatching { mp.release() }
-                runCatching { libVlc.release() }
+                mp?.onEvent = null
+                runCatching { mp?.stop() }
+                runCatching { mp?.detachViews() }
+                runCatching { mp?.release() }
             }
         }
 
         AndroidView(
             factory = { ctx ->
-                VLCVideoLayout(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    vlcPlayer.attachViews(this, null, true, true)
-                }
+                val surface = android.view.SurfaceView(ctx)
+                surface.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                mpvPlayer?.setVideoSurface(surface)
+                surface
             },
             update = { layout ->
-                vlcPlayer.attachViews(layout, null, true, true)
+                mpvPlayer?.setVideoSurface(layout)
             },
             modifier = modifier,
         )

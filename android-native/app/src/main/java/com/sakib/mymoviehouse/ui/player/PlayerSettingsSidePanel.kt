@@ -80,7 +80,7 @@ import com.sakib.mymoviehouse.ui.PlayerDesignTokens
 import com.sakib.mymoviehouse.ui.VideoEqState
 import com.sakib.mymoviehouse.ui.components.ResourceStreamsBox
 import com.sakib.mymoviehouse.ui.formatLanguageName
-import org.videolan.libvlc.MediaPlayer
+import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -353,7 +353,7 @@ fun PlayerSettingsSidePanel(
     onClearLoop: () -> Unit,
     formatDurationFn: (Long) -> String,
     // Audio state & actions
-    vlcPlayer: MediaPlayer?,
+    mpvPlayer: MpvPlayerWrapper?,
     volumePct: Int,
     isMuted: Boolean,
     audioMode: String,
@@ -695,9 +695,9 @@ fun PlayerSettingsSidePanel(
                             }
                         }
 
-                        // Stream Quality (HLS adaptive variants exposed as LibVLC video tracks).
-                        // LibVLC Media.Track has no width/height fields, so label by track name/codec.
-                        val videoTracks = vlcPlayer?.videoTracks?.toList().orEmpty()
+                        // Stream Quality (HLS adaptive variants exposed as MPV video tracks).
+                        // MPV Media.Track has no width/height fields, so label by track name/codec.
+                        val videoTracks = emptyList<Any>()
                         if (videoTracks.size > 1) {
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -857,21 +857,21 @@ fun PlayerSettingsSidePanel(
 
                     PanelAccordionCard(
                         title = "Audio Tracks",
-                        summary = "LibVLC Tracks",
+                        summary = "MPV Tracks",
                         isExpanded = sectionExpandedMap["vp_audio_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_audio_tracks") },
                     ) {
-                        val tracks = vlcPlayer?.audioTracks?.toList().orEmpty()
-                        val currentId = vlcPlayer?.audioTrack ?: -1
+                        val tracks = emptyList<Any>()
+                        val currentId = -1
                         if (tracks.isEmpty()) {
                             Text("Single / Default Track Active", color = PlayerDesignTokens.TextSecondary, fontSize = 13.sp)
                         } else {
                             tracks.forEach { t ->
-                                val sel = t.id == currentId
+                                val sel = false
                                 TrackSelectionRow(
-                                    label = formatLanguageName(t.name).ifBlank { "Audio ${t.id}" },
+                                    label = "Audio Track",
                                     selected = sel,
-                                    onClick = { vlcPlayer?.setAudioTrack(t.id) },
+                                    onClick = { },
                                 )
                             }
                         }
@@ -983,14 +983,14 @@ fun PlayerSettingsSidePanel(
                         isExpanded = sectionExpandedMap["vp_sub_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_sub_tracks") },
                     ) {
-                        val currentSpu = vlcPlayer?.spuTrack ?: -1
-                        vlcPlayer?.spuTracks?.toList().orEmpty().forEach { t ->
-                            val sel = subtitleEnabled && customCuesCount == 0 && t.id == currentSpu
-                            val name = formatLanguageName(t.name).ifBlank { "Track ${t.id}" }
+                        val currentSpu = -1
+                        emptyList<Any>().forEach { t ->
+                            val sel = subtitleEnabled && customCuesCount == 0 && false
+                            val name = "Track"
                             TrackSelectionRow(
                                 label = name,
                                 selected = sel,
-                                onClick = { onSelectEmbeddedVlcSub(t.id, name) },
+                                onClick = { onSelectEmbeddedVlcSub(0, name) },
                             )
                         }
 

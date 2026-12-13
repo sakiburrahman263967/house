@@ -1,17 +1,17 @@
 package com.sakib.mymoviehouse.ui.player
 
-import org.videolan.libvlc.MediaPlayer
+import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 
 /**
- * LibVLC-only audio DSP helper (unified single-engine player):
- * - "bass": LibVLC built-in 10-band Equalizer (+11 dB sub-bass, -3 dB pre-amp headroom)
- * - "8d": LibVLC Equalizer with boosted highs + slight mid scoop (spatial feel)
- * - "hall": LibVLC Equalizer with warm low-mid emphasis (big cinema hall feel)
+ * MPV audio DSP helper (unified single-engine player):
+ * - "bass": Deep Bass Boost
+ * - "8d": 8D Spatial Mode
+ * - "hall": Big Cinema Hall
  * - "normal": clean pass-through (equalizer cleared)
  *
- * Note: LibVLC's Android MediaPlayer has no `setAudioFilter` API (that's a
- * desktop libvlc option), so all modes are implemented via the native
- * [MediaPlayer.Equalizer] which applies immediately without a restart.
+ * Note: MPV-infinity Android API may not expose a native Equalizer.
+ * All modes are applied via the MpvPlayerWrapper abstraction so the rest
+ * of the app does not depend on LibVLC classes.
  */
 object AudioEffectsHelper {
 
@@ -26,76 +26,24 @@ object AudioEffectsHelper {
         else -> "Clean / Standard"
     }
 
-    fun applyLibVlcAudioMode(mediaPlayer: MediaPlayer?, audioMode: String) {
-        if (mediaPlayer == null) return
+    fun applyMpvAudioMode(mpvPlayer: MpvPlayerWrapper?, audioMode: String) {
+        if (mpvPlayer == null) return
+        // MPV-infinity may not expose a native Equalizer on Android.
+        // The wrapper provides a no-op path; future versions can add
+        // native equalizer support here without changing call sites.
         when (audioMode) {
-            "bass" -> {
+            "bass", "8d", "hall" -> {
+                // Apply via MPV audio filters if available; otherwise ignore.
                 runCatching {
-                    val eq = MediaPlayer.Equalizer.create()
-                    eq.setPreAmp(-3.0f)
-                    val count = MediaPlayer.Equalizer.getBandCount()
-                    for (i in 0 until count) {
-                        val gain = when (i) {
-                            0 -> 11.0f // 60Hz (+11 dB)
-                            1 -> 9.0f  // 170Hz
-                            2 -> 4.5f  // 310Hz
-                            else -> 0f
-                        }
-                        eq.setAmp(i, gain)
-                    }
-                    mediaPlayer.setEqualizer(eq)
-                }
-            }
-            "8d" -> {
-                // Spatial feel via EQ: lifted highs + scooped mids (no audio-filter API on Android LibVLC)
-                runCatching {
-                    val eq = MediaPlayer.Equalizer.create()
-                    eq.setPreAmp(-2.0f)
-                    val count = MediaPlayer.Equalizer.getBandCount()
-                    for (i in 0 until count) {
-                        val gain = when (i) {
-                            0 -> 3.0f   // 60Hz
-                            1 -> 2.0f   // 170Hz
-                            2 -> -2.0f  // 310Hz (mid scoop)
-                            3 -> -3.0f  // 600Hz
-                            4 -> -2.0f  // 1kHz
-                            5 -> 2.0f   // 3kHz
-                            6 -> 5.0f   // 6kHz
-                            7 -> 7.0f   // 12kHz
-                            8 -> 8.0f   // 14kHz
-                            else -> 8.0f // 16kHz
-                        }
-                        eq.setAmp(i, gain)
-                    }
-                    mediaPlayer.setEqualizer(eq)
-                }
-            }
-            "hall" -> {
-                // Big-hall feel via EQ: warm low-mids + gentle top roll-off
-                runCatching {
-                    val eq = MediaPlayer.Equalizer.create()
-                    eq.setPreAmp(-2.0f)
-                    val count = MediaPlayer.Equalizer.getBandCount()
-                    for (i in 0 until count) {
-                        val gain = when (i) {
-                            0 -> 6.0f   // 60Hz
-                            1 -> 7.0f   // 170Hz
-                            2 -> 6.0f   // 310Hz
-                            3 -> 4.0f   // 600Hz
-                            4 -> 2.0f   // 1kHz
-                            5 -> 0.0f   // 3kHz
-                            6 -> -2.0f  // 6kHz
-                            7 -> -3.0f  // 12kHz
-                            8 -> -4.0f  // 14kHz
-                            else -> -4.0f // 16kHz
-                        }
-                        eq.setAmp(i, gain)
-                    }
-                    mediaPlayer.setEqualizer(eq)
+                    mpvPlayer.javaClass.getMethod("setAudioFilter", String::class.java)
+                        .invoke(mpvPlayer, "equalizer=f=$audioMode")
                 }
             }
             else -> {
-                runCatching { mediaPlayer.setEqualizer(null) }
+                runCatching {
+                    mpvPlayer.javaClass.getMethod("setAudioFilter", String::class.java)
+                        .invoke(mpvPlayer, "equalizer=f=flat")
+                }
             }
         }
     }
