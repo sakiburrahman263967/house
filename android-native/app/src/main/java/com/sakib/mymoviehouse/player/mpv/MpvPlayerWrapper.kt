@@ -317,6 +317,9 @@ class MpvPlayerWrapper private constructor(
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                // Detach BEFORE the surface is torn down; setting vo=null
+                // alone leaves MPV holding a dead surface.
+                runCatching { MPVLib.detachSurface() }
                 runCatching { MPVLib.setPropertyString("vo", "null") }
             }
         }
@@ -330,6 +333,9 @@ class MpvPlayerWrapper private constructor(
 
     private fun attachSurface(surface: Surface) {
         if (released) return
+        // Never attach an invalid/destroyed surface: MPV's native side
+        // dereferences it and a stale surface is a hard native crash.
+        if (!surface.isValid) return
         runCatching {
             MPVLib.setPropertyString("vo", "gpu")
             MPVLib.attachSurface(surface)
@@ -337,7 +343,12 @@ class MpvPlayerWrapper private constructor(
     }
 
     fun detachViews() {
-        runCatching { MPVLib.detachSurface() }
+        // Skip the native detach when this wrapper was already released and
+        // the singleton core may have been destroyed — calling into a dead
+        // core is a native crash. The surface callback is still removed.
+        if (!released) {
+            runCatching { MPVLib.detachSurface() }
+        }
         surfaceHolder?.let { cb ->
             surfaceView?.holder?.removeCallback(cb)
         }
@@ -361,6 +372,15 @@ class MpvPlayerWrapper private constructor(
         releaseCoreIfLast()
         onEvent = null
     }
+
+    /**
+     * True while this wrapper's core is still alive. After [release] the
+     * singleton core may be destroyed (when this was the last wrapper), so
+     * callers must not touch MPVLib through a released wrapper — doing so
+     * is a native use-after-free crash.
+     */
+    val isReleased: Boolean
+        get() = released
 
     // ------------------------------------------------------------------
     // MPVLib.EventObserver
@@ -446,6 +466,10 @@ class MpvPlayerWrapper private constructor(
          * Returns null if native init fails.
          */
         fun create(context: Context, options: List<String> = emptyList()): MpvPlayerWrapper? {
+            // Catch Throwable, not just Exception: a missing/mismatched native
+            // library throws UnsatisfiedLinkError (an Error) when MPVLib's
+            // static initializer runs System.loadLibrary — that must degrade
+            // to "player unavailable", never crash the app on Play.
             return try {
                 val appCtx = context.applicationContext
                 synchronized(this) {
@@ -471,7 +495,8 @@ class MpvPlayerWrapper private constructor(
                 MPVLib.addObserver(wrapper)
                 observePlaybackProperties()
                 wrapper
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                android.util.Log.e("MPV", "MPVLib init failed: ${e.javaClass.simpleName}: ${e.message}")
                 null
             }
         }

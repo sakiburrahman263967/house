@@ -76,6 +76,10 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+            // MPV's native core (libmpv) is large and must be extracted to
+            // disk before dlopen; legacy packaging above already extracts,
+            // this keeps every ABI's .so files from being compressed away.
+            keepDebugSymbols += listOf("**/libmpv.so", "**/libplayer.so", "**/libmpv*.so")
             pickFirsts += listOf("**/libc++_shared.so")
         }
     }

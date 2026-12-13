@@ -555,7 +555,9 @@ fun VideoPlayerScreen(
         )
 
         val newPlayer = MpvPlayerWrapper.create(context, options.toList()) ?: run {
-            playbackError = "MPV player could not be initialized"
+            // Native lib missing/mismatched (wrong ABI split) or init failed:
+            // show the real reason instead of a black screen / crash.
+            playbackError = "MPV player could not be initialized (native library failed to load — check logcat tag MPV)"
             isBuffering = false
             isPlaying = false
             return@LaunchedEffect
@@ -1243,6 +1245,9 @@ fun VideoPlayerScreen(
         val player = mpvPlayer
         if (player != null) {
             onDispose {
+                // Read position/duration BEFORE release: after release() the
+                // singleton core may be destroyed and property reads are
+                // guarded to -1, which would wipe saved progress.
                 val curPos = player.currentPositionMs.coerceAtLeast(positionMs)
                 val curDur = player.durationMs.coerceAtLeast(durationMs)
                 saveVodProgressIfEligible(
@@ -1260,6 +1265,9 @@ fun VideoPlayerScreen(
                     positionMs = curPos,
                     durationMs = curDur,
                 )
+                // detachViews() must run while the core is still alive;
+                // release() destroys the singleton core when this is the
+                // last wrapper, after which native calls crash.
                 player.detachViews()
                 player.release()
             }
@@ -1270,9 +1278,11 @@ fun VideoPlayerScreen(
 
     // HW decoder watchdog (fixes black screen by falling back to software decoding)
     LaunchedEffect(mpvPlayer, hwDecoderEnabled) {
-        if (mpvPlayer != null && hwDecoderEnabled) {
-            val mp = mpvPlayer!!
+        val mp = mpvPlayer
+        if (mp != null && hwDecoderEnabled) {
             delay(3000L)
+            // Player may have been released/replaced during the delay.
+            if (mp.isReleased || mpvPlayer !== mp) return@LaunchedEffect
             val videoWidth = mp.videoWidth
             val isZeroSizeOrNoFrame = (videoWidth <= 0 || !videoFrameRendered || voutRenderCount <= 0)
             if (isZeroSizeOrNoFrame && (mp.isPlaying || isBuffering)) {

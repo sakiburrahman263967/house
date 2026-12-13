@@ -4,9 +4,11 @@ import android.content.Context
 import `is`.xyz.mpv.MPVLib
 
 object MpvProbe {
-    fun create(appctx: Context) = MPVLib.create(appctx)
+    // Catch Throwable: a missing native lib throws UnsatisfiedLinkError
+    // (an Error, not Exception) from MPVLib's static initializer.
+    fun create(appctx: Context) = runCatching { MPVLib.create(appctx) }
 
-    fun init() = MPVLib.init()
+    fun init() = runCatching { MPVLib.init() }
 
-    fun destroy() = MPVLib.destroy()
+    fun destroy() = runCatching { MPVLib.destroy() }
 }

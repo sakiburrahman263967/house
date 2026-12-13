@@ -195,6 +195,8 @@ fun LiveTvPipOverlay(
         onDispose {
             mp.onEvent = null
             runCatching { mp.stop() }
+            // detachViews() before release(): release() may destroy the
+            // singleton MPV core, after which native calls crash.
             runCatching { mp.detachViews() }
             runCatching { mp.release() }
         }
