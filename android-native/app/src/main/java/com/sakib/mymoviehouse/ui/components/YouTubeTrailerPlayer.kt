@@ -112,6 +112,7 @@ fun YouTubeTrailerBackdrop(
                 runCatching { mp?.stop() }
                 // detachViews() before release(): release() may destroy the
                 // singleton MPV core, after which native calls crash.
+                // release() itself detaches first, so this is belt-and-braces.
                 runCatching { mp?.detachViews() }
                 runCatching { mp?.release() }
             }

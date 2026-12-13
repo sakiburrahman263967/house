@@ -33,6 +33,12 @@ class MpvPlayerWrapper private constructor(
     private var surfaceView: SurfaceView? = null
     private var surfaceHolder: SurfaceHolder.Callback? = null
 
+    /** A load requested before any surface was attached; fired on attach. */
+    private data class PendingLoad(val url: String, val headers: Map<String, String>)
+
+    @Volatile
+    private var pendingLoad: PendingLoad? = null
+
     // ------------------------------------------------------------------
     // Properties (backed by MPVLib)
     // ------------------------------------------------------------------
@@ -131,7 +137,8 @@ class MpvPlayerWrapper private constructor(
     fun seekToMs(positionMs: Long) {
         if (released) return
         runCatching {
-            MPVLib.command("seek ${(positionMs / 1000.0)} absolute")
+            // MPVLib.command is varargs: each argument is one command token.
+            MPVLib.command("seek", (positionMs / 1000.0).toString(), "absolute")
         }
     }
 
@@ -139,7 +146,7 @@ class MpvPlayerWrapper private constructor(
     fun seekByMs(deltaMs: Long) {
         if (released) return
         runCatching {
-            MPVLib.command("seek ${(deltaMs / 1000.0)} relative")
+            MPVLib.command("seek", (deltaMs / 1000.0).toString(), "relative")
         }
     }
 
@@ -154,6 +161,17 @@ class MpvPlayerWrapper private constructor(
     fun load(uri: Uri, headers: Map<String, String> = emptyMap()) {
         if (released) return
         val url = uri.toString()
+        // MPV needs a surface before it can render; if none is attached yet
+        // (Compose AndroidView factory runs after this LaunchedEffect),
+        // remember the load and fire it from attachSurface().
+        if (surfaceView == null) {
+            pendingLoad = PendingLoad(url, headers)
+            return
+        }
+        doLoad(url, headers)
+    }
+
+    private fun doLoad(url: String, headers: Map<String, String>) {
         runCatching {
             val ua = headers["User-Agent"] ?: headers["user-agent"]
             if (!ua.isNullOrBlank()) {
@@ -167,7 +185,12 @@ class MpvPlayerWrapper private constructor(
             if (!cookie.isNullOrBlank()) {
                 MPVLib.setPropertyString("http-header-fields", "Cookie: $cookie")
             }
-            MPVLib.command("loadfile \"${url.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+            // MPVLib.command is varargs — one token per argument. Passing a
+            // single "loadfile \"url\"" string is parsed as one command name
+            // and silently does nothing (black screen, no error).
+            MPVLib.command("loadfile", url)
+        }.onFailure {
+            android.util.Log.e("MPV", "loadfile failed: ${it.javaClass.simpleName}: ${it.message}")
         }
     }
 
@@ -175,7 +198,7 @@ class MpvPlayerWrapper private constructor(
     fun loadFromFd(fd: ParcelFileDescriptor) {
         if (released) return
         runCatching {
-            MPVLib.command("loadfile fd://${fd.fd}")
+            MPVLib.command("loadfile", "fd://${fd.fd}")
         }
     }
 
@@ -183,8 +206,7 @@ class MpvPlayerWrapper private constructor(
     fun addSubtitle(uri: Uri) {
         if (released) return
         runCatching {
-            val url = uri.toString().replace("\\", "\\\\").replace("\"", "\\\"")
-            MPVLib.command("sub-add \"$url\"")
+            MPVLib.command("sub-add", uri.toString())
         }
     }
 
@@ -340,6 +362,12 @@ class MpvPlayerWrapper private constructor(
             MPVLib.setPropertyString("vo", "gpu")
             MPVLib.attachSurface(surface)
         }
+        // Fire a load that arrived before the surface existed.
+        val pending = pendingLoad
+        if (pending != null) {
+            pendingLoad = null
+            doLoad(pending.url, pending.headers)
+        }
     }
 
     fun detachViews() {
@@ -362,9 +390,13 @@ class MpvPlayerWrapper private constructor(
 
     fun release() {
         if (released) return
-        released = true
-        runCatching { MPVLib.removeObserver(this) }
+        // Detach the surface BEFORE flipping `released`: detachViews()
+        // skips the native detach once released is true, which would leave
+        // MPV holding a surface that is about to be destroyed.
         detachViews()
+        released = true
+        pendingLoad = null
+        runCatching { MPVLib.removeObserver(this) }
         runCatching { MPVLib.command("stop") }
         // MPVLib is a process-wide singleton core: only destroy it when the
         // last live wrapper is released, otherwise other players (PiP,
@@ -387,10 +419,14 @@ class MpvPlayerWrapper private constructor(
     // ------------------------------------------------------------------
 
     override fun event(eventId: Int, data: `is`.xyz.mpv.MPVNode) {
+        // mpv_event_id: 2=START_FILE, 7=END_FILE, 8=FILE_LOADED,
+        // 11=PLAYBACK_RESTART, 21=PAUSE. (Old mapping had 8/21 as Playing
+        // and 11 as Paused — both wrong, so "Playing" never fired reliably.)
         val mapped = when (eventId) {
-            8, 21 -> MpvEvent("Playing")
+            2 -> MpvEvent("Opening")
+            8, 11 -> MpvEvent("Playing")
+            21 -> MpvEvent("Paused")
             7 -> MpvEvent("EndReached")
-            11 -> MpvEvent("Paused")
             else -> null
         } ?: return
         dispatch(mapped)
@@ -415,6 +451,8 @@ class MpvPlayerWrapper private constructor(
     }
 
     override fun eventProperty(property: String, value: Long) {
+        // time-pos/duration are DOUBLE format (observed as 3), so the Long
+        // overload never fires for them; keep for safety if format changes.
         when (property) {
             "time-pos" -> dispatch(MpvEvent("PositionChanged", value))
             "duration" -> dispatch(MpvEvent("DurationChanged", value))
@@ -534,10 +572,13 @@ class MpvPlayerWrapper private constructor(
         }
 
         private fun observePlaybackProperties() {
-            runCatching { MPVLib.observeProperty("time-pos", 5) }
-            runCatching { MPVLib.observeProperty("duration", 5) }
-            runCatching { MPVLib.observeProperty("pause", 3) }
-            runCatching { MPVLib.observeProperty("demuxer-cache-duration", 5) }
+            // MPVLib format constants: 1=FLAG, 2=INT64, 3=DOUBLE, 4=STRING,
+            // 5=NODE. time-pos/duration/demuxer-cache-duration are DOUBLE (3),
+            // pause is FLAG (1). Wrong formats silently never fire.
+            runCatching { MPVLib.observeProperty("time-pos", 3) }
+            runCatching { MPVLib.observeProperty("duration", 3) }
+            runCatching { MPVLib.observeProperty("pause", 1) }
+            runCatching { MPVLib.observeProperty("demuxer-cache-duration", 3) }
         }
     }
 }

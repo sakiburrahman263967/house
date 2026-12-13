@@ -536,14 +536,19 @@ fun VideoPlayerScreen(
     // Initialize MPV player when URL changes
     LaunchedEffect(activeStreamUrl, reloadNonce, activeIsEmbed) {
         if (activeIsEmbed || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) {
-            mpvPlayer?.release()
+            // Null the state first: DisposableEffect(mpvPlayer) onDispose
+            // also releases, and a second release() on the singleton core
+            // (destroy + re-init race) can crash natively.
+            val old = mpvPlayer
             mpvPlayer = null
+            old?.release()
             return@LaunchedEffect
         }
 
-        // Release previous player
-        mpvPlayer?.release()
+        // Release previous player (state nulled first — see above).
+        val old = mpvPlayer
         mpvPlayer = null
+        old?.release()
 
         val options = arrayListOf(
             "--aout=audiotrack",
