@@ -649,10 +649,12 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Apply video effects whenever EQ / surface / player changes
-    SideEffect {
-        applyVideoEffectsNow()
-    }
+    // Apply video effects whenever EQ / surface / player changes.
+    // NOTE: no SideEffect here — it ran applyVideoEffectsNow() on EVERY
+    // recomposition (position updates alone recompose several times a
+    // second), resetting mpv's vf filter graph over and over during
+    // playback and crashing natively. The LaunchedEffect below already
+    // covers every real change.
     LaunchedEffect(displayedEqState, videoSurfaceView, isPlaying, playbackError, activeStreamUrl, mpvPlayer) {
         applyVideoEffectsNow()
     }

@@ -43,6 +43,14 @@ class MpvPlayerWrapper private constructor(
     @Volatile
     private var pendingLoad: PendingLoad? = null
 
+    /** Last EQ values pushed to mpv; unchanged re-applies are skipped. */
+    @Volatile
+    private var lastVideoEq: List<Float>? = null
+
+    /** Last vf filter chain pushed to mpv (null = never set). */
+    @Volatile
+    private var lastVf: String? = null
+
     /**
      * True once the current file reached FILE_LOADED. Used to tell a real
      * end-of-stream apart from a load failure: MPV fires END_FILE for both,
@@ -302,19 +310,27 @@ class MpvPlayerWrapper private constructor(
         sharpness: Float = 0f,
     ) {
         if (released) return
+        // Skip unchanged writes: every vf assignment rebuilds mpv's video
+        // filter graph, and callers re-apply EQ on recomposition/state
+        // changes. Rebuilding the graph repeatedly during playback is a
+        // native crash. Only touch mpv when a value actually changed.
+        val key = listOf(brightness, contrast, saturation, gamma, hueDeg, sharpness)
+        if (key == lastVideoEq) return
+        lastVideoEq = key
         runCatching {
             MPVLib.setPropertyDouble("brightness", (brightness - 1.0).toDouble())
             MPVLib.setPropertyDouble("contrast", (contrast - 1.0).toDouble())
             MPVLib.setPropertyDouble("saturation", (saturation - 1.0).toDouble())
             MPVLib.setPropertyDouble("gamma", (gamma - 1.0).toDouble())
             MPVLib.setPropertyDouble("hue", hueDeg.toDouble())
-            if (sharpness > 0.001f) {
-                MPVLib.setPropertyString(
-                    "vf",
-                    "unsharp=luma_msize=5:luma_amount=${(sharpness * 1.5f).coerceIn(0f, 1.5f)}"
-                )
+            val vf = if (sharpness > 0.001f) {
+                "unsharp=luma_msize=5:luma_amount=${(sharpness * 1.5f).coerceIn(0f, 1.5f)}"
             } else {
-                MPVLib.setPropertyString("vf", "")
+                ""
+            }
+            if (vf != lastVf) {
+                lastVf = vf
+                MPVLib.setPropertyString("vf", vf)
             }
         }
     }
