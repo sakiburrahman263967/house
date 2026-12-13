@@ -6,6 +6,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -126,6 +129,7 @@ fun SnifferBrowserScreen(
     var currentPage by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var showLinks by remember { mutableStateOf(false) }
+    var showHowItWorks by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -187,6 +191,9 @@ fun SnifferBrowserScreen(
             )
             IconButton(onClick = { loadAddress(address) }) {
                 Icon(Icons.Filled.Search, "Go", tint = GlassColors.AccentCyan)
+            }
+            IconButton(onClick = { showHowItWorks = true }) {
+                Icon(Icons.Filled.Info, "How it works", tint = GlassColors.AccentCyan)
             }
         }
 
@@ -349,6 +356,12 @@ fun SnifferBrowserScreen(
         }
     }
 
+    if (showHowItWorks) {
+        ModalBottomSheet(onDismissRequest = { showHowItWorks = false }, sheetState = sheetState) {
+            SnifferHowItWorksContent()
+        }
+    }
+
     errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { errorMessage = null },
@@ -356,6 +369,88 @@ fun SnifferBrowserScreen(
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
         )
+    }
+}
+
+@Composable
+private fun SnifferHowItWorksContent() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Text("How the Sniffer Browser works", color = GlassColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "This is a built-in web browser. While you browse, it quietly watches every media file the page loads and collects the direct links for you — so you can play or download them without hunting through the page source.",
+            color = GlassColors.TextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        SnifferStep(
+            number = "1",
+            title = "Open a page",
+            body = "Type any website address in the top bar and tap the search icon. The page loads inside the app's own WebView (JavaScript enabled, file access blocked).",
+        )
+        SnifferStep(
+            number = "2",
+            title = "A sniffer script is injected",
+            body = "As soon as a page finishes loading, the app injects a small JavaScript sniffer into the page. It scans all <video>, <audio>, <source>, <iframe> and <embed> elements, and also hooks into the page's fetch() and XMLHttpRequest calls so dynamically loaded media is caught too. A MutationObserver keeps re-scanning whenever the page changes.",
+        )
+        SnifferStep(
+            number = "3",
+            title = "Network requests are watched too",
+            body = "In parallel, the app intercepts every network request the WebView makes. If a request URL ends with a media extension (.mp4, .m3u8, .webm, .mkv, .m4v, .mov, .mp3, .m4a, .aac, .ogg, .wav) — or the request asks for video/audio — the link is captured, along with its Cookie, User-Agent, Referer, Origin and Authorization headers.",
+        )
+        SnifferStep(
+            number = "4",
+            title = "Links are collected live",
+            body = "Every 900 ms the app reads the sniffer's list from the page and merges it into the counter at the bottom (\"N media links found\"). Duplicate links are ignored, and starting a new address clears the old list.",
+        )
+        SnifferStep(
+            number = "5",
+            title = "Tap \"Sniff Media\"",
+            body = "The button forces one final scan of the page, then opens the \"Sniffed media\" sheet with every captured link, labelled by type (MP4 video, M3U8 video, MP3 audio, Embed page, …).",
+        )
+        SnifferStep(
+            number = "6",
+            title = "Play or Download",
+            body = "Play sends the link (with its captured headers and Referer) straight to the app's MPV player. Download queues it in the Download Manager. If the link is an embed page rather than a direct file, the app first fetches the embed's HTML and extracts the real media URL from it.",
+        )
+
+        Spacer(Modifier.height(8.dp))
+        Text("Tips", color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "• Some sites only reveal the real stream after you press play on the page — start playback, wait a second, then tap \"Sniff Media\".\n" +
+                "• If a link is labelled \"Embed page\", it is a player page, not a file; Play opens it in the embed player, and Download digs out the direct file first.\n" +
+                "• Captured headers (Cookie/Referer/User-Agent) are passed along automatically, which is what lets protected CDN links play and download correctly.",
+            color = GlassColors.TextSecondary,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun SnifferStep(number: String, title: String, body: String) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(color = GlassColors.AccentCyan, shape = RoundedCornerShape(50)) {
+            Text(
+                number,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = GlassColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(body, color = GlassColors.TextSecondary, fontSize = 14.sp)
+        }
     }
 }
 
