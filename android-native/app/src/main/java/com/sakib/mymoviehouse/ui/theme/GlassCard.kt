@@ -1,6 +1,7 @@
 package com.sakib.mymoviehouse.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,12 +20,12 @@ import androidx.compose.ui.unit.dp
 val PillShape = RoundedCornerShape(50.dp)
 
 /**
- * Flat card: solid #1A1A1A fill, rounded corners, no border, no highlight,
- * no gradient, no blur, no shadow.
+ * Frosted dark-glass card: Graphite at 85% alpha with a 1dp Silver@30%
+ * border, rounded corners, no blur, no shadow.
  *
- * The [blur], [fillBrush] and [borderColor] parameters are kept only so
- * existing call sites keep compiling; they are intentionally ignored so
- * no screen can reintroduce blur, gradients or borders.
+ * The [blur] and [fillBrush] parameters are kept only so existing call
+ * sites keep compiling; they are intentionally ignored. [borderColor]
+ * defaults to Silver@30% and is honoured when a caller passes one.
  */
 @Composable
 fun GlassCard(
@@ -33,13 +34,14 @@ fun GlassCard(
     blur: Dp = 0.dp,
     contentPadding: Dp = 16.dp,
     fillBrush: Brush? = null,
-    borderColor: Color = Color.Transparent,
+    borderColor: Color = GlassColors.GlassBorder,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val baseModifier = modifier
         .clip(shape)
-        .background(GlassColors.SurfaceVariant, shape)
+        .background(GlassColors.CardFill, shape)
+        .border(1.dp, borderColor, shape)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
     Box(
@@ -54,17 +56,16 @@ fun GlassCard(
 }
 
 /**
- * Flat pill button: solid #1A1A1A or #2C2C2C fill, no border, no shadow.
- *
- * [borderColor] is kept for source compatibility and intentionally ignored.
+ * Secondary pill button: frosted Graphite fill with a Silver@30% outline.
+ * Callers may override [containerColor]/[borderColor] (e.g. semantic tints).
  */
 @Composable
 fun GlassPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = GlassColors.SurfaceVariant,
-    borderColor: Color = Color.Transparent,
+    containerColor: Color = GlassColors.GlassFill,
+    borderColor: Color = GlassColors.GlassBorder,
     content: @Composable () -> Unit,
 ) {
     Surface(
@@ -72,13 +73,16 @@ fun GlassPillButton(
         enabled = enabled,
         shape = PillShape,
         color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         modifier = modifier,
     ) { content() }
 }
 
 /**
- * Solid accent pill CTA button: solid accent color, no border, no shadowElevation.
- * Used very rarely (play / CTA only).
+ * Primary pill CTA button: White fill with black content (onPrimary).
+ * Content colours are forced to Black via CompositionLocal so existing
+ * call sites that set explicit white text/icon colours stay readable.
+ * Used for the main action (Play / selected tab / primary CTA) only.
  */
 @Composable
 fun AccentPillButton(
@@ -91,7 +95,12 @@ fun AccentPillButton(
         onClick = onClick,
         enabled = enabled,
         shape = PillShape,
-        color = GlassColors.Accent,
+        color = GlassColors.White,
+        contentColor = GlassColors.Black,
         modifier = modifier,
-    ) { content() }
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides GlassColors.Black,
+        ) { content() }
+    }
 }

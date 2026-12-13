@@ -246,7 +246,7 @@ fun BackendErrorCard(
                     AccentPillButton(onClick = onRetry) {
                         Text(
                             text = "Retry",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),

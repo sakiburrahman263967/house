@@ -283,7 +283,7 @@ fun LazyListScope.azNudeHubItems(
                         AccentPillButton(onClick = { onSelectTab(tab) }) {
                             Text(
                                 text = label,
-                                color = Color.White,
+                                color = GlassColors.Black,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),

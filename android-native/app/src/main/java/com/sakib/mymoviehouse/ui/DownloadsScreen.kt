@@ -1088,7 +1088,7 @@ fun DownloadsScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Delete Invalid", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Delete Invalid", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
                     }
                 }
@@ -1109,7 +1109,7 @@ fun DownloadsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("File Info", color = GlassColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     Text(target.title, color = GlassColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    HorizontalDivider(color = GlassColors.GlassBorder)
+                    HorizontalDivider(color = GlassColors.Divider)
                     if (isInspectingFile) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(color = GlassColors.AccentCyan, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -1164,7 +1164,7 @@ fun DownloadsScreen(
                         onClick = { fileInfoTarget = null },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Close", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 9.dp))
+                        Text("Close", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 9.dp))
                     }
                 }
             }
@@ -1408,7 +1408,7 @@ fun DownloadsScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Download", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Download", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
                     }
                 }
@@ -1767,8 +1767,8 @@ private fun DownloadItemCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Text(if (isCompletedImage) "View" else "Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                    Text(if (isCompletedImage) "View" else "Play", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1906,7 +1906,7 @@ private fun SegmentBlockMap(segments: List<DownloadSegmentEntity>) {
                         when {
                             seg.isCompleted || segProgress >= 0.999f -> Color(0xFF10B981) // Finished Green
                             segProgress > 0f -> GlassColors.AccentCyan // Downloading Cyan
-                            else -> Color(0xFF334155) // Pending Gray
+                            else -> Color(0xFF2A2A30) // Pending Slate
                         }
                     )
             )
@@ -2071,7 +2071,7 @@ private fun DeviceStorageBar(
             ) {
                 StorageLegendDot(color = GlassColors.AccentCyan, label = String.format(Locale.US, "App %.2f GB", appUsedGb))
                 StorageLegendDot(color = PlayerDesignTokens.Amber, label = String.format(Locale.US, "Used %.1f GB", otherUsedGb))
-                StorageLegendDot(color = Color(0xFF475569), label = String.format(Locale.US, "Free %.1f GB", freeGb))
+                StorageLegendDot(color = Color(0xFFC9CCD1), label = String.format(Locale.US, "Free %.1f GB", freeGb))
             }
         }
     }
@@ -2161,7 +2161,7 @@ private fun DownloadDetailBottomSheet(
                 }
             }
 
-            HorizontalDivider(color = GlassColors.GlassBorder)
+            HorizontalDivider(color = GlassColors.Divider)
 
             // Connection & Source details
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2264,9 +2264,9 @@ private fun DownloadDetailBottomSheet(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
+                            Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black)
                             Spacer(Modifier.width(6.dp))
-                            Text("Play Offline", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Play Offline", color = GlassColors.Black, fontWeight = FontWeight.Bold)
                         }
                     }
                     GlassPillButton(onClick = onOpenFileInfo) {
@@ -2300,7 +2300,7 @@ private fun DownloadDetailBottomSheet(
                                     else -> Icons.Filled.PlayArrow
                                 },
                                 null,
-                                tint = Color.White,
+                                tint = GlassColors.Black,
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -2309,7 +2309,7 @@ private fun DownloadDetailBottomSheet(
                                     item.status == DownloadStatus.FAILED -> "Retry"
                                     else -> "Resume"
                                 },
-                                color = Color.White,
+                                color = GlassColors.Black,
                                 fontWeight = FontWeight.Bold,
                             )
                         }

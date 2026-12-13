@@ -243,7 +243,7 @@ fun LiveTvScreen(
                     AccentPillButton(onClick = { viewModel.selectCategory(cat) }) {
                         Text(
                             text = label,
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -404,7 +404,7 @@ fun LiveTvScreen(
                             AccentPillButton(onClick = onManagePlaylists) {
                                 Text(
                                     text = "Add IPTV Playlist",
-                                    color = Color.White,
+                                    color = GlassColors.Black,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -553,10 +553,10 @@ private fun LiveChannelCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(14.dp))
                     Text(
                         text = "Watch Live",
-                        color = Color.White,
+                        color = GlassColors.Black,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 4.dp),

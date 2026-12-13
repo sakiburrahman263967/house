@@ -136,7 +136,7 @@ fun AddonsScreen(
                     AccentPillButton(onClick = { viewModel.selectTab(tab) }) {
                         Text(
                             text = tab.label,
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -245,10 +245,10 @@ private fun StremioAddonsTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Add, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
                             Text(
                                 text = if (state.isSubmitting) "Installing..." else "Install Addon",
-                                color = Color.White,
+                                color = GlassColors.Black,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -756,7 +756,7 @@ private fun CloudStreamTab(
                                 ) {
                                     Text(
                                         "+ Install Repository",
-                                        color = Color.White,
+                                        color = GlassColors.Black,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -808,7 +808,7 @@ private fun CloudStreamTab(
                     ) {
                         Text(
                             if (state.isSubmitting) "Resolving Repo..." else "Add Repository",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -1239,7 +1239,7 @@ private fun FtpAndEmbyTab(
                     ) {
                         Text(
                             "+ Add FTP Server",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -1304,7 +1304,7 @@ private fun FtpAndEmbyTab(
                     ) {
                         Text(
                             "+ Save Emby Server",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -1481,7 +1481,7 @@ private fun IptvPlaylistsTab(
                         ) {
                             Text(
                                 text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
-                                color = Color.White,
+                                color = GlassColors.Black,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),

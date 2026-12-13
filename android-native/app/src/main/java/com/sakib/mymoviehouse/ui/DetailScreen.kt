@@ -299,6 +299,12 @@ fun DetailScreen(
         (if (!isAzNudeItem && state.isTrailerSectionOpen) 1 else 0)
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Marble top-area backdrop behind the hero/header (fades to Black below).
+        com.sakib.mymoviehouse.ui.theme.MarbleBackground(
+            modifier = Modifier.fillMaxSize(),
+            intensity = 0.45f,
+            topFade = true,
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -555,16 +561,16 @@ fun DetailScreen(
                                         ) {
                                             if (isProbingPlayNow) {
                                                 CircularProgressIndicator(
-                                                    color = Color.White,
+                                                    color = GlassColors.Black,
                                                     modifier = Modifier.size(14.dp),
                                                     strokeWidth = 2.dp,
                                                 )
                                             } else {
-                                                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
                                             }
                                             Text(
                                                 text = if (isProbingPlayNow) "Picking Fast..." else "Play Now",
-                                                color = Color.White,
+                                                color = GlassColors.Black,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
                                             )
@@ -583,8 +589,8 @@ fun DetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                            Text("Select Episode", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                            Text("Select Episode", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -723,8 +729,8 @@ fun DetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Text("Play Stream Directly", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                    Text("Play Stream Directly", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -907,7 +913,7 @@ fun DetailScreen(
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF05070E)),
+                                    .background(Color(0xFF050505)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val cardBackdrop = meta?.bestBackdrop
@@ -974,8 +980,8 @@ fun DetailScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                                Text("Replay Trailer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                Icon(Icons.Filled.Refresh, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                                Text("Replay Trailer", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -1012,7 +1018,7 @@ fun DetailScreen(
                                                             }
                                                         }
                                                     ) {
-                                                        Text("Open on YouTube", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                        Text("Open on YouTube", color = GlassColors.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                                     }
                                                 }
                                             }
@@ -1062,7 +1068,7 @@ fun DetailScreen(
                                     ) {
                                         Text(
                                             text = label,
-                                            color = Color.White,
+                                            color = GlassColors.Black,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -1420,7 +1426,7 @@ fun DetailScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Download ($downloadableCount)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Download ($downloadableCount)", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
                     }
                 }
@@ -1882,7 +1888,7 @@ private fun EpisodeGlassCard(
                         .background(if (selected) GlassColors.Accent else Color.Black)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text("E${episode.episodeNumber}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("E${episode.episodeNumber}", color = if (selected) GlassColors.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
 
                 if (onDownload != null) {
@@ -2309,9 +2315,9 @@ private fun MovieDownloadBottomSheet(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.FileDownload, null, tint = Color.White)
+                    Icon(Icons.Filled.FileDownload, null, tint = GlassColors.Black)
                     Spacer(Modifier.width(6.dp))
-                    Text("Start Download", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Start Download", color = GlassColors.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
         }
@@ -2950,12 +2956,12 @@ private fun SeasonBatchDownloadSheet(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.FileDownload, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.FileDownload, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     val totalBadge = if (estTotalBytes > 0L) " (${DownloadEngine.formatReadableBytes(estTotalBytes)})" else ""
                     Text(
                         text = "Download ${selectedEpisodeIds.size} Episodes$totalBadge",
-                        color = Color.White,
+                        color = GlassColors.Black,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                     )

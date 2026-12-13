@@ -1,45 +1,49 @@
 package com.sakib.mymoviehouse.ui.theme
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 
+/**
+ * Mixed Marble Material3 scheme.
+ *
+ * background=Black, surface=Graphite, surfaceVariant=Slate, primary=White,
+ * onPrimary=Black, secondary=Silver, onSurface=Pearl, outline=Silver@30%.
+ * Semantic error/success/warning colours are unchanged.
+ */
 @Composable
 fun LiquidGlassTheme(content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
-        primary = GlassColors.Accent,
-        secondary = GlassColors.Secondary,
-        background = Color(0xFF08090B),
-        surface = GlassColors.Surface,
-        surfaceVariant = GlassColors.SurfaceVariant,
-        onPrimary = Color.White,
-        onSecondary = Color(0xFF111216),
-        onBackground = GlassColors.TextPrimary,
-        onSurface = GlassColors.TextPrimary,
-        onSurfaceVariant = GlassColors.TextSecondary,
-        outline = GlassColors.GlassBorder,
+        primary = GlassColors.White,
+        onPrimary = GlassColors.Black,
+        primaryContainer = GlassColors.Slate,
+        onPrimaryContainer = GlassColors.Pearl,
+        secondary = GlassColors.Silver,
+        onSecondary = GlassColors.Black,
+        secondaryContainer = GlassColors.Charcoal,
+        onSecondaryContainer = GlassColors.Pearl,
+        background = GlassColors.Black,
+        onBackground = GlassColors.Pearl,
+        surface = GlassColors.Graphite,
+        onSurface = GlassColors.Pearl,
+        surfaceVariant = GlassColors.Slate,
+        onSurfaceVariant = GlassColors.Silver,
+        outline = GlassColors.Silver.copy(alpha = 0.30f),
+        outlineVariant = GlassColors.Silver.copy(alpha = 0.15f),
+        error = GlassColors.Error,
+        onError = GlassColors.White,
+        errorContainer = GlassColors.Charcoal,
+        onErrorContainer = GlassColors.Pearl,
     )
     MaterialTheme(colorScheme = scheme, typography = Typography, content = content)
 }
 
+/**
+ * App-wide marble backdrop (very dark, ~25% visible).
+ * Kept for source compatibility; delegates to [MarbleBackground].
+ */
 @Composable
 fun LiquidGlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier = modifier.fillMaxSize().background(Color(0xFF08090B))) {
-        Image(
-            painter = painterResource(com.sakib.mymoviehouse.R.drawable.liquid_marble_texture),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(0.46f),
-        )
-        content()
-    }
+    MarbleBackground(modifier = modifier, intensity = 0.25f, topFade = false, content = content)
 }

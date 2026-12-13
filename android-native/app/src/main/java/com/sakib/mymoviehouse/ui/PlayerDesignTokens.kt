@@ -36,24 +36,24 @@ data class PlayerPalette(
  * Right-Side Settings Panel (ui2), and Consolidated Resources Box (ui3).
  */
 object PlayerDesignTokens {
-    // Core Palette (from prompt design tokens)
-    val Background = Color(0xFF0B0D12)
-    val Surface = Color(0xFF151922)
-    val SurfaceElevated = Color(0xFF1D222D)
-    val SettingsPanelBg = Color(0xE80E1118) // ~91% #0E1118
-    val Border = Color(0xFF2A3040)
+    // Core Palette (Mixed Marble: black base, graphite/slate surfaces, silver border)
+    val Background = Color(0xFF050505)
+    val Surface = Color(0xFF1B1B1F)
+    val SurfaceElevated = Color(0xFF2A2A30)
+    val SettingsPanelBg = Color(0xE8101012) // ~91% Charcoal #101012
+    val Border = Color(0xFFC9CCD1).copy(alpha = 0.30f)
 
     val Amber = Color(0xFFFFB300)
     val PrimaryAmber = Amber
     val OnAmber = Color(0xFF1A1200)
     val OnPrimary = OnAmber
 
-    val TextPrimary = Color(0xFFF2F4F8)
-    val TextSecondary = Color(0xFFA3ACBD)
-    val TextDisabled = Color(0xFF5C6578)
+    val TextPrimary = Color(0xFFF2F3F5)
+    val TextSecondary = Color(0xFFC9CCD1)
+    val TextDisabled = Color(0xFF8A8D94)
 
-    val Blue = Color(0xFF29B6F6)
-    val AccentCyan = Color(0xFF22D3EE)
+    val Blue = Color(0xFFFFFFFF)
+    val AccentCyan = Color(0xFFC9CCD1)
     val SuccessSelected = Blue
     val Danger = Color(0xFFFF5C7A)
 
@@ -68,7 +68,7 @@ object PlayerDesignTokens {
     val AmberGlow = Amber.copy(alpha = 0.35f)
     val BlueTint = Blue.copy(alpha = 0.14f)
     val DangerTint = Danger.copy(alpha = 0.16f)
-    val TrackInactive = Color(0xFF2D3546)
+    val TrackInactive = Color(0xFF2A2A30)
 
     private val DarkPalette = PlayerPalette(
         Background = Background,
@@ -124,7 +124,7 @@ object PlayerDesignTokens {
     // Overlay Gradients (ui1: black 78%->0% top, 0%->86% bottom)
     val TopGradientStart = Color.Black.copy(alpha = 0.78f)
     val BottomGradientEnd = Color.Black.copy(alpha = 0.86f)
-    val TranslucentRound = Color(0x88151922)
+    val TranslucentRound = Color(0x88101012)
 
     // Typography (Roboto/Inter default with system Noto Sans Bengali fallback)
     val FontDefault = FontFamily.SansSerif

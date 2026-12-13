@@ -236,8 +236,15 @@ fun SettingsScreen(
     val scopeSectionIds = state.activeGroup?.sectionIds ?: SettingsGroup.allSectionIds
     val anyExpandedInScope = scopeSectionIds.any { state.sectionExpandedMap[it] == true }
 
+    Box(modifier = modifier.fillMaxSize()) {
+        // Marble top-area backdrop behind the header (fades to Black below).
+        com.sakib.mymoviehouse.ui.theme.MarbleBackground(
+            modifier = Modifier.fillMaxSize(),
+            intensity = 0.45f,
+            topFade = true,
+        )
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .padding(horizontal = 20.dp),
@@ -1321,7 +1328,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         "Mark",
-                                        color = Color.White,
+                                        color = GlassColors.Black,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1664,7 +1671,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     if (isSelfTesting) "Running..." else "Engine only",
-                                    color = Color.White,
+                                    color = GlassColors.Black,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1821,6 +1828,7 @@ fun SettingsScreen(
         item(key = "settings_about_credits") {
             AboutDeveloperCard()
         }
+    }
     }
 }
 
@@ -2018,10 +2026,10 @@ private fun LazyListScope.addImportTabItems(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Add, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
                     Text(
                         text = if (state.isSubmitting) "Installing..." else "Install Addon",
-                        color = Color.White,
+                        color = GlassColors.Black,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -2452,8 +2460,8 @@ private fun LazyListScope.liveTvTabItems(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Filled.LiveTv, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text("Open Live TV Page ->", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.LiveTv, null, tint = GlassColors.Black, modifier = Modifier.size(14.dp))
+                            Text("Open Live TV Page ->", color = GlassColors.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2599,7 +2607,7 @@ private fun LazyListScope.liveTvTabItems(
                     ) {
                         Text(
                             text = if (state.isSubmitting) "Connecting..." else "+ Add Playlist",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -2839,7 +2847,7 @@ private fun LazyListScope.cloudStreamTabItems(
                     ) {
                         Text(
                             "+ Install Repository",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -2869,7 +2877,7 @@ private fun LazyListScope.cloudStreamTabItems(
                 ) {
                     Text(
                         if (state.isSubmitting) "Fetching Repo..." else "Add Repository",
-                        color = Color.White,
+                        color = GlassColors.Black,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -2934,7 +2942,7 @@ private fun LazyListScope.cloudStreamTabItems(
                     ) {
                         Text(
                             "+ Add FTP Server",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -2998,7 +3006,7 @@ private fun LazyListScope.cloudStreamTabItems(
                     ) {
                         Text(
                             "+ Save Emby Server",
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),

@@ -184,7 +184,7 @@ fun SearchScreen(
                     AccentPillButton(onClick = { viewModel.setTypeFilter(key) }) {
                         Text(
                             text = displayLabel,
-                            color = Color.White,
+                            color = GlassColors.Black,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),

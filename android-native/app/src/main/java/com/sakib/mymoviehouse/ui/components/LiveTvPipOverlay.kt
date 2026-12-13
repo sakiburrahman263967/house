@@ -264,7 +264,7 @@ fun LiveTvPipOverlay(
                     .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
                     .width(pipWidthDp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF0E1424))
+                    .background(Color(0xFF101012))
                     .border(1.2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
                     .pointerInput(maxX, maxY) {
                         detectDragGestures { change, dragAmount ->
@@ -413,7 +413,7 @@ fun LiveTvPipOverlay(
                                         .clickable { onOpenFullscreenLandscape(channel) }
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                 ) {
-                                    Text("Open MPV Full", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text("Open MPV Full", color = GlassColors.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -524,7 +524,7 @@ private fun ExpandedLiveInlineOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF060810))
+            .background(Color(0xFF050505))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -535,7 +535,7 @@ private fun ExpandedLiveInlineOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0E1424))
+                .background(Color(0xFF101012))
                 .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -661,8 +661,8 @@ private fun ExpandedLiveInlineOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Filled.Fullscreen, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Open Fullscreen MPV", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Fullscreen, null, tint = GlassColors.Black, modifier = Modifier.size(15.dp))
+                                Text("Open Fullscreen MPV", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -728,8 +728,8 @@ private fun ExpandedLiveInlineOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(Icons.Filled.Fullscreen, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Fullscreen Landscape", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.Fullscreen, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                        Text("Fullscreen Landscape", color = GlassColors.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -740,7 +740,7 @@ private fun ExpandedLiveInlineOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0E1424))
+                .background(Color(0xFF101012))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                 .padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

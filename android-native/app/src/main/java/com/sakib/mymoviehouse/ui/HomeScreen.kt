@@ -101,8 +101,8 @@ import kotlinx.coroutines.launch
 private val HeroScrimBrush = Brush.verticalGradient(
     colors = listOf(
         Color.Black.copy(alpha = 0.14f),
-        Color(0xFF070B14).copy(alpha = 0.64f),
-        Color(0xFF070B14).copy(alpha = 0.96f),
+        Color(0xFF050505).copy(alpha = 0.64f),
+        Color(0xFF050505).copy(alpha = 0.96f),
     )
 )
 
@@ -198,7 +198,16 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        // Header + Search & Sync
+        // Marble top-area backdrop behind the header (fades to Black below).
+        // The app-wide LiquidGlassBackground already draws the marble at 25%;
+        // this stronger top layer gives Home its flowing marble header.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            com.sakib.mymoviehouse.ui.theme.MarbleBackground(
+                modifier = Modifier.matchParentSize(),
+                intensity = 0.55f,
+                topFade = true,
+            )
+            // Header + Search & Sync
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -244,6 +253,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
 
         // Main Content Area
@@ -403,7 +413,7 @@ fun HomeScreen(
                                     AccentPillButton(onClick = { viewModel.selectCategory(filter) }) {
                                         Text(
                                             text = filter.label,
-                                            color = Color.White,
+                                            color = GlassColors.Black,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -504,7 +514,7 @@ fun HomeScreen(
                                         AccentPillButton(onClick = { viewModel.load() }) {
                                             Text(
                                                 text = "Reload Addons",
-                                                color = Color.White,
+                                                color = GlassColors.Black,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -871,8 +881,8 @@ private fun HeroSlideCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Watch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                            Text("Watch", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     GlassPillButton(onClick = onDetailsClick) {
@@ -1594,7 +1604,7 @@ private fun CatalogExplorerModalSheet(
                         )
                     }
                 ) {
-                    Text("Go", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                    Text("Go", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
                 }
             }
 
@@ -1834,7 +1844,7 @@ private fun AddPlatformDialog(
                 enabled = name.isNotBlank(),
                 onClick = { onCreate(name, category, badge, selectedHex) },
             ) {
-                Text("Add Platform", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                Text("Add Platform", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             }
         },
         dismissButton = {

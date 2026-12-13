@@ -396,7 +396,7 @@ fun ImageViewerScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Delete", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                            Text("Delete", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
                     }
                 }
