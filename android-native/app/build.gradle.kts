@@ -3,6 +3,7 @@ import java.io.File
 plugins {
     id("com.android.application")
     kotlin("android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
 
@@ -68,7 +69,6 @@ android {
             isReturnDefaultValues = true
         }
     }
-    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -192,7 +192,7 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.0")
 
     // ---- Room Database (Segmented Resumable Downloads) ----
-    val roomVersion = "2.6.1"
+    val roomVersion = "2.7.2"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")

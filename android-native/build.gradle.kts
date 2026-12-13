@@ -1,6 +1,7 @@
 // Top-level build file. Kotlin + Compose + MVVM (native Android; NOT Capacitor/React).
 plugins {
     id("com.android.application") version "8.6.1" apply false
-    kotlin("android") version "1.9.24" apply false
-    id("com.google.devtools.ksp") version "1.9.24-1.0.20" apply false
+    kotlin("android") version "2.2.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21" apply false
+    id("com.google.devtools.ksp") version "2.2.21-2.0.4" apply false
 }
