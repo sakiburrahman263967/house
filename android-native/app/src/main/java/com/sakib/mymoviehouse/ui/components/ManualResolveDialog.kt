@@ -206,7 +206,7 @@ fun ManualResolveDialog(
                                     if (kind != null) {
                                         val captured = buildMap {
                                             putAll(headers)
-                                            request.requestHeaders?.forEach { (k, v) -> put(k, v) }
+                                            request?.requestHeaders?.forEach { (k, v) -> put(k, v) }
                                         }
                                         onMediaCaptured(requested, kind, captured)
                                     }
