@@ -65,7 +65,10 @@ data class Catalog(
     val isAdult: Boolean
         get() {
             val addonLower = "${addonId.orEmpty()} ${addonName.orEmpty()} ${groupName.orEmpty()}".lowercase()
-            val catIdLower = id.lowercase()
+            // "Adult Swim" is a mainstream animation block, not adult content:
+            // strip it before keyword matching so the "adult" keyword does not
+            // misclassify tv_adult_swim catalogs (AdultClassificationTest).
+            val catIdLower = id.lowercase().replace("adult_swim", "").replace("adult swim", "")
             val adultProviderKeywords = listOf(
                 "cxxx", "porn", "xvideo", "xnxx", "jav", "superjav",
                 "hentai", "cam4", "ptube", "eporner", "xhamster", "perverzija",
