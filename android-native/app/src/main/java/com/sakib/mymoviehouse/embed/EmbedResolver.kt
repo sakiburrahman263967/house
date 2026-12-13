@@ -93,7 +93,7 @@ object EmbedResolver {
         val handler = Handler(Looper.getMainLooper())
         var webView: WebView? = null
         val destroyed = AtomicBoolean(false)
-        var result = ResolveResult.Failure(ResolveFailure.Timeout)
+        var result: ResolveResult = ResolveResult.Failure(ResolveFailure.Timeout)
         suspend fun capture(): ResolveResult = suspendCancellableCoroutine { continuation ->
             val view = WebView(context)
             webView = view
