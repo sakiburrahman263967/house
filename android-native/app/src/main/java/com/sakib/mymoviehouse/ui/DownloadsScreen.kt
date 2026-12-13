@@ -105,6 +105,7 @@ import com.sakib.mymoviehouse.player.offline.FileDoctor
 import com.sakib.mymoviehouse.player.offline.FileReport
 import com.sakib.mymoviehouse.player.offline.OfflinePlayer
 import com.sakib.mymoviehouse.player.offline.PlayableHint
+import com.sakib.mymoviehouse.player.offline.fileBadge
 import com.sakib.mymoviehouse.download.SaveLocationType
 import com.sakib.mymoviehouse.download.StorageVolumeHelper
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
