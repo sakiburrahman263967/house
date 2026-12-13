@@ -10,6 +10,9 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 
 /**
  * Cache of [RenderEffect] blur instances keyed by quantized radius.
@@ -42,7 +45,7 @@ object BlurEffectCache {
      * blur is unavailable (API < 31) or the radius is too small to matter.
      * On API 31..34 the radius is clamped to 54 to avoid multi-pass GPU stalls.
      */
-    fun get(radiusDp: Float): RenderEffect? {
+    fun get(radiusDp: Float): ComposeRenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         if (radiusDp <= 0.5f) return null
 
@@ -55,7 +58,7 @@ object BlurEffectCache {
         val key = quantize(clamped)
         return cache.getOrPut(key) {
             RenderEffect.createBlurEffect(key, key, android.graphics.Shader.TileMode.CLAMP)
-        }
+        }.asComposeRenderEffect()
     }
 
     fun clear() {

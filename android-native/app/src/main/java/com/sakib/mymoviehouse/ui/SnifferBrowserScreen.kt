@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,7 +142,7 @@ fun SnifferBrowserScreen(
         if (entered.isBlank()) return
         val candidate = if ("://" in entered) entered else "https://$entered"
         val uri = runCatching { Uri.parse(candidate) }.getOrNull()
-        if (uri?.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
+        if (uri?.scheme !in setOf("http", "https") || uri?.host.isNullOrBlank()) {
             errorMessage = "Enter a valid HTTP or HTTPS address."
             return
         }

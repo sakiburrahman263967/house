@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,7 +89,7 @@ fun LiquidGlassBottomBar(
 ) {
     // Settings (read once; values accessed in draw phase below)
     val blurEnabled = remember { PrefsStore.isBlurEnabled() }
-    val blurQuality = remember { PrefsStore.blurQuality() }
+    val blurQuality by PrefsStore.blurQuality.collectAsState()
 
     // Draw-phase params: changing these repaints but does NOT recompose the bar.
     val radiusDp = remember(blurQuality) {
@@ -249,8 +251,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrain(
         for (c in 0 until cols) {
             drawImage(
                 image = grain,
-                topLeft = Offset(c * tileW, r * tileH),
-                size = Size(tileW, tileH),
+                dstOffset = androidx.compose.ui.unit.IntOffset((c * tileW).toInt(), (r * tileH).toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(tileW.toInt(), tileH.toInt()),
                 alpha = grainAlpha,
             )
         }
