@@ -47,12 +47,9 @@ import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
 import com.sakib.mymoviehouse.download.DownloadManager
-import com.sakib.mymoviehouse.download.MediaFileInspector
 import com.sakib.mymoviehouse.download.db.DownloadItemEntity
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.ui.AddonsScreen
 import com.sakib.mymoviehouse.ui.DownloadsScreen
@@ -255,23 +252,11 @@ class MainActivity : ComponentActivity() {
                                         livePipSession = null
                                         currentPlayerSubtitles = emptyList()
                                         currentPlayerStreams = emptyList()
-                                        val uriStr = uri.toString()
-                                        val lower = displayName.lowercase()
-                                        val preferVlc = lower.endsWith(".mkv") ||
-                                            lower.endsWith(".avi") ||
-                                            lower.endsWith(".ts") ||
-                                            lower.endsWith(".flv")
-                                        val route = buildString {
-                                            append("player?url=").append(Uri.encode(uriStr))
-                                            append("&rawUrl=").append(Uri.encode(uriStr))
-                                            append("&headers=")
-                                            append("&title=").append(Uri.encode(displayName.ifBlank { "Local Video" }))
-                                            append("&preferLibVlc=").append(preferVlc)
-                                            append("&live=false")
-                                            append("&mediaType=movie")
-                                            append("&resumeMs=0")
-                                        }
-                                        navController.navigate(route)
+                                        com.sakib.mymoviehouse.player.offline.OfflinePlayer.openUri(
+                                            this@MainActivity,
+                                            uri,
+                                            displayName,
+                                        ) { route -> navController.navigate(route) }
                                     },
                                     onPlayDirectUrl = { directUrl, title, referer, isHls ->
                                         livePipSession = null
@@ -298,38 +283,10 @@ class MainActivity : ComponentActivity() {
                                         if (isImageDownloadItem(item)) {
                                             openImageGallery(item)
                                         } else {
-                                            appNavScope.launch {
-                                                val inspection = withContext(Dispatchers.IO) {
-                                                    MediaFileInspector.inspectDownloadItem(this@MainActivity, item)
+                                            appNavScope.launch(Dispatchers.IO) {
+                                                com.sakib.mymoviehouse.player.offline.OfflinePlayer.open(this@MainActivity, item) { route ->
+                                                    launch(Dispatchers.Main) { navController.navigate(route) }
                                                 }
-                                                if (inspection.container.isImage) {
-                                                    openImageGallery(item)
-                                                    return@launch
-                                                }
-                                                if (!inspection.valid) {
-                                                    val reason = inspection.failureReason ?: "File is not a valid video"
-                                                    DownloadManager.emitSnackbar("$reason (Detected: ${inspection.container.formatLabel})")
-                                                    return@launch
-                                                }
-                                                val playUri = item.finalUri?.takeIf { it.isNotBlank() }
-                                                    ?: item.finalPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)).toString() }
-                                                    ?: Uri.fromFile(File(item.targetFilePath)).toString()
-                                                val containerUp = inspection.container.formatLabel.uppercase()
-                                                val preferVlc = containerUp in setOf("MKV", "AVI", "TS", "FLV") ||
-                                                    playUri.endsWith(".mkv", ignoreCase = true) ||
-                                                    playUri.endsWith(".avi", ignoreCase = true) ||
-                                                    playUri.endsWith(".ts", ignoreCase = true)
-                                                val route = buildString {
-                                                    append("player?url=").append(Uri.encode(playUri))
-                                                    append("&rawUrl=").append(Uri.encode(playUri))
-                                                    append("&headers=")
-                                                    append("&title=").append(Uri.encode(item.title))
-                                                    append("&preferLibVlc=").append(preferVlc)
-                                                    append("&mediaType=").append(Uri.encode(item.type))
-                                                    append("&ep=").append(Uri.encode(item.episodeLabel.orEmpty()))
-                                                    append("&resumeMs=").append(0)
-                                                }
-                                                navController.navigate(route)
                                             }
                                         }
                                     },

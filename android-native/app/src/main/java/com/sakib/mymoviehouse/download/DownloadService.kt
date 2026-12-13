@@ -304,7 +304,7 @@ class DownloadService : Service() {
             }
             val boundClients = networkSession?.clients.orEmpty()
             val maxConcurrentItems = PrefsStore.downloadSimultaneous.value.coerceIn(1, 5)
-            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = { dlItem, rawStageFile, reportedExpectedBytes ->
+            val finalizeStage: suspend (DownloadItemEntity, File, Long) -> Boolean = finalize@ { dlItem, rawStageFile, reportedExpectedBytes ->
                 val freshItem = runCatching { dao.getDownloadById(dlItem.id) }.getOrNull() ?: dlItem
                 val expectedBytes = reportedExpectedBytes.takeIf { it > 0L }
                     ?: freshItem.totalBytes.takeIf { it > 0L }
@@ -313,6 +313,16 @@ class DownloadService : Service() {
                     freshItem.targetFilePath.lowercase(java.util.Locale.US).let {
                         it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
                     }
+                val doctorReport = com.sakib.mymoviehouse.player.offline.FileDoctor.inspect(
+                    applicationContext,
+                    rawStageFile.absolutePath,
+                    expectedBytes,
+                )
+                if (doctorReport.playableHint != com.sakib.mymoviehouse.player.offline.PlayableHint.OK) {
+                    val failMsg = doctorReport.problems.firstOrNull()?.message ?: "Downloaded file is incomplete or not playable"
+                    dao.updateFailedWithKind(dlItem.id, failMsg, doctorReport.kind.formatLabel)
+                    return@finalize false
+                }
                 val inspection = MediaFileInspector.inspectFile(
                     context = applicationContext,
                     file = rawStageFile,

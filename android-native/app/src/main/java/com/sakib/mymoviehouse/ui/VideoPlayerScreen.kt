@@ -3454,7 +3454,7 @@ private fun parseSubtitlesJson(json: String): List<SubtitleTrack> {
 }
 
 private fun formatDuration(ms: Long): String {
-    if (ms <= 0L) return "00:00"
+    if (ms <= 0L) return "--:--"
     val totalSec = ms / 1000L
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L

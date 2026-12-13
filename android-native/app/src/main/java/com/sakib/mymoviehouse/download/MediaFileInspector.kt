@@ -108,6 +108,7 @@ object MediaFileInspector {
             detected = container,
             durationMs = if (container.isVideo) meta.durationMs else null,
             isImage = isImage && container.isImage,
+            hasPlayableTracks = meta.videoCodec != null || meta.audioCodec != null,
         )
         return MediaInspectionResult(
             container = container,
@@ -201,6 +202,7 @@ object MediaFileInspector {
             detected = container,
             durationMs = if (container.isVideo) meta.durationMs else null,
             isImage = isImage && container.isImage,
+            hasPlayableTracks = meta.videoCodec != null || meta.audioCodec != null,
         )
         return MediaInspectionResult(
             container = container,
