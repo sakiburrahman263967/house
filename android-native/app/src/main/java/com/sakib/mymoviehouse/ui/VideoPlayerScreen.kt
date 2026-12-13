@@ -19,7 +19,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -142,9 +141,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.window.WindowCompat
-import androidx.core.window.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.gson.Gson
@@ -205,7 +204,7 @@ const val DUMMY_VIDEO_URL = "dummy://no-url"
  * Supports multiple videos: episode/playlist switching, next-episode prefetch,
  * series season/episode loading, and live channel zapping.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoPlayerScreen(
     modifier: Modifier = Modifier,
@@ -2621,7 +2620,7 @@ private fun VolumePopup(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerOverlayPopupContent(
     popup: PlayerOverlayPopup,

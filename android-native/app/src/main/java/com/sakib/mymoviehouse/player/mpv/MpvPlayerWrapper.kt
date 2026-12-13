@@ -38,19 +38,19 @@ class MpvPlayerWrapper private constructor(
     // ------------------------------------------------------------------
 
     /** Current playback position in milliseconds, or -1 if unknown. */
-    var currentPositionMs: Long
+    val currentPositionMs: Long
         get() = if (released) -1L else runCatching {
             ((MPVLib.getPropertyDouble("time-pos") ?: 0.0) * 1000.0).toLong()
         }.getOrDefault(-1L)
 
     /** Duration in milliseconds, or -1 if unknown. */
-    var durationMs: Long
+    val durationMs: Long
         get() = if (released) -1L else runCatching {
             ((MPVLib.getPropertyDouble("duration") ?: 0.0) * 1000.0).toLong()
         }.getOrDefault(-1L)
 
     /** Whether the player is currently playing. */
-    var isPlaying: Boolean
+    val isPlaying: Boolean
         get() = if (released) false else runCatching {
             MPVLib.getPropertyBoolean("pause") == false
         }.getOrDefault(false)
@@ -374,6 +374,24 @@ class MpvPlayerWrapper private constructor(
             else -> null
         } ?: return
         dispatch(mapped)
+    }
+
+    override fun eventProperty(property: String) = Unit
+
+    override fun eventProperty(property: String, value: `is`.xyz.mpv.MPVNode) {
+        when (property) {
+            "time-pos" -> dispatch(MpvEvent("PositionChanged", currentPositionMs))
+            "duration" -> dispatch(MpvEvent("DurationChanged", durationMs))
+            "pause" -> dispatch(MpvEvent(if (isPlaying) "Playing" else "Paused"))
+            "demuxer-cache-duration" -> {
+                val seconds = runCatching { MPVLib.getPropertyDouble(property) ?: 0.0 }.getOrDefault(0.0)
+                dispatch(MpvEvent("Buffering", seconds.toFloat()))
+            }
+            "error" -> {
+                val error = runCatching { MPVLib.getPropertyString(property) }.getOrNull()
+                if (!error.isNullOrBlank()) dispatch(MpvEvent("Error", error))
+            }
+        }
     }
 
     override fun eventProperty(property: String, value: Long) {
