@@ -2621,6 +2621,7 @@ private fun VolumePopup(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerOverlayPopupContent(
     popup: PlayerOverlayPopup,
