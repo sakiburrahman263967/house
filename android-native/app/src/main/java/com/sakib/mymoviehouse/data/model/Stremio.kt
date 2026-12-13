@@ -474,7 +474,7 @@ data class EmbyServerConfig(
 data class PlayableStream(
     val url: String = "",
     val headers: Map<String, String> = emptyMap(),
-    val preferLibVlc: Boolean = false,
+    val preferMpv: Boolean = false,
     val isHls: Boolean = false,
     val serverLabel: String = "",
     val qualityBadge: String = "HD",
@@ -645,7 +645,7 @@ data class WatchProgress(
     val backdrop: String? = null,
     val streamUrl: String = "",
     val rawUrl: String = "",
-    val preferLibVlc: Boolean = false,
+    val preferMpv: Boolean = false,
     val headersJson: String = "",
     val episodeLabel: String? = null,
     val positionMs: Long = 0L,

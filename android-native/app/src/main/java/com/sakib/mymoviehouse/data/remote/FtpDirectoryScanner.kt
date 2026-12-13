@@ -182,7 +182,7 @@ class FtpDirectoryScanner {
         return PlayableStream(
             url = url,
             headers = emptyMap(),
-            preferLibVlc = isMkvOrLegacy || audio != null,
+            preferMpv = isMkvOrLegacy || audio != null,
             isHls = url.contains(".m3u8", ignoreCase = true),
             serverLabel = "FTP • $host",
             qualityBadge = quality,

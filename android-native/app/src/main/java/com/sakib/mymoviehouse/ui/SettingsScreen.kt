@@ -343,7 +343,7 @@ fun SettingsScreen(
                                 text = if (state.isLocalProxyRunning) {
                                     "Proxy ${state.localProxyUrl} • ${state.loadedCs3Keys.size} .cs3 loaded • Auto Backup ON"
                                 } else {
-                                    "Direct OkHttp / Jsoup / DexClassLoader / LibVLC • Auto Backup ON"
+                                    "Direct OkHttp / Jsoup / DexClassLoader / MPV • Auto Backup ON"
                                 },
                                 color = GlassColors.AccentCyan,
                                 fontSize = 10.sp,

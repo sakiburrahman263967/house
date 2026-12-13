@@ -696,8 +696,9 @@ fun PlayerSettingsSidePanel(
                         }
 
                         // Stream Quality (HLS adaptive variants exposed as MPV video tracks).
-                        // MPV Media.Track has no width/height fields, so label by track name/codec.
-                        val videoTracks = emptyList<Any>()
+                        val videoTracks = remember(mpvPlayer, positionMs) {
+                            mpvPlayer?.tracks("video").orEmpty()
+                        }
                         if (videoTracks.size > 1) {
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -716,7 +717,7 @@ fun PlayerSettingsSidePanel(
                                     onClick = { onSelectVideoQuality(-1, -1) },
                                 )
                                 videoTracks.forEachIndexed { idx, track ->
-                                    val label = track.name?.takeIf { name -> name.isNotBlank() }
+                                    val label = track.title.takeIf { it.isNotBlank() }
                                         ?: "Track ${idx + 1}"
                                     PanelChoiceChip(
                                         label = label,
@@ -861,17 +862,20 @@ fun PlayerSettingsSidePanel(
                         isExpanded = sectionExpandedMap["vp_audio_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_audio_tracks") },
                     ) {
-                        val tracks = emptyList<Any>()
-                        val currentId = -1
+                        val tracks = remember(mpvPlayer, positionMs) {
+                            mpvPlayer?.tracks("audio").orEmpty()
+                        }
                         if (tracks.isEmpty()) {
                             Text("Single / Default Track Active", color = PlayerDesignTokens.TextSecondary, fontSize = 13.sp)
                         } else {
                             tracks.forEach { t ->
-                                val sel = false
                                 TrackSelectionRow(
-                                    label = "Audio Track",
-                                    selected = sel,
-                                    onClick = { },
+                                    label = listOfNotNull(
+                                        t.title.takeIf { it.isNotBlank() },
+                                        t.lang.takeIf { it.isNotBlank() },
+                                    ).joinToString(" • ").ifBlank { "Audio Track ${t.id}" },
+                                    selected = t.selected,
+                                    onClick = { mpvPlayer?.selectTrack("audio", t.id) },
                                 )
                             }
                         }
@@ -983,14 +987,18 @@ fun PlayerSettingsSidePanel(
                         isExpanded = sectionExpandedMap["vp_sub_tracks"] ?: false,
                         onToggle = { onToggleSection("vp_sub_tracks") },
                     ) {
-                        val currentSpu = -1
-                        emptyList<Any>().forEach { t ->
-                            val sel = subtitleEnabled && customCuesCount == 0 && false
-                            val name = "Track"
+                        val embeddedSubs = remember(mpvPlayer, positionMs) {
+                            mpvPlayer?.tracks("sub").orEmpty()
+                        }
+                        embeddedSubs.forEach { t ->
+                            val name = listOfNotNull(
+                                t.title.takeIf { it.isNotBlank() },
+                                t.lang.takeIf { it.isNotBlank() },
+                            ).joinToString(" • ").ifBlank { "Subtitle ${t.id}" }
                             TrackSelectionRow(
                                 label = name,
-                                selected = sel,
-                                onClick = { onSelectEmbeddedVlcSub(0, name) },
+                                selected = subtitleEnabled && t.selected,
+                                onClick = { onSelectEmbeddedVlcSub(t.id, name) },
                             )
                         }
 
@@ -1180,12 +1188,12 @@ fun PlayerSettingsSidePanel(
 
                     PanelAccordionCard(
                         title = "Playback Engine",
-                        summary = "LibVLC HW",
+                        summary = "MPV HW",
                         isExpanded = sectionExpandedMap["vp_engine_switch"] ?: false,
                         onToggle = { onToggleSection("vp_engine_switch") },
                     ) {
                         Text(
-                            text = "Unified LibVLC engine — hardware decoding for MKV, AVI, TS, DTS, TrueHD, HEVC and HLS.",
+                            text = "Unified MPV engine — hardware decoding for MKV, AVI, TS, DTS, TrueHD, HEVC and HLS.",
                             color = PlayerDesignTokens.TextSecondary,
                             fontSize = 12.sp,
                         )

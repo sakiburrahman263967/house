@@ -17,7 +17,7 @@ import kotlin.math.sin
 
 /**
  * GPU real-time video color, gamma, hue & unsharp-mask applier targeting the active TextureView
- * inside either Media3 PlayerView or LibVLC VLCVideoLayout.
+ * inside the MPV video surface.
  * Works identically whether playback is active or paused.
  */
 object VideoColorEffectApplier {

@@ -9,7 +9,7 @@ data class ResolvedStream(
     val playableUrl: String,
     val rawUrl: String,
     val headers: Map<String, String> = emptyMap(),
-    val preferLibVlc: Boolean = false,
+    val preferMpv: Boolean = false,
     val isHls: Boolean = false,
     val isEmbed: Boolean = false,
     val isCustomFtp: Boolean = false,
@@ -243,7 +243,7 @@ object StreamUrlResolver {
             copyableLink,
         ).joinToString(" ")
 
-        val preferLibVlc = isPlayable && !isEmbed && !isHls && (
+        val preferMpv = isPlayable && !isEmbed && !isHls && (
             isEmby ||
                 isFtpUrl ||
                 stream.behaviorHints?.notWebReady == true ||
@@ -303,11 +303,11 @@ object StreamUrlResolver {
             isTorrent -> "Torrent"
             isYoutube -> "YouTube"
             !isPlayable -> "External"
-            isEmby -> "Emby • VLC"
-            isCustomFtp && preferLibVlc -> "FTP • VLC"
+            isEmby -> "Emby • MPV"
+            isCustomFtp && preferMpv -> "FTP • MPV"
             isCustomFtp -> "Custom FTP"
             isEmbed -> "Embed"
-            preferLibVlc -> "LibVLC HW"
+            preferMpv -> "MPV HW"
             isHls -> "HLS"
             else -> "Direct"
         }
@@ -324,7 +324,7 @@ object StreamUrlResolver {
             playableUrl = copyableLink,
             rawUrl = rawCandidate ?: copyableLink,
             headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty(),
-            preferLibVlc = preferLibVlc,
+            preferMpv = preferMpv,
             isHls = isHls,
             isEmbed = isEmbed,
             isCustomFtp = isCustomFtp,
@@ -364,7 +364,7 @@ object StreamUrlResolver {
             playableUrl = p.url,
             rawUrl = p.url,
             headers = p.headers,
-            preferLibVlc = p.preferLibVlc,
+            preferMpv = p.preferMpv,
             isHls = p.isHls,
             isEmbed = false,
             isCustomFtp = isFtp,
@@ -376,7 +376,7 @@ object StreamUrlResolver {
             qualityBadge = p.qualityBadge,
             sizeBadge = p.sizeBadge,
             audioBadge = p.audioBadge,
-            modeBadge = if (p.preferLibVlc) "LibVLC HW" else if (p.isHls) "HLS" else "Direct",
+            modeBadge = if (p.preferMpv) "MPV HW" else if (p.isHls) "HLS" else "Direct",
             detailsLine = p.detailsLine,
             isPlayable = true,
             isDownloadable = !p.isHls && isHttp,

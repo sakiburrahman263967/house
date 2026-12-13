@@ -188,8 +188,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("io.coil-kt:coil-compose:2.6.0")
 
-    // ---- Local Playback Engine: MPV-infinity (replaces LibVLC) ----
-    implementation("com.github.ZHINFINITY:Mpv-infinity:1.0.0")
+    // ---- Local Playback Engine: MPV (mpvRex-libmpv, same native core as MPV-infinity) ----
+    // (declared above via com.github.sfsakhawat999:mpvRex-libmpv)
 
     // ---- Room Database (Segmented Resumable Downloads) ----
     val roomVersion = "2.7.2"

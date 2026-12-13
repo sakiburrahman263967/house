@@ -1,11 +1,10 @@
 package com.sakib.mymoviehouse.player.offline
 
-enum class OfflineEngine { MPV, LIBVLC, MEDIA3 }
+enum class OfflineEngine { MPV, MEDIA3 }
 enum class FileBadge { OK, PARTIAL, BROKEN }
 
 fun offlineEngineOrder(mpvAvailable: Boolean, media3Available: Boolean): List<OfflineEngine> = buildList {
     if (mpvAvailable) add(OfflineEngine.MPV)
-    add(OfflineEngine.LIBVLC)
     if (media3Available) add(OfflineEngine.MEDIA3)
 }
 

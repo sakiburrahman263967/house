@@ -14,6 +14,7 @@ dependencyResolutionManagement {
         maven(url = "https://www.jitpack.io") {
             content {
                 includeGroup("com.github.sfsakhawat999")
+                includeGroup("com.github.ZHINFINITY")
             }
         }
     }

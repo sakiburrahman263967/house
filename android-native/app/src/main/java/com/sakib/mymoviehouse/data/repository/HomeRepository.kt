@@ -1582,7 +1582,7 @@ open class HomeRepository {
                         addonName = "Custom FTP Servers",
                         serverName = p.serverLabel,
                         behaviorHints = BehaviorHints(
-                            notWebReady = p.preferLibVlc,
+                            notWebReady = p.preferMpv,
                             proxyHeaders = if (p.headers.isNotEmpty()) ProxyHeaders(p.headers) else null,
                         ),
                     )
@@ -1802,7 +1802,7 @@ open class HomeRepository {
                         addonName = "Custom FTP Servers",
                         serverName = p.serverLabel,
                         behaviorHints = BehaviorHints(
-                            notWebReady = p.preferLibVlc,
+                            notWebReady = p.preferMpv,
                             proxyHeaders = if (p.headers.isNotEmpty()) ProxyHeaders(p.headers) else null,
                         ),
                     )

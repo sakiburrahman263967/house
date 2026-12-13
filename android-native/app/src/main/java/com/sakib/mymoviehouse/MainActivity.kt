@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
                                             append("&rawUrl=").append(Uri.encode(prog.rawUrl))
                                             append("&headers=").append(Uri.encode(prog.headersJson))
                                             append("&title=").append(Uri.encode(prog.title))
-                                            append("&preferLibVlc=").append(prog.preferLibVlc)
+                                            append("&preferMpv=").append(prog.preferMpv)
                                             append("&live=false")
                                             append("&mediaId=").append(Uri.encode(prog.id))
                                             append("&mediaType=").append(Uri.encode(prog.type))
@@ -265,14 +265,14 @@ class MainActivity : ComponentActivity() {
                                         val cleanHeadersJson = if (referer.isNotBlank()) {
                                             Gson().toJson(mapOf("Referer" to referer.trim()))
                                         } else ""
-                                        val preferVlc = isHls || directUrl.contains(".mkv", ignoreCase = true) ||
+                                        val preferMpv = isHls || directUrl.contains(".mkv", ignoreCase = true) ||
                                             directUrl.contains(".ts", ignoreCase = true)
                                         val route = buildString {
                                             append("player?url=").append(Uri.encode(directUrl.trim()))
                                             append("&rawUrl=").append(Uri.encode(directUrl.trim()))
                                             append("&headers=").append(Uri.encode(cleanHeadersJson))
                                             append("&title=").append(Uri.encode(title.ifBlank { "Manual Stream" }))
-                                            append("&preferLibVlc=").append(preferVlc)
+                                            append("&preferMpv=").append(preferMpv)
                                             append("&live=false")
                                             append("&mediaType=movie")
                                             append("&resumeMs=0")
@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
                                             append("&rawUrl=").append(Uri.encode(url))
                                             append("&headers=").append(Uri.encode(headers))
                                             append("&title=").append(Uri.encode(mediaTitle))
-                                            append("&preferLibVlc=").append(isHls || !isEmbed)
+                                            append("&preferMpv=").append(isHls || !isEmbed)
                                             append("&isEmbed=").append(isEmbed)
                                             append("&live=false&mediaType=movie&resumeMs=0")
                                         }
@@ -385,7 +385,7 @@ class MainActivity : ComponentActivity() {
                                             append("&rawUrl=").append(Uri.encode(resolved.rawUrl))
                                             append("&headers=").append(Uri.encode(resolved.headersJson))
                                             append("&title=").append(Uri.encode(playTitle))
-                                            append("&preferLibVlc=").append(resolved.preferLibVlc)
+                                            append("&preferMpv=").append(resolved.preferMpv)
                                             append("&isEmbed=").append(resolved.isEmbed)
                                             append("&live=false")
                                             append("&mediaId=").append(Uri.encode(resolvedId))
@@ -401,13 +401,13 @@ class MainActivity : ComponentActivity() {
                             }
 
                             composable(
-                                route = "player?url={url}&rawUrl={rawUrl}&headers={headers}&title={title}&preferLibVlc={preferLibVlc}&isEmbed={isEmbed}&live={live}&mediaId={mediaId}&mediaType={mediaType}&poster={poster}&backdrop={backdrop}&ep={ep}&resumeMs={resumeMs}",
+                                route = "player?url={url}&rawUrl={rawUrl}&headers={headers}&title={title}&preferMpv={preferMpv}&isEmbed={isEmbed}&live={live}&mediaId={mediaId}&mediaType={mediaType}&poster={poster}&backdrop={backdrop}&ep={ep}&resumeMs={resumeMs}",
                                 arguments = listOf(
                                     navArgument("url") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("rawUrl") { type = NavType.StringType; defaultValue = DUMMY_VIDEO_URL },
                                     navArgument("headers") { type = NavType.StringType; defaultValue = "" },
                                     navArgument("title") { type = NavType.StringType; defaultValue = "MyMovieHouse" },
-                                    navArgument("preferLibVlc") { type = NavType.BoolType; defaultValue = false },
+                                    navArgument("preferMpv") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("isEmbed") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("live") { type = NavType.BoolType; defaultValue = false },
                                     navArgument("mediaId") { type = NavType.StringType; defaultValue = "" },
@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val title = queueChannel?.name
                                     ?: Uri.decode(entry.arguments?.getString("title") ?: "MyMovieHouse")
-                                val preferLibVlc = entry.arguments?.getBoolean("preferLibVlc") ?: false
+                                val preferMpv = entry.arguments?.getBoolean("preferMpv") ?: false
                                 val isEmbed = !isLive && (entry.arguments?.getBoolean("isEmbed") ?: false)
                                 val mediaId = Uri.decode(entry.arguments?.getString("mediaId") ?: "").ifBlank { null }
                                 val mediaType = Uri.decode(entry.arguments?.getString("mediaType") ?: "movie")
@@ -456,7 +456,7 @@ class MainActivity : ComponentActivity() {
                                     subtitlesJson = encodedSubsJson,
                                     allStreams = if (isLive) emptyList() else currentPlayerStreams,
                                     title = title,
-                                    preferLibVlcInitially = preferLibVlc,
+                                    preferMpvInitially = preferMpv,
                                     isEmbedStream = isEmbed,
                                     isLiveTv = isLive,
                                     mediaId = mediaId,
@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
                                         val encodedHeaders = if (ch.headers.isEmpty()) "" else Uri.encode(Gson().toJson(ch.headers))
                                         append("&headers=").append(encodedHeaders)
                                         append("&title=").append(Uri.encode(ch.name))
-                                        append("&preferLibVlc=false")
+                                        append("&preferMpv=false")
                                         append("&live=true")
                                         append("&mediaId=").append(Uri.encode(ch.id))
                                     }

@@ -42,7 +42,7 @@ data class Film1kExtractionReport(
  * - Extracts <video>/<source>, inline JS file:/src:/sources:, .m3u8/.mp4 URLs,
  *   base64/atob payloads, JSON player setups (jwplayer/plyr/videojs), packed JS eval(p,a,c,k,e,d),
  *   and film1k.xyz /api/videos/<code>/embed/details
- * - Preserves Request Referer/Origin/User-Agent headers for Media3 & LibVLC
+ * - Preserves Request Referer/Origin/User-Agent headers for MPV playback
  * - Pure parsing functions have zero Android framework dependencies for fast JVM testing
  */
 object Film1kExtractor {

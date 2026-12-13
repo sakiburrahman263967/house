@@ -1281,7 +1281,7 @@ private fun FtpAndEmbyTab(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Emby Media Servers (X-Emby-Token)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
-                        "Connects directly with OkHttp passing X-Emby-Token or guest credentials, playing MKV natively via LibVLC.",
+                        "Connects directly with OkHttp passing X-Emby-Token or guest credentials, playing MKV natively via MPV.",
                         color = GlassColors.TextTertiary,
                         fontSize = 11.sp,
                     )

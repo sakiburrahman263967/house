@@ -73,11 +73,11 @@ class FileDoctorTest {
     @Test
     fun choosesEngineOrderWithoutUncompiledMpv() {
         assertEquals(
-            listOf(OfflineEngine.LIBVLC, OfflineEngine.MEDIA3),
+            listOf(OfflineEngine.MEDIA3),
             offlineEngineOrder(mpvAvailable = false, media3Available = true),
         )
         assertEquals(
-            listOf(OfflineEngine.MPV, OfflineEngine.LIBVLC, OfflineEngine.MEDIA3),
+            listOf(OfflineEngine.MPV, OfflineEngine.MEDIA3),
             offlineEngineOrder(mpvAvailable = true, media3Available = true),
         )
     }

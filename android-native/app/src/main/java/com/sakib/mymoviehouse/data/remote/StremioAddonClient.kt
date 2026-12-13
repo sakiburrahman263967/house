@@ -991,7 +991,7 @@ class StremioAddonClient {
         ).joinToString(" ")
 
         val isHls = url.contains(".m3u8", ignoreCase = true)
-        val preferLibVlc = !isHls && (
+        val preferMpv = !isHls && (
             stream.behaviorHints?.notWebReady == true ||
                 vlcPreferredRegex.containsMatchIn(combined)
             )
@@ -1024,7 +1024,7 @@ class StremioAddonClient {
         return PlayableStream(
             url = url,
             headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty(),
-            preferLibVlc = preferLibVlc,
+            preferMpv = preferMpv,
             isHls = isHls,
             serverLabel = serverLabel,
             qualityBadge = qualityBadge,

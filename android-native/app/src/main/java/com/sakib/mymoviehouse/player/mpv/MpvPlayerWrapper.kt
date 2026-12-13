@@ -3,203 +3,474 @@ package com.sakib.mymoviehouse.player.mpv
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.ViewGroup
 import androidx.core.content.FileProvider
+import `is`.xyz.mpv.MPVLib
 import java.io.File
 
 /**
- * MPV-infinity player wrapper.
- * Provides a unified API over the MPV-infinity native player so the rest of the app
- * does not depend directly on LibVLC classes.
+ * Unified MPV player wrapper built on the real `is.xyz.mpv.MPVLib` API
+ * (mpvRex-libmpv, the same native engine MPV-infinity ships).
+ *
+ * One wrapper instance owns one MPVLib core. The rest of the app talks to
+ * this class only — no LibVLC classes anywhere.
+ *
+ * Threading: MPVLib property reads/writes are thread-safe. Events arrive on
+ * MPV's internal thread; [onEvent] is always invoked on the main thread.
  */
 class MpvPlayerWrapper private constructor(
-    private val context: Context,
-    private val nativePlayer: Any
-) {
+    private val appContext: Context,
+) : MPVLib.EventObserver {
+
+    @Volatile
+    private var released = false
+
+    /** Event listener callbacks (main thread). */
+    var onEvent: ((MpvEvent) -> Unit)? = null
+
+    private var surfaceView: SurfaceView? = null
+    private var surfaceHolder: SurfaceHolder.Callback? = null
+
+    // ------------------------------------------------------------------
+    // Properties (backed by MPVLib)
+    // ------------------------------------------------------------------
 
     /** Current playback position in milliseconds, or -1 if unknown. */
     var currentPositionMs: Long
-        get() = try {
-            nativePlayer.javaClass.getMethod("getCurrentPositionMs").invoke(nativePlayer) as Long
-        } catch (e: Exception) {
-            -1L
-        }
+        get() = if (released) -1L else runCatching {
+            ((MPVLib.getPropertyDouble("time-pos") ?: 0.0) * 1000.0).toLong()
+        }.getOrDefault(-1L)
 
     /** Duration in milliseconds, or -1 if unknown. */
     var durationMs: Long
-        get() = try {
-            nativePlayer.javaClass.getMethod("getDurationMs").invoke(nativePlayer) as Long
-        } catch (e: Exception) {
-            -1L
-        }
+        get() = if (released) -1L else runCatching {
+            ((MPVLib.getPropertyDouble("duration") ?: 0.0) * 1000.0).toLong()
+        }.getOrDefault(-1L)
 
     /** Whether the player is currently playing. */
     var isPlaying: Boolean
-        get() = try {
-            nativePlayer.javaClass.getMethod("isPlaying").invoke(nativePlayer) as Boolean
-        } catch (e: Exception) {
-            false
-        }
+        get() = if (released) false else runCatching {
+            MPVLib.getPropertyBoolean("pause") == false
+        }.getOrDefault(false)
 
-    /** Whether hardware decoding is enabled. */
+    /** Whether hardware decoding is enabled (mediacodec). */
     var hwDecoderEnabled: Boolean
-        get() = true
+        get() = if (released) true else runCatching {
+            MPVLib.getPropertyString("hwdec")?.contains("mediacodec") == true
+        }.getOrDefault(true)
         set(value) {
-            try {
-                nativePlayer.javaClass.getMethod("setHWDecoderEnabled", Boolean::class.java)
-                    .invoke(nativePlayer, value)
-            } catch (e: Exception) {
-                // MPV-infinity may not expose this; ignore silently.
+            if (released) return
+            runCatching {
+                MPVLib.setPropertyString("hwdec", if (value) "mediacodec-copy" else "no")
             }
         }
 
     /** Playback rate (1.0f = normal). */
     var playbackRate: Float
-        get() = try {
-            nativePlayer.javaClass.getMethod("getPlaybackRate").invoke(nativePlayer) as Float
-        } catch (e: Exception) {
-            1.0f
-        }
+        get() = if (released) 1.0f else runCatching {
+            (MPVLib.getPropertyDouble("speed") ?: 1.0).toFloat()
+        }.getOrDefault(1.0f)
         set(value) {
-            try {
-                nativePlayer.javaClass.getMethod("setPlaybackRate", Float::class.java)
-                    .invoke(nativePlayer, value)
-            } catch (e: Exception) {
-                // ignore
-            }
+            if (released) return
+            runCatching { MPVLib.setPropertyDouble("speed", value.toDouble()) }
         }
 
-    /** Volume 0-200. */
+    /** Volume 0-200 (MPV volume scale). */
     var volume: Int
-        get() = try {
-            nativePlayer.javaClass.getMethod("getVolume").invoke(nativePlayer) as Int
-        } catch (e: Exception) {
-            100
-        }
+        get() = if (released) 100 else runCatching {
+            MPVLib.getPropertyInt("volume") ?: 100
+        }.getOrDefault(100)
         set(value) {
-            try {
-                nativePlayer.javaClass.getMethod("setVolume", Int::class.java)
-                    .invoke(nativePlayer, value.coerceIn(0, 200))
-            } catch (e: Exception) {
-                // ignore
-            }
+            if (released) return
+            runCatching { MPVLib.setPropertyInt("volume", value.coerceIn(0, 200)) }
         }
 
-    /** Aspect ratio mode. */
+    /** Aspect ratio string ("16:9", "4:3", "2.35:1", "-1" = auto). */
     var aspectRatio: String
-        get() = try {
-            nativePlayer.javaClass.getMethod("getAspectRatio").invoke(nativePlayer) as String
-        } catch (e: Exception) {
-            "default"
-        }
+        get() = if (released) "-1" else runCatching {
+            MPVLib.getPropertyString("video-aspect-override") ?: "-1"
+        }.getOrDefault("-1")
         set(value) {
-            try {
-                nativePlayer.javaClass.getMethod("setAspectRatio", String::class.java)
-                    .invoke(nativePlayer, value)
-            } catch (e: Exception) {
-                // ignore
-            }
+            if (released) return
+            runCatching { MPVLib.setPropertyString("video-aspect-override", value) }
         }
 
-    /** Event listener callbacks. */
-    var onEvent: ((MpvEvent) -> Unit)? = null
+    /** Video width in pixels (0 if unknown). */
+    val videoWidth: Int
+        get() = if (released) 0 else runCatching {
+            MPVLib.getPropertyInt("width") ?: 0
+        }.getOrDefault(0)
+
+    /** Video height in pixels (0 if unknown). */
+    val videoHeight: Int
+        get() = if (released) 0 else runCatching {
+            MPVLib.getPropertyInt("height") ?: 0
+        }.getOrDefault(0)
+
+    // ------------------------------------------------------------------
+    // Transport
+    // ------------------------------------------------------------------
 
     fun play() {
-        try {
-            nativePlayer.javaClass.getMethod("play").invoke(nativePlayer)
-        } catch (e: Exception) {
-            // ignore
-        }
+        if (released) return
+        runCatching { MPVLib.setPropertyBoolean("pause", false) }
     }
 
     fun pause() {
-        try {
-            nativePlayer.javaClass.getMethod("pause").invoke(nativePlayer)
-        } catch (e: Exception) {
-            // ignore
-        }
+        if (released) return
+        runCatching { MPVLib.setPropertyBoolean("pause", true) }
     }
 
     fun stop() {
-        try {
-            nativePlayer.javaClass.getMethod("stop").invoke(nativePlayer)
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    fun release() {
-        try {
-            nativePlayer.javaClass.getMethod("release").invoke(nativePlayer)
-        } catch (e: Exception) {
-            // ignore
-        }
+        if (released) return
+        runCatching { MPVLib.command(arrayOf("stop")) }
     }
 
     fun seekToMs(positionMs: Long) {
-        try {
-            nativePlayer.javaClass.getMethod("seekToMs", Long::class.java)
-                .invoke(nativePlayer, positionMs)
-        } catch (e: Exception) {
-            // ignore
+        if (released) return
+        runCatching {
+            MPVLib.command(arrayOf("seek", (positionMs / 1000.0).toString(), "absolute"))
         }
     }
 
+    /** Seek by a relative offset in milliseconds. */
+    fun seekByMs(deltaMs: Long) {
+        if (released) return
+        runCatching {
+            MPVLib.command(arrayOf("seek", (deltaMs / 1000.0).toString(), "relative"))
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Media loading
+    // ------------------------------------------------------------------
+
+    /**
+     * Load a media source. [uri] may be http(s), file, content or fd://.
+     * [headers] are sent as HTTP headers (User-Agent, Referer, Cookie...).
+     */
+    fun load(uri: Uri, headers: Map<String, String> = emptyMap()) {
+        if (released) return
+        val url = uri.toString()
+        runCatching {
+            val ua = headers["User-Agent"] ?: headers["user-agent"]
+            if (!ua.isNullOrBlank()) {
+                MPVLib.setPropertyString("user-agent", ua)
+            }
+            val referer = headers["Referer"] ?: headers["referer"]
+            if (!referer.isNullOrBlank()) {
+                MPVLib.setPropertyString("referrer", referer)
+            }
+            val cookie = headers["Cookie"] ?: headers["cookie"]
+            if (!cookie.isNullOrBlank()) {
+                MPVLib.setPropertyString("http-header-fields", "Cookie: $cookie")
+            }
+            MPVLib.command(arrayOf("loadfile", url))
+        }
+    }
+
+    /** Load from an already-open file descriptor (content:// sources). */
+    fun loadFromFd(fd: ParcelFileDescriptor) {
+        if (released) return
+        runCatching {
+            MPVLib.command(arrayOf("loadfile", "fd://${fd.fd}"))
+        }
+    }
+
+    /** Add an external subtitle file/URL. */
+    fun addSubtitle(uri: Uri) {
+        if (released) return
+        runCatching { MPVLib.command(arrayOf("sub-add", uri.toString())) }
+    }
+
+    // ------------------------------------------------------------------
+    // Tracks
+    // ------------------------------------------------------------------
+
+    data class TrackInfo(
+        val id: Int,
+        val type: String, // "video" | "audio" | "sub"
+        val title: String,
+        val lang: String,
+        val selected: Boolean,
+    )
+
+    fun tracks(type: String): List<TrackInfo> {
+        if (released) return emptyList()
+        return runCatching {
+            val count = MPVLib.getPropertyInt("track-list/count") ?: 0
+            val result = ArrayList<TrackInfo>(count)
+            for (i in 0 until count) {
+                val t = MPVLib.getPropertyString("track-list/$i/type") ?: continue
+                if (t != type) continue
+                val id = MPVLib.getPropertyInt("track-list/$i/id") ?: continue
+                val title = MPVLib.getPropertyString("track-list/$i/title")
+                    ?: MPVLib.getPropertyString("track-list/$i/lang")
+                    ?: "Track ${id + 1}"
+                val lang = MPVLib.getPropertyString("track-list/$i/lang").orEmpty()
+                val selected = MPVLib.getPropertyBoolean("track-list/$i/selected") == true
+                result.add(TrackInfo(id, t, title, lang, selected))
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    fun selectTrack(type: String, trackId: Int) {
+        if (released) return
+        runCatching {
+            val prop = when (type) {
+                "audio" -> "aid"
+                "sub" -> "sid"
+                else -> "vid"
+            }
+            MPVLib.setPropertyInt(prop, trackId)
+        }
+    }
+
+    fun disableSubtitles() {
+        if (released) return
+        runCatching { MPVLib.setPropertyString("sid", "no") }
+    }
+
+    // ------------------------------------------------------------------
+    // Video adjustments (brightness/contrast/saturation/gamma/hue/sharpness)
+    // ------------------------------------------------------------------
+
+    fun setVideoEq(
+        brightness: Float = 1f,
+        contrast: Float = 1f,
+        saturation: Float = 1f,
+        gamma: Float = 1f,
+        hueDeg: Float = 0f,
+        sharpness: Float = 0f,
+    ) {
+        if (released) return
+        runCatching {
+            MPVLib.setPropertyDouble("brightness", (brightness - 1.0).toDouble())
+            MPVLib.setPropertyDouble("contrast", (contrast - 1.0).toDouble())
+            MPVLib.setPropertyDouble("saturation", (saturation - 1.0).toDouble())
+            MPVLib.setPropertyDouble("gamma", (gamma - 1.0).toDouble())
+            MPVLib.setPropertyDouble("hue", hueDeg.toDouble())
+            if (sharpness > 0.001f) {
+                MPVLib.setPropertyString(
+                    "vf",
+                    "unsharp=luma_msize=5:luma_amount=${(sharpness * 1.5f).coerceIn(0f, 1.5f)}"
+                )
+            } else {
+                MPVLib.setPropertyString("vf", "")
+            }
+        }
+    }
+
+    /** Set an MPV audio filter chain (e.g. "equalizer=..."). Empty clears. */
+    fun setAudioFilter(filter: String) {
+        if (released) return
+        runCatching { MPVLib.setPropertyString("af", filter) }
+    }
+
+    /** Subtitle delay in microseconds (MPV sub-delay). */
+    fun setSpuDelay(delayUs: Long) {
+        if (released) return
+        runCatching { MPVLib.setPropertyDouble("sub-delay", delayUs / 1_000_000.0) }
+    }
+
+    /** Set a raw MPV property (escape hatch for advanced options). */
+    fun setProperty(name: String, value: String) {
+        if (released) return
+        runCatching { MPVLib.setPropertyString(name, value) }
+    }
+
+    fun setPropertyDouble(name: String, value: Double) {
+        if (released) return
+        runCatching { MPVLib.setPropertyDouble(name, value) }
+    }
+
+    // ------------------------------------------------------------------
+    // Surface handling
+    // ------------------------------------------------------------------
+
+    /**
+     * Attach this player to a [SurfaceView]. Safe to call repeatedly with the
+     * same view (Compose AndroidView update). Detaches the previous view.
+     */
     fun setVideoSurface(view: ViewGroup) {
-        try {
-            nativePlayer.javaClass.getMethod("setVideoSurface", ViewGroup::class.java)
-                .invoke(nativePlayer, view)
-        } catch (e: Exception) {
-            // ignore
+        val sv = view as? SurfaceView ?: return
+        if (released) return
+        if (surfaceView === sv) {
+            // Already attached — just re-assert the surface if it exists.
+            sv.holder.surface?.let { attachSurface(it) }
+            return
+        }
+        detachViews()
+        surfaceView = sv
+        val callback = object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                attachSurface(holder.surface)
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                attachSurface(holder.surface)
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                runCatching { MPVLib.setPropertyString("vo", "null") }
+            }
+        }
+        surfaceHolder = callback
+        sv.holder.addCallback(callback)
+        // If the surface already exists (view was laid out before attach), use it now.
+        if (sv.holder.surface != null && sv.holder.surface.isValid) {
+            attachSurface(sv.holder.surface)
+        }
+    }
+
+    private fun attachSurface(surface: Surface) {
+        if (released) return
+        runCatching {
+            MPVLib.setPropertyString("vo", "gpu")
+            MPVLib.attachSurface(surface)
         }
     }
 
     fun detachViews() {
-        try {
-            nativePlayer.javaClass.getMethod("detachViews").invoke(nativePlayer)
-        } catch (e: Exception) {
-            // ignore
+        runCatching { MPVLib.detachSurface() }
+        surfaceHolder?.let { cb ->
+            surfaceView?.holder?.removeCallback(cb)
+        }
+        surfaceHolder = null
+        surfaceView = null
+    }
+
+    // ------------------------------------------------------------------
+    // Lifecycle
+    // ------------------------------------------------------------------
+
+    fun release() {
+        if (released) return
+        released = true
+        runCatching { MPVLib.removeObserver(this) }
+        detachViews()
+        runCatching { MPVLib.command(arrayOf("stop")) }
+        runCatching { MPVLib.destroy() }
+        onEvent = null
+    }
+
+    // ------------------------------------------------------------------
+    // MPVLib.EventObserver
+    // ------------------------------------------------------------------
+
+    override fun event(eventId: Int) {
+        val mapped = when (eventId) {
+            MPVLib.mpvEventId.MPV_EVENT_FILE_LOADED -> MpvEvent("Playing")
+            MPVLib.mpvEventId.MPV_EVENT_PLAYBACK_RESTART -> MpvEvent("Playing")
+            MPVLib.mpvEventId.MPV_EVENT_END_FILE -> MpvEvent("EndReached")
+            MPVLib.mpvEventId.MPV_EVENT_IDLE -> MpvEvent("Paused")
+            else -> null
+        } ?: return
+        dispatch(mapped)
+    }
+
+    override fun eventProperty(property: String, value: Long) {
+        when (property) {
+            "time-pos" -> dispatch(MpvEvent("PositionChanged", value))
+            "duration" -> dispatch(MpvEvent("DurationChanged", value))
         }
     }
 
-    /** Create a new MPV player instance. */
+    override fun eventProperty(property: String, value: Boolean) {
+        if (property == "pause") {
+            dispatch(MpvEvent(if (value) "Paused" else "Playing"))
+        }
+    }
+
+    override fun eventProperty(property: String, value: Double) {
+        when (property) {
+            "time-pos" -> dispatch(MpvEvent("PositionChanged", (value * 1000).toLong()))
+            "duration" -> dispatch(MpvEvent("DurationChanged", (value * 1000).toLong()))
+            "demuxer-cache-duration" -> dispatch(
+                MpvEvent("Buffering", ((value * 1000).toFloat()))
+            )
+        }
+    }
+
+    override fun eventProperty(property: String, value: String) {
+        if (property == "error") {
+            dispatch(MpvEvent("Error", value))
+        }
+    }
+
+    private fun dispatch(event: MpvEvent) {
+        val callback = onEvent ?: return
+        // MPV events arrive on MPV's thread — hop to main for Compose state.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { callback(event) }
+        }
+    }
+
     companion object {
+        @Volatile
+        private var initialized = false
+
+        /**
+         * Create a new MPV player. [options] are MPV command-line style
+         * options like "--hwdec=mediacodec-copy" (leading "--" optional).
+         * Returns null if native init fails.
+         */
         fun create(context: Context, options: List<String> = emptyList()): MpvPlayerWrapper? {
             return try {
-                val clazz = Class.forName("com.zhinfinity.mpvinfinity.MpvPlayer")
-                val constructor = clazz.getConstructor(Context::class.java, List::class.java)
-                val instance = constructor.newInstance(context, options)
-                MpvPlayerWrapper(context, instance)
-            } catch (e: Exception) {
-                null
-            }
-        }
-
-        fun createMedia(nativePlayer: Any, uri: Uri, headers: Map<String, String> = emptyMap()): Any {
-            return try {
-                val clazz = Class.forName("com.zhinfinity.mpvinfinity.MpvMedia")
-                val ctor = clazz.getConstructor(Any::class.java, Uri::class.java, Map::class.java)
-                ctor.newInstance(nativePlayer, uri, headers)
-            } catch (e: Exception) {
-                // Fallback: try simpler constructor
-                try {
-                    val clazz = Class.forName("com.zhinfinity.mpvinfinity.MpvMedia")
-                    val ctor = clazz.getConstructor(Any::class.java, Uri::class.java)
-                    ctor.newInstance(nativePlayer, uri)
-                } catch (e2: Exception) {
-                    null
+                val appCtx = context.applicationContext
+                synchronized(this) {
+                    if (!initialized) {
+                        MPVLib.create(appCtx)
+                        applyDefaultOptions()
+                        MPVLib.init()
+                        initialized = true
+                    }
                 }
-            }
-        }
-
-        fun createMediaFromFd(nativePlayer: Any, fd: ParcelFileDescriptor): Any {
-            return try {
-                val clazz = Class.forName("com.zhinfinity.mpvinfinity.MpvMedia")
-                val ctor = clazz.getConstructor(Any::class.java, ParcelFileDescriptor::class.java)
-                ctor.newInstance(nativePlayer, fd)
+                val wrapper = MpvPlayerWrapper(appCtx)
+                // Apply per-instance options before init completes for this core.
+                options.forEach { raw ->
+                    val opt = raw.trim().removePrefix("--")
+                    val eq = opt.indexOf('=')
+                    if (eq > 0) {
+                        val name = opt.substring(0, eq)
+                        val value = opt.substring(eq + 1)
+                        runCatching { MPVLib.setPropertyString(name, value) }
+                    }
+                }
+                MPVLib.addObserver(wrapper)
+                observePlaybackProperties()
+                wrapper
             } catch (e: Exception) {
                 null
             }
+        }
+
+        private fun applyDefaultOptions() {
+            // Hardware decoding via MediaCodec (falls back gracefully).
+            runCatching { MPVLib.setOptionString("hwdec", "mediacodec-copy") }
+            runCatching { MPVLib.setOptionString("vo", "gpu") }
+            runCatching { MPVLib.setOptionString("gpu-context", "android") }
+            runCatching { MPVLib.setOptionString("ao", "audiotrack") }
+            runCatching { MPVLib.setOptionString("network-caching", "2500") }
+            runCatching { MPVLib.setOptionString("http-reconnect", "1") }
+            runCatching { MPVLib.setOptionString("demuxer-max-bytes", "150MiB") }
+            runCatching { MPVLib.setOptionString("demuxer-max-back-bytes", "50MiB") }
+            runCatching { MPVLib.setOptionString("cache", "yes") }
+            runCatching { MPVLib.setOptionString("cache-secs", "120") }
+            runCatching { MPVLib.setOptionString("tls-verify", "no") }
+            runCatching { MPVLib.setOptionString("sub-auto", "fuzzy") }
+            runCatching { MPVLib.setOptionString("keep-open", "yes") }
+        }
+
+        private fun observePlaybackProperties() {
+            runCatching { MPVLib.observeProperty("time-pos", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
+            runCatching { MPVLib.observeProperty("duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
+            runCatching { MPVLib.observeProperty("pause", MPVLib.mpvFormat.MPV_FORMAT_FLAG) }
+            runCatching { MPVLib.observeProperty("demuxer-cache-duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
         }
     }
 }
@@ -213,7 +484,8 @@ data class MpvEvent(
 fun buildContentUri(context: Context, filePath: String): String {
     val file = File(filePath)
     return try {
-        FileProvider.getUriForFile(context, "${context.packageName}.provider", file).toString()
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            .toString()
     } catch (e: Exception) {
         Uri.fromFile(file).toString()
     }

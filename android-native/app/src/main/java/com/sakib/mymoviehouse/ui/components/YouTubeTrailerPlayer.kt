@@ -26,7 +26,7 @@ import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 
 /**
  * Inline hero backdrop trailer player:
- * - Plays direct video URL with LibVLC if provided
+ * - Plays direct video URL with MPV if provided
  * - Otherwise embeds the resolved YouTube videoId via IFrame Player API (no controls, no loop)
  * - Supports dynamic mute/unmute toggle without recreating the player
  * - Notifies onEnded (show backdrop again, no loop) & onFailed (silent fallback to backdrop)

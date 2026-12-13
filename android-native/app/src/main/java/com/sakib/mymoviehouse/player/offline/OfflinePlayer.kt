@@ -95,7 +95,7 @@ object OfflinePlayer {
         append("&rawUrl=").append(Uri.encode(uri))
         append("&headers=")
         append("&title=").append(Uri.encode(title.ifBlank { "Offline Video" }))
-        append("&preferLibVlc=true&live=false")
+        append("&preferMpv=true&live=false")
         append("&mediaType=").append(Uri.encode(mediaType))
         append("&ep=").append(Uri.encode(episode))
         append("&resumeMs=0")

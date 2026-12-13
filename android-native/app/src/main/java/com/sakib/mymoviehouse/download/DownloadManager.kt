@@ -772,7 +772,7 @@ object DownloadManager {
             playableUrl = cleanUrl,
             rawUrl = cleanUrl,
             headers = headersMap,
-            preferLibVlc = effectiveHls || cleanUrl.contains(".mkv", ignoreCase = true),
+            preferMpv = effectiveHls || cleanUrl.contains(".mkv", ignoreCase = true),
             isHls = effectiveHls,
             serverLabel = if (effectiveHls) "Manual HLS URL" else "Manual URL",
             qualityBadge = if (effectiveHls) "HLS" else "HD",

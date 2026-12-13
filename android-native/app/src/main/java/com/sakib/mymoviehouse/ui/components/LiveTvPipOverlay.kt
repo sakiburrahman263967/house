@@ -401,7 +401,7 @@ fun LiveTvPipOverlay(
                                         .clickable { onOpenFullscreenLandscape(channel) }
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                 ) {
-                                    Text("Open VLC Full", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text("Open MPV Full", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

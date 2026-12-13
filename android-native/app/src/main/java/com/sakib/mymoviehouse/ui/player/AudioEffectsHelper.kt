@@ -9,9 +9,9 @@ import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
  * - "hall": Big Cinema Hall
  * - "normal": clean pass-through (equalizer cleared)
  *
- * Note: MPV-infinity Android API may not expose a native Equalizer.
+ * Note: MPV Android API may not expose a native Equalizer.
  * All modes are applied via the MpvPlayerWrapper abstraction so the rest
- * of the app does not depend on LibVLC classes.
+ * of the app does not depend on any other player engine classes.
  */
 object AudioEffectsHelper {
 
@@ -28,22 +28,16 @@ object AudioEffectsHelper {
 
     fun applyMpvAudioMode(mpvPlayer: MpvPlayerWrapper?, audioMode: String) {
         if (mpvPlayer == null) return
-        // MPV-infinity may not expose a native Equalizer on Android.
+        // MPV may not expose a native Equalizer on Android.
         // The wrapper provides a no-op path; future versions can add
         // native equalizer support here without changing call sites.
         when (audioMode) {
             "bass", "8d", "hall" -> {
                 // Apply via MPV audio filters if available; otherwise ignore.
-                runCatching {
-                    mpvPlayer.javaClass.getMethod("setAudioFilter", String::class.java)
-                        .invoke(mpvPlayer, "equalizer=f=$audioMode")
-                }
+                runCatching { mpvPlayer.setAudioFilter("equalizer=f=$audioMode") }
             }
             else -> {
-                runCatching {
-                    mpvPlayer.javaClass.getMethod("setAudioFilter", String::class.java)
-                        .invoke(mpvPlayer, "equalizer=f=flat")
-                }
+                runCatching { mpvPlayer.setAudioFilter("equalizer=f=flat") }
             }
         }
     }
