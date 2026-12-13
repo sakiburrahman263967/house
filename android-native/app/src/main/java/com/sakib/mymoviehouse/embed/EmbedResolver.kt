@@ -188,7 +188,7 @@ object EmbedResolver {
 }
 
 private class ResolveSignalException(val failure: ResolveFailure) : Exception()
-private const val INTERACTION_JS = """
+const val INTERACTION_JS = """
 (function(){
   var selectors=['button[aria-label*=play i]','button[class*=play i]','[role=button][class*=play i]','.play-button','.vjs-big-play-button','.jw-display-icon-container','.plyr__control--overlaid','#play','.play-overlay','[data-action=play]'];
   selectors.forEach(function(s){document.querySelectorAll(s).forEach(function(e){try{e.click()}catch(_){}})});

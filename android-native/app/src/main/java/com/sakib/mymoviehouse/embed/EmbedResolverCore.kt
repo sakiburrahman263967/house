@@ -28,7 +28,7 @@ internal fun failureFor(signal: CaptureSignal): ResolveFailure? = when (signal) 
     CaptureSignal.NONE -> ResolveFailure.NoMediaFound
     CaptureSignal.MEDIA -> null
 }
-internal fun classifyMedia(url: String, contentType: String = ""): MediaKind? {
+fun classifyMedia(url: String, contentType: String = ""): MediaKind? {
     val path = url.substringBefore('?').substringBefore('#').lowercase()
     val type = contentType.lowercase()
     return when {

@@ -13,6 +13,6 @@ suspend fun resolveStreamEmbed(context: Context, stream: ResolvedStream): Result
             isHls = result.media.kind == MediaKind.HLS,
             isEmbed = false,
         ))
-        is ResolveResult.Failure -> Result.failure(IllegalStateException(result.failure.reason))
+        is ResolveResult.Failure -> Result.failure(ResolveFailureException(result.failure))
     }
 }

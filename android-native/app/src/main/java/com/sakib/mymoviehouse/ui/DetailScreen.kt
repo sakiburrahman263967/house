@@ -126,10 +126,14 @@ import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
-import com.sakib.mymoviehouse.embed.resolveStreamEmbed
+import com.sakib.mymoviehouse.embed.EmbedHideRule
+import com.sakib.mymoviehouse.embed.EmbedResolveController
+import com.sakib.mymoviehouse.embed.MediaKind
+import com.sakib.mymoviehouse.embed.RowResolveState
 import com.sakib.mymoviehouse.ui.components.AzNudeHubTab
 import com.sakib.mymoviehouse.ui.components.AzNudePhotoLightboxDialog
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
+import com.sakib.mymoviehouse.ui.components.ManualResolveDialog
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ResourceStreamsBox
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
@@ -178,6 +182,11 @@ fun DetailScreen(
     var azBatchGroupTitle by remember { mutableStateOf("") }
     var azBatchLoading by remember { mutableStateOf(false) }
     var azBatchPlans by remember { mutableStateOf<List<com.sakib.mymoviehouse.download.AzNudeClipPlan>>(emptyList()) }
+    // Stage 15: embed resolution state per resource row + manual fallback dialog target.
+    val embedResolveController = remember { EmbedResolveController() }
+    val embedRowStates by embedResolveController.rowStates.collectAsStateWithLifecycle()
+    var manualResolveTarget by remember { mutableStateOf<ResolvedStream?>(null) }
+    var manualResolveForDownload by remember { mutableStateOf(false) }
 
     val isDataSaver = remember(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -225,7 +234,23 @@ fun DetailScreen(
             val titleText = buildPlayTitle(meta?.displayTitle, state.selectedEpisodeLabel)
             onPlayStream(verified, titleText, meta, state.selectedEpisodeLabel, state.subtitles, state.streams)
         }
-        if (chosen.fromStaleCache && !chosen.isEmbed) {
+        if (chosen.isEmbed) {
+            // Stage 15: embed/page link — resolve to the real media URL first.
+            coroutineScope.launch {
+                val resolved = embedResolveController.resolveForPlay(context, chosen)
+                if (resolved != null) {
+                    invokePlay(resolved)
+                } else {
+                    val rowState = embedResolveController.stateFor(chosen)
+                    if (rowState is RowResolveState.NeedsManualPlay) {
+                        manualResolveForDownload = false
+                        manualResolveTarget = chosen
+                    } else if (rowState is RowResolveState.Failed) {
+                        android.widget.Toast.makeText(context, rowState.reason, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } else if (chosen.fromStaleCache && !chosen.isEmbed) {
             coroutineScope.launch {
                 val verified = viewModel.verifyStreamBeforeStart(chosen, forDownload = false)
                 if (verified != null) {
@@ -271,7 +296,23 @@ fun DetailScreen(
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
         }
-        if (chosen.fromStaleCache && !chosen.isEmbed) {
+        if (chosen.isEmbed) {
+            // Stage 15: resolve embed to a direct media URL before enqueueing.
+            coroutineScope.launch {
+                val resolved = embedResolveController.resolveForDownload(context, chosen)
+                if (resolved != null) {
+                    enqueueVerified(resolved)
+                } else {
+                    val rowState = embedResolveController.stateFor(chosen)
+                    if (rowState is RowResolveState.NeedsManualPlay) {
+                        manualResolveForDownload = true
+                        manualResolveTarget = chosen
+                    } else if (rowState is RowResolveState.Failed) {
+                        android.widget.Toast.makeText(context, rowState.reason, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } else if (chosen.fromStaleCache && !chosen.isEmbed) {
             coroutineScope.launch {
                 val verified = viewModel.verifyStreamBeforeStart(chosen, forDownload = true)
                 if (verified != null) {
@@ -1197,8 +1238,8 @@ fun DetailScreen(
 
             // Single Scrollable Resources & Streams Container Box
             item(key = "resource_streams_section", contentType = "resource_streams") {
-                val visibleStreams = remember(state.streams, state.selectedAddonFilterId) {
-                    if (state.selectedAddonFilterId.isNullOrBlank()) {
+                val visibleStreams = remember(state.streams, state.selectedAddonFilterId, embedRowStates) {
+                    val base = if (state.selectedAddonFilterId.isNullOrBlank()) {
                         state.streams
                     } else {
                         state.streams.filter {
@@ -1206,6 +1247,9 @@ fun DetailScreen(
                                 it.addonLabel.contains(state.selectedAddonFilterId.orEmpty(), true)
                         }
                     }
+                    // Stage 15 hide rule: embeds failing NoMediaFound/Drm/BlobOnly
+                    // twice are hidden; Timeout/Captcha rows stay visible.
+                    base.filterNot { embedResolveController.isHidden(it) }
                 }
 
                 Column(
@@ -1288,6 +1332,11 @@ fun DetailScreen(
                             startDownloadGuarded(stream, null)
                         },
                         isSeries = isSeriesContent,
+                        rowResolveStates = embedRowStates,
+                        onManualPlay = { stream ->
+                            manualResolveForDownload = false
+                            manualResolveTarget = stream
+                        },
                     )
                 }
             }
@@ -1760,6 +1809,45 @@ fun DetailScreen(
                     saveTreeUri = treeUri,
                 )
             },
+        )
+    }
+
+    // Stage 15 manual fallback: full-screen WebView dialog with the same
+    // sniffing capture. Closes itself as soon as a media URL is captured.
+    manualResolveTarget?.let { target ->
+        ManualResolveDialog(
+            pageUrl = target.playableUrl,
+            headers = target.headers,
+            onMediaCaptured = { mediaUrl, kind, capturedHeaders ->
+                val resolved = target.copy(
+                    playableUrl = mediaUrl,
+                    rawUrl = mediaUrl,
+                    headers = capturedHeaders,
+                    isHls = kind == MediaKind.HLS,
+                    isEmbed = false,
+                )
+                embedResolveController.recordSuccess(target)
+                manualResolveTarget = null
+                if (manualResolveForDownload) {
+                    startDownloadGuarded(resolved, null)
+                } else {
+                    startPlaybackGuarded(resolved)
+                }
+            },
+            onSignal = { signal ->
+                if (signal == "drm") {
+                    embedResolveController.recordFailure(
+                        target,
+                        com.sakib.mymoviehouse.embed.ResolveFailure.Drm,
+                    )
+                    android.widget.Toast.makeText(
+                        context,
+                        EmbedHideRule.userMessage(com.sakib.mymoviehouse.embed.ResolveFailure.Drm),
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+            onDismiss = { manualResolveTarget = null },
         )
     }
 }

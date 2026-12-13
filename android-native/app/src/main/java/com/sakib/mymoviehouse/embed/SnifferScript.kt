@@ -1,6 +1,6 @@
 package com.sakib.mymoviehouse.embed
 
-internal const val SNIFFER_JS = """
+const val SNIFFER_JS = """
 (function(){
   if (window.__mmhSnifferInstalled) return;
   window.__mmhSnifferInstalled = true;

@@ -461,11 +461,39 @@ object DownloadManager {
                     continue
                 }
 
-                val url = verifiedStream.playableUrl.trim()
+                // Stage 15: embed/page candidates are resolved to a direct
+                // media URL before enqueueing. A hidden WebView needs the
+                // app in the foreground, so while backgrounded the episode
+                // pauses with a visible state and continues on return.
+                val resolvedStream = if (verifiedStream.isEmbed) {
+                    val isForeground = runCatching {
+                        val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                        am?.appTasks?.firstOrNull()?.taskInfo?.isRunning == true
+                    }.getOrDefault(true)
+                    if (com.sakib.mymoviehouse.embed.BatchResolveGate.mustWaitForForeground(true, isForeground)) {
+                        val reason = com.sakib.mymoviehouse.embed.BatchResolveGate.WAITING_LABEL
+                        skippedList.add(SkippedBatchItem(ep, epTag, reason))
+                        AppLogger.dlWarn("batch-item: ep=$epTag state=paused reason=$reason")
+                        continue
+                    }
+                    val embedResult = com.sakib.mymoviehouse.embed.resolveStreamEmbed(appCtx, verifiedStream)
+                    embedResult.getOrNull() ?: run {
+                        val failure = (embedResult.exceptionOrNull() as? com.sakib.mymoviehouse.embed.ResolveFailureException)?.failure
+                        val reason = failure?.let { com.sakib.mymoviehouse.embed.EmbedHideRule.userMessage(it) }
+                            ?: "Could not resolve embed source"
+                        skippedList.add(SkippedBatchItem(ep, epTag, reason))
+                        AppLogger.dlWarn("batch-item: ep=$epTag state=skipped reason=$reason")
+                        continue
+                    }
+                } else {
+                    verifiedStream
+                }
+
+                val url = resolvedStream.playableUrl.trim()
                 val badUrlReason = when {
                     !url.startsWith("http://", true) && !url.startsWith("https://", true) ->
                         "Not a direct HTTP/HTTPS link"
-                    url.contains(".m3u8", true) || verifiedStream.isHls || verifiedStream.isEmbed ->
+                    url.contains(".m3u8", true) || resolvedStream.isHls || resolvedStream.isEmbed ->
                         "No downloadable source (only embed/HLS)"
                     else -> null
                 }
@@ -477,7 +505,7 @@ object DownloadManager {
 
                 val entity = buildDownloadItem(
                     context = appCtx,
-                    stream = verifiedStream,
+                    stream = resolvedStream,
                     title = seriesTitle,
                     type = "series",
                     posterUrl = ep.stillPath ?: posterFallback,

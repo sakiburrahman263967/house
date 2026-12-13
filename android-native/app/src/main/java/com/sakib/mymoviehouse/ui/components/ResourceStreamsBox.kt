@@ -130,6 +130,10 @@ fun ResourceStreamsBox(
     idleHintMessage: String? = null,
     isSeries: Boolean = false,
     lightTheme: Boolean = false,
+    // Stage 15: per-row embed resolution state ("Resolving..." / failure
+    // reason / "Open and press play"). Null = no resolver UI (unchanged).
+    rowResolveStates: Map<String, com.sakib.mymoviehouse.embed.RowResolveState> = emptyMap(),
+    onManualPlay: ((ResolvedStream) -> Unit)? = null,
 ) {
     val palette = PlayerDesignTokens.palette(lightTheme)
     val context = LocalContext.current
@@ -675,6 +679,8 @@ fun ResourceStreamsBox(
                                                 sizeRangeSpec = activeRangeSpec,
                                                 isSeries = isSeries,
                                                 palette = palette,
+                                                resolveState = rowResolveStates[stream.playableUrl],
+                                                onManualPlay = onManualPlay?.let { handler -> { handler(stream) } },
                                             )
                                         }
                                     }
@@ -695,6 +701,8 @@ fun ResourceStreamsBox(
                                             sizeRangeSpec = activeRangeSpec,
                                             isSeries = isSeries,
                                             palette = palette,
+                                            resolveState = rowResolveStates[stream.playableUrl],
+                                            onManualPlay = onManualPlay?.let { handler -> { handler(stream) } },
                                         )
                                     }
                                 }
@@ -908,6 +916,8 @@ private fun ResourceStreamRow(
     sizeRangeSpec: SizeRangeReducer.SizeRangeSpec,
     isSeries: Boolean,
     palette: PlayerPalette,
+    resolveState: com.sakib.mymoviehouse.embed.RowResolveState? = null,
+    onManualPlay: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -1024,6 +1034,74 @@ private fun ResourceStreamRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                // Stage 15 embed resolution state for this row.
+                when (val rs = resolveState) {
+                    is com.sakib.mymoviehouse.embed.RowResolveState.Resolving -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = palette.AccentCyan,
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = "Resolving...",
+                                color = palette.AccentCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    is com.sakib.mymoviehouse.embed.RowResolveState.NeedsManualPlay -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.AmberTint)
+                                .clickable(enabled = onManualPlay != null) { onManualPlay?.invoke() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = palette.Amber,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Open and press play",
+                                    color = palette.Amber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    is com.sakib.mymoviehouse.embed.RowResolveState.Failed -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.DangerTint)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = rs.reason,
+                                color = palette.Danger,
+                                fontSize = 10.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    null -> Unit
+                }
 
                 if (!stream.isPlayable && !stream.disabledReason.isNullOrBlank()) {
                     Box(
