@@ -75,6 +75,7 @@ android {
             pickFirsts += listOf("META-INF/nanohttpd/default-mimetypes.properties")
         }
         jniLibs {
+            useLegacyPackaging = true
             pickFirsts += listOf("**/libc++_shared.so")
         }
     }
@@ -160,6 +161,7 @@ dependencies {
     if (rustEnabled) {
         implementation("net.java.dev.jna:jna:5.14.0@aar")
     }
+    implementation("com.github.sfsakhawat999:mpvRex-libmpv:v0.1.0")
 
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")

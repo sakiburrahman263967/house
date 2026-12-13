@@ -10,6 +10,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven(url = "https://mpvrex.github.io/mpvRex-libmpv")
+        maven(url = "https://www.jitpack.io") {
+            content {
+                includeGroup("com.github.sfsakhawat999")
+            }
+        }
     }
 }
 rootProject.name = "MyMovieHouse"
