@@ -12,7 +12,7 @@ val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
 
 android {
     namespace = "com.sakib.mymoviehouse"
-    compileSdk = 34
+    compileSdk = 35
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
