@@ -438,7 +438,7 @@ fun VideoPlayerScreen(
                 val text = runCatching {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
-                if (text.isNotBlank()) {
+                if (!text.isNullOrBlank()) {
                     val cues = parseSrtOrVtt(text)
                     customCues = cues
                     customSubLabel = uri.lastPathSegment?.substringAfterLast('/') ?: "Custom Subtitle"
@@ -473,7 +473,7 @@ fun VideoPlayerScreen(
         mpvPlayer?.let { mp ->
             applyMpvAdjustments(mp, displayedEqState)
         }
-        VideoColorEffectApplier.applyToContainer(videoSurfaceView as? ViewGroup, displayedEqState)
+        videoSurfaceView?.let { VideoColorEffectApplier.applyToView(it, displayedEqState) }
     }
 
     val recordFirstStartIfNeeded: (String) -> Unit = { engineName ->
@@ -491,7 +491,7 @@ fun VideoPlayerScreen(
     }
 
     val captureCurrentPositionMs: () -> Long = {
-        mpvPlayer?.currentPositionMs.takeIf { it > 0 } ?: positionMs
+        mpvPlayer?.currentPositionMs?.takeIf { it > 0 } ?: positionMs
     }
 
     val handleEngineFailure: (String) -> Unit = { rawErr ->
@@ -1202,7 +1202,7 @@ fun VideoPlayerScreen(
     val persistEq: (VideoEqState) -> Unit = { st ->
         eqState = st
         mpvPlayer?.let { mp -> applyMpvAdjustments(mp, st) }
-        VideoColorEffectApplier.applyToContainer(videoSurfaceView as? ViewGroup, st)
+        videoSurfaceView?.let { VideoColorEffectApplier.applyToView(it, st) }
         PrefsStore.saveEqSettings(
             preset = st.presetId,
             intensity = st.intensityPct,
@@ -1305,8 +1305,8 @@ fun VideoPlayerScreen(
 
                 val lStart = loopStartMs
                 val lEnd = loopEndMs
-                if (!isLiveTv && lStart != null && lEnd != null && lEnd > lStart && currentPos >= lEnd) {
-                    seekToMs(lStart)
+                if (!isLiveTv && lStart != null && lEnd != null && currentPos >= lEnd) {
+                    if (lEnd > lStart) seekToMs(lStart)
                 }
             }
             tick++
@@ -1681,13 +1681,13 @@ fun VideoPlayerScreen(
                                 )
                                 videoSurfaceView = surface
                                 mpvPlayer?.setVideoSurface(surface)
-                                VideoColorEffectApplier.applyToContainer(surface, displayedEqState)
+                                VideoColorEffectApplier.applyToView(surface, displayedEqState)
                                 surface
                             },
                             update = { layout ->
                                 videoSurfaceView = layout
                                 mpvPlayer?.setVideoSurface(layout)
-                                VideoColorEffectApplier.applyToContainer(layout, displayedEqState)
+                                VideoColorEffectApplier.applyToView(layout, displayedEqState)
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -1753,7 +1753,7 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(top = 8.dp, horizontal = 12.dp)
+                    .padding(start = 12.dp, top = 8.dp, end = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1881,7 +1881,7 @@ fun VideoPlayerScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 16.dp, bottom = 8.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                     .onGloballyPositioned { coords ->
                         bottomDeckTopPx = coords.positionInRoot().y
                     }

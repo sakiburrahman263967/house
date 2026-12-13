@@ -63,7 +63,7 @@ fun YouTubeTrailerBackdrop(
             AppLogger.trailer("Direct trailer state update muted=$isMuted active=$isActive host=${AppLogger.maskUrl(directUrl)}")
             runCatching { mpvPlayer?.volume = if (isMuted) 0 else 100 }
             if (isActive) {
-                if (!mpvPlayer?.isPlaying == true) mpvPlayer?.play()
+                if (mpvPlayer?.isPlaying != true) mpvPlayer?.play()
             } else {
                 mpvPlayer?.pause()
             }

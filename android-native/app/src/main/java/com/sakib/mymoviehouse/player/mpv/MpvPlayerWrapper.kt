@@ -6,7 +6,6 @@ import android.os.ParcelFileDescriptor
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.ViewGroup
 import androidx.core.content.FileProvider
 import `is`.xyz.mpv.MPVLib
 import java.io.File
@@ -126,13 +125,13 @@ class MpvPlayerWrapper private constructor(
 
     fun stop() {
         if (released) return
-        runCatching { MPVLib.command(arrayOf("stop")) }
+        runCatching { MPVLib.command("stop") }
     }
 
     fun seekToMs(positionMs: Long) {
         if (released) return
         runCatching {
-            MPVLib.command(arrayOf("seek", (positionMs / 1000.0).toString(), "absolute"))
+            MPVLib.command("seek ${(positionMs / 1000.0)} absolute")
         }
     }
 
@@ -140,7 +139,7 @@ class MpvPlayerWrapper private constructor(
     fun seekByMs(deltaMs: Long) {
         if (released) return
         runCatching {
-            MPVLib.command(arrayOf("seek", (deltaMs / 1000.0).toString(), "relative"))
+            MPVLib.command("seek ${(deltaMs / 1000.0)} relative")
         }
     }
 
@@ -168,7 +167,7 @@ class MpvPlayerWrapper private constructor(
             if (!cookie.isNullOrBlank()) {
                 MPVLib.setPropertyString("http-header-fields", "Cookie: $cookie")
             }
-            MPVLib.command(arrayOf("loadfile", url))
+            MPVLib.command("loadfile \"${url.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         }
     }
 
@@ -176,14 +175,17 @@ class MpvPlayerWrapper private constructor(
     fun loadFromFd(fd: ParcelFileDescriptor) {
         if (released) return
         runCatching {
-            MPVLib.command(arrayOf("loadfile", "fd://${fd.fd}"))
+            MPVLib.command("loadfile fd://${fd.fd}")
         }
     }
 
     /** Add an external subtitle file/URL. */
     fun addSubtitle(uri: Uri) {
         if (released) return
-        runCatching { MPVLib.command(arrayOf("sub-add", uri.toString())) }
+        runCatching {
+            val url = uri.toString().replace("\\", "\\\\").replace("\"", "\\\"")
+            MPVLib.command("sub-add \"$url\"")
+        }
     }
 
     // ------------------------------------------------------------------
@@ -296,8 +298,7 @@ class MpvPlayerWrapper private constructor(
      * Attach this player to a [SurfaceView]. Safe to call repeatedly with the
      * same view (Compose AndroidView update). Detaches the previous view.
      */
-    fun setVideoSurface(view: ViewGroup) {
-        val sv = view as? SurfaceView ?: return
+    fun setVideoSurface(sv: SurfaceView) {
         if (released) return
         if (surfaceView === sv) {
             // Already attached — just re-assert the surface if it exists.
@@ -353,7 +354,7 @@ class MpvPlayerWrapper private constructor(
         released = true
         runCatching { MPVLib.removeObserver(this) }
         detachViews()
-        runCatching { MPVLib.command(arrayOf("stop")) }
+        runCatching { MPVLib.command("stop") }
         // MPVLib is a process-wide singleton core: only destroy it when the
         // last live wrapper is released, otherwise other players (PiP,
         // trailer, main screen) would lose their engine.
@@ -365,12 +366,11 @@ class MpvPlayerWrapper private constructor(
     // MPVLib.EventObserver
     // ------------------------------------------------------------------
 
-    override fun event(eventId: Int) {
+    override fun event(eventId: Int, data: `is`.xyz.mpv.MPVNode) {
         val mapped = when (eventId) {
-            MPVLib.mpvEventId.MPV_EVENT_FILE_LOADED -> MpvEvent("Playing")
-            MPVLib.mpvEventId.MPV_EVENT_PLAYBACK_RESTART -> MpvEvent("Playing")
-            MPVLib.mpvEventId.MPV_EVENT_END_FILE -> MpvEvent("EndReached")
-            MPVLib.mpvEventId.MPV_EVENT_IDLE -> MpvEvent("Paused")
+            8, 21 -> MpvEvent("Playing")
+            7 -> MpvEvent("EndReached")
+            11 -> MpvEvent("Paused")
             else -> null
         } ?: return
         dispatch(mapped)
@@ -491,10 +491,10 @@ class MpvPlayerWrapper private constructor(
         }
 
         private fun observePlaybackProperties() {
-            runCatching { MPVLib.observeProperty("time-pos", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
-            runCatching { MPVLib.observeProperty("duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
-            runCatching { MPVLib.observeProperty("pause", MPVLib.mpvFormat.MPV_FORMAT_FLAG) }
-            runCatching { MPVLib.observeProperty("demuxer-cache-duration", MPVLib.mpvFormat.MPV_FORMAT_DOUBLE) }
+            runCatching { MPVLib.observeProperty("time-pos", 5) }
+            runCatching { MPVLib.observeProperty("duration", 5) }
+            runCatching { MPVLib.observeProperty("pause", 3) }
+            runCatching { MPVLib.observeProperty("demuxer-cache-duration", 5) }
         }
     }
 }
