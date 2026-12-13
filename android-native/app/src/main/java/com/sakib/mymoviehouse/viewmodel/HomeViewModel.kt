@@ -411,8 +411,25 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     } else {
                         AdultCatalogPolicy.featuredCatalogs(allAdultDefs)
                     }
-                    if (targetDefs.isNotEmpty()) hydrateCatalogDefs(targetDefs, homeMap)
-                    else AdultCatalogPolicy.sortPinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
+                    val featuredRows = if (targetDefs.isNotEmpty()) {
+                        hydrateCatalogDefs(targetDefs, homeMap)
+                    } else emptyList()
+                    if (featuredRows.isNotEmpty()) {
+                        featuredRows
+                    } else {
+                        // Featured scrapers returned nothing (site unreachable/blocked):
+                        // fall back to every adult catalog so defaults still show.
+                        val allRows = hydrateCatalogDefs(
+                            AdultCatalogPolicy.sortPinnedFirst(allAdultDefs).take(16),
+                            homeMap,
+                        )
+                        AppLogger.addon(
+                            "ADULT filter defs=${allAdultDefs.size} featuredDefs=${targetDefs.size} " +
+                                "featuredRows=${featuredRows.size} fallbackRows=${allRows.size} showAll=${_showAllAdultCatalogs.value}"
+                        )
+                        if (allRows.isNotEmpty()) allRows
+                        else AdultCatalogPolicy.sortPinnedFirst(cachedHomeRows.filter { isAdultCatalog(it) })
+                    }
                 }
                 HomeCategoryFilter.CLOUDSTREAM -> {
                     if (cloudStreamDefs.isEmpty()) {

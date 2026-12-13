@@ -69,7 +69,7 @@ data class Catalog(
             val adultProviderKeywords = listOf(
                 "cxxx", "porn", "xvideo", "xnxx", "jav", "superjav",
                 "hentai", "cam4", "ptube", "eporner", "xhamster", "perverzija",
-                "actionview", "desisins", "film1k", "aznude", "faphouse", "adulttime", "javguru", "erotic", "nsfw"
+                "actionview", "desisins", "film1k", "aznude", "faphouse", "adulttime", "javguru", "erotic", "nsfw", "adult", "xxx"
             )
             val isProviderAdult = adultProviderKeywords.any { addonLower.contains(it) || catIdLower.contains(it) }
             val hasAdultGenre = safeGenres.any { it.equals("Adult", true) || it.equals("XXX", true) || it.equals("18+", true) || it.equals("NSFW", true) || it.equals("Erotica", true) }

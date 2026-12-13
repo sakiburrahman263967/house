@@ -499,14 +499,19 @@ fun HomeScreen(
                                 contentPadding = 18.dp,
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    val isAdultTab = categoryFilter == HomeCategoryFilter.ADULT
                                     Text(
-                                        text = "No Addon Catalogs Loaded",
+                                        text = if (isAdultTab) "No Adult Catalogs Loaded" else "No Addon Catalogs Loaded",
                                         color = GlassColors.TextPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        text = "Enable or install a Stremio addon (such as Cinemeta) in Addons or Settings to browse its catalogs here.",
+                                        text = if (isAdultTab) {
+                                            "Adult sources (Film1K, AzNude, XNXX) could not be reached. Check your connection, then tap Reload. You can also enable more adult addons in Addons."
+                                        } else {
+                                            "Enable or install a Stremio addon (such as Cinemeta) in Addons or Settings to browse its catalogs here."
+                                        },
                                         color = GlassColors.TextSecondary,
                                         fontSize = 12.sp,
                                     )
