@@ -354,7 +354,10 @@ class MpvPlayerWrapper private constructor(
         runCatching { MPVLib.removeObserver(this) }
         detachViews()
         runCatching { MPVLib.command(arrayOf("stop")) }
-        runCatching { MPVLib.destroy() }
+        // MPVLib is a process-wide singleton core: only destroy it when the
+        // last live wrapper is released, otherwise other players (PiP,
+        // trailer, main screen) would lose their engine.
+        releaseCoreIfLast()
         onEvent = null
     }
 
@@ -414,6 +417,10 @@ class MpvPlayerWrapper private constructor(
         @Volatile
         private var initialized = false
 
+        /** Number of live wrappers sharing the singleton MPVLib core. */
+        @Volatile
+        private var liveCount = 0
+
         /**
          * Create a new MPV player. [options] are MPV command-line style
          * options like "--hwdec=mediacodec-copy" (leading "--" optional).
@@ -429,6 +436,7 @@ class MpvPlayerWrapper private constructor(
                         MPVLib.init()
                         initialized = true
                     }
+                    liveCount++
                 }
                 val wrapper = MpvPlayerWrapper(appCtx)
                 // Apply per-instance options before init completes for this core.
@@ -464,6 +472,21 @@ class MpvPlayerWrapper private constructor(
             runCatching { MPVLib.setOptionString("tls-verify", "no") }
             runCatching { MPVLib.setOptionString("sub-auto", "fuzzy") }
             runCatching { MPVLib.setOptionString("keep-open", "yes") }
+        }
+
+        /**
+         * Decrement the live-wrapper count; destroy the singleton core only
+         * when the last wrapper is released, and reset [initialized] so the
+         * next [create] re-initializes a fresh core.
+         */
+        private fun releaseCoreIfLast() {
+            synchronized(this) {
+                if (liveCount > 0) liveCount--
+                if (liveCount == 0 && initialized) {
+                    runCatching { MPVLib.destroy() }
+                    initialized = false
+                }
+            }
         }
 
         private fun observePlaybackProperties() {

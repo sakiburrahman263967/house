@@ -2,6 +2,7 @@ package com.sakib.mymoviehouse.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
@@ -97,6 +98,14 @@ fun YouTubeTrailerBackdrop(
                     }
                 }
             }
+            // Load the direct trailer URL (player was only created above —
+            // without this the surface stays black).
+            runCatching { mp?.load(Uri.parse(directUrl)) }
+                .onFailure {
+                    AppLogger.trailerError("Direct trailer load failed", it)
+                    currentOnErrorCode?.invoke(-1, "mpv_load_failed")
+                    currentOnFailed()
+                }
             if (isActive) mp?.play()
             onDispose {
                 mp?.onEvent = null

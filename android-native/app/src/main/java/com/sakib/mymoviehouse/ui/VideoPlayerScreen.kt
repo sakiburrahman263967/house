@@ -329,9 +329,7 @@ fun VideoPlayerScreen(
 
     // Series metadata
     var seriesMeta by remember(baseSeriesId) { mutableStateOf<Meta?>(null) }
-    var seriesSeasons by remember(baseSeriesId, episodeLabel) {
-        mutableIntStateOf(parseSeasonFromLabel(episodeLabel) ?: parseSeasonFromId(mediaId) ?: 1)
-    }
+    var seriesSeasons by remember(baseSeriesId) { mutableStateOf<List<Season>>(emptyList()) }
     var selectedPlayerSeason by remember(baseSeriesId, episodeLabel) {
         mutableIntStateOf(parseSeasonFromLabel(episodeLabel) ?: parseSeasonFromId(mediaId) ?: 1)
     }
@@ -470,6 +468,72 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Engine helpers used by the player init effect below (declared before use)
+    val applyVideoEffectsNow: () -> Unit = {
+        mpvPlayer?.let { mp ->
+            applyMpvAdjustments(mp, displayedEqState)
+        }
+        VideoColorEffectApplier.applyToContainer(videoSurfaceView as? ViewGroup, displayedEqState)
+    }
+
+    val recordFirstStartIfNeeded: (String) -> Unit = { engineName ->
+        if (!initialStartCompleted) {
+            initialStartCompleted = true
+            val elapsed = (System.currentTimeMillis() - streamAttemptStartMs).coerceAtLeast(1L)
+            val host = FastStartPicker.extractHost(activeStreamUrl)
+            if (!isOfflineLocal && host.isNotBlank()) {
+                HostLatencyTracker.recordTtff(host, elapsed)
+                AppLogger.streams("ttff host=$host ttffMs=$elapsed engine=$engineName")
+            } else if (isOfflineLocal) {
+                AppLogger.player("offline_start engine=$engineName ttffMs=$elapsed")
+            }
+        }
+    }
+
+    val captureCurrentPositionMs: () -> Long = {
+        mpvPlayer?.currentPositionMs.takeIf { it > 0 } ?: positionMs
+    }
+
+    val handleEngineFailure: (String) -> Unit = { rawErr ->
+        val failingUrl = activeStreamUrl
+        val targetTag = if (isOfflineLocal) "offline" else AppLogger.maskUrl(failingUrl)
+        if (!activeIsEmbed &&
+            !isLiveTv &&
+            !autoEngineFallbackTriedForUrl &&
+            failingUrl != DUMMY_VIDEO_URL &&
+            failingUrl.isNotBlank()
+        ) {
+            autoEngineFallbackTriedForUrl = true
+            AppLogger.player("engine_failed engine=mpv target=$targetTag reason=$rawErr action=retry_fresh_session")
+            coroutineScope.launch(Dispatchers.Main.immediate) {
+                if (!isLiveTv) {
+                    resumeAnchorMs = captureCurrentPositionMs()
+                }
+                playbackError = null
+                isBuffering = true
+                reloadNonce++
+                showOsd("Retrying...")
+            }
+        } else {
+            coroutineScope.launch {
+                if (!failedUrls.contains(failingUrl)) failedUrls.add(failingUrl)
+                val diagnostic = if (isOfflineLocal) {
+                    withContext(Dispatchers.IO) {
+                        MediaFileInspector.userFacingPlaybackDiagnostic(context, failingUrl, rawErr)
+                    }
+                } else {
+                    rawErr
+                }
+                AppLogger.playerError("playback_failed engine=mpv target=$targetTag diagnostic=$diagnostic")
+                withContext(Dispatchers.Main.immediate) {
+                    isBuffering = false
+                    isPlaying = false
+                    playbackError = diagnostic
+                }
+            }
+        }
+    }
+
     // Initialize MPV player when URL changes
     LaunchedEffect(activeStreamUrl, reloadNonce, activeIsEmbed) {
         if (activeIsEmbed || activeStreamUrl == DUMMY_VIDEO_URL || activeStreamUrl.isBlank()) {
@@ -582,13 +646,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Apply video effects
-    val applyVideoEffectsNow: () -> Unit = {
-        mpvPlayer?.let { mp ->
-            applyMpvAdjustments(mp, displayedEqState)
-        }
-        VideoColorEffectApplier.applyToContainer(videoSurfaceView as? ViewGroup, displayedEqState)
-    }
+    // Apply video effects whenever EQ / surface / player changes
     SideEffect {
         applyVideoEffectsNow()
     }
@@ -645,10 +703,6 @@ fun VideoPlayerScreen(
     }
 
     // Engine action helpers
-    val captureCurrentPositionMs: () -> Long = {
-        mpvPlayer?.currentPositionMs.takeIf { it > 0 } ?: positionMs
-    }
-
     val seekToMs: (Long) -> Unit = { target ->
         val maxDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
         val safeTarget = target.coerceIn(0L, maxDur)
@@ -1183,60 +1237,6 @@ fun VideoPlayerScreen(
     val resetEq: () -> Unit = {
         persistEq(VideoEqState.neutral())
         showOsd("Video EQ Reset (Normal)")
-    }
-
-    val recordFirstStartIfNeeded: (String) -> Unit = { engineName ->
-        if (!initialStartCompleted) {
-            initialStartCompleted = true
-            val elapsed = (System.currentTimeMillis() - streamAttemptStartMs).coerceAtLeast(1L)
-            val host = FastStartPicker.extractHost(activeStreamUrl)
-            if (!isOfflineLocal && host.isNotBlank()) {
-                HostLatencyTracker.recordTtff(host, elapsed)
-                AppLogger.streams("ttff host=$host ttffMs=$elapsed engine=$engineName")
-            } else if (isOfflineLocal) {
-                AppLogger.player("offline_start engine=$engineName ttffMs=$elapsed")
-            }
-        }
-    }
-
-    val handleEngineFailure: (String) -> Unit = { rawErr ->
-        val failingUrl = activeStreamUrl
-        val targetTag = if (isOfflineLocal) "offline" else AppLogger.maskUrl(failingUrl)
-        if (!activeIsEmbed &&
-            !isLiveTv &&
-            !autoEngineFallbackTriedForUrl &&
-            failingUrl != DUMMY_VIDEO_URL &&
-            failingUrl.isNotBlank()
-        ) {
-            autoEngineFallbackTriedForUrl = true
-            AppLogger.player("engine_failed engine=mpv target=$targetTag reason=$rawErr action=retry_fresh_session")
-            coroutineScope.launch(Dispatchers.Main.immediate) {
-                if (!isLiveTv) {
-                    resumeAnchorMs = captureCurrentPositionMs()
-                }
-                playbackError = null
-                isBuffering = true
-                reloadNonce++
-                showOsd("Retrying...")
-            }
-        } else {
-            coroutineScope.launch {
-                if (!failedUrls.contains(failingUrl)) failedUrls.add(failingUrl)
-                val diagnostic = if (isOfflineLocal) {
-                    withContext(Dispatchers.IO) {
-                        MediaFileInspector.userFacingPlaybackDiagnostic(context, failingUrl, rawErr)
-                    }
-                } else {
-                    rawErr
-                }
-                AppLogger.playerError("playback_failed engine=mpv target=$targetTag diagnostic=$diagnostic")
-                withContext(Dispatchers.Main.immediate) {
-                    isBuffering = false
-                    isPlaying = false
-                    playbackError = diagnostic
-                }
-            }
-        }
     }
 
     // MPV lifecycle & events

@@ -1,5 +1,6 @@
 package com.sakib.mymoviehouse.ui.components
 
+import android.net.Uri
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -178,6 +179,17 @@ fun LiveTvPipOverlay(
                     streamError = "Live stream format error"
                 }
             }
+        }
+        // Load the channel stream (player was only created above — without
+        // this the surface stays black).
+        runCatching {
+            val safeUrl = channel.url.trim()
+            val safeHeaders = channel.headers
+            mp.load(Uri.parse(safeUrl), safeHeaders)
+        }.onFailure {
+            isBuffering = false
+            isPlaying = false
+            streamError = "Live stream format error"
         }
         mp.play()
         onDispose {
