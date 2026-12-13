@@ -148,7 +148,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.sakib.mymoviehouse.data.local.LocalCloudstreamProxy
 import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.Episode
@@ -451,21 +450,13 @@ fun VideoPlayerScreen(
         }
     }
 
-    val mpvPlayableUrl = remember(activeStreamUrl, activeHeaders) {
-        val referer = activeHeaders["Referer"] ?: activeHeaders["referer"]
-        val embyToken = activeHeaders["X-Emby-Token"] ?: activeHeaders["x-emby-token"]
-        val ua = activeHeaders["User-Agent"] ?: activeHeaders["user-agent"]
-        if (!referer.isNullOrBlank() || (!embyToken.isNullOrBlank() && !activeStreamUrl.contains("api_key=", true))) {
-            LocalCloudstreamProxy.buildLocalStreamProxyUrl(
-                targetUrl = activeStreamUrl,
-                referer = referer,
-                userAgent = ua,
-                embyToken = embyToken,
-            )
-        } else {
-            activeStreamUrl
-        }
-    }
+    // MPV loads the URL directly and forwards headers itself (see
+    // MpvPlayerWrapper.doLoad: user-agent / referrer / http-header-fields).
+    // Routing through the local NanoHTTPD proxy broke playback: HLS
+    // playlists returned by the proxy contain relative segment URLs that
+    // resolve against 127.0.0.1 (404), chunked responses break Range/seek,
+    // and the proxy's single-threaded serve() serialises segment fetches.
+    val mpvPlayableUrl = activeStreamUrl
 
     // Engine helpers used by the player init effect below (declared before use)
     val applyVideoEffectsNow: () -> Unit = {
@@ -575,7 +566,13 @@ fun VideoPlayerScreen(
                     playbackError = null
                 }
                 "Buffering" -> {
-                    isBuffering = (event.value as? Float ?: 0f) < 99f
+                    // demuxer-cache-duration is seconds of buffered media
+                    // ahead. The old <99s threshold kept the spinner on
+                    // forever for most streams (cache rarely reaches 99s).
+                    // Only show buffering when the cache is nearly empty
+                    // AND playback has not started rendering yet.
+                    val cachedSecs = event.value as? Float ?: 0f
+                    isBuffering = cachedSecs < 1.5f && !videoFrameRendered
                 }
                 "Playing" -> {
                     isBuffering = false

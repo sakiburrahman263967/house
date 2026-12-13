@@ -181,9 +181,20 @@ class MpvPlayerWrapper private constructor(
             if (!referer.isNullOrBlank()) {
                 MPVLib.setPropertyString("referrer", referer)
             }
-            val cookie = headers["Cookie"] ?: headers["cookie"]
-            if (!cookie.isNullOrBlank()) {
-                MPVLib.setPropertyString("http-header-fields", "Cookie: $cookie")
+            // Forward every remaining header (Cookie, X-Emby-Token,
+            // Authorization, Origin, ...) via http-header-fields so HLS
+            // segment requests carry the same auth as the playlist.
+            // MPV applies these to all HTTP requests of this load.
+            val extra = headers.entries
+                .filter { (k, v) ->
+                    v.isNotBlank() &&
+                        !k.equals("User-Agent", true) &&
+                        !k.equals("Referer", true) &&
+                        !k.equals("Referrer", true)
+                }
+                .joinToString(",") { "${it.key}: ${it.value}" }
+            if (extra.isNotBlank()) {
+                MPVLib.setPropertyString("http-header-fields", extra)
             }
             // MPVLib.command is varargs — one token per argument. Passing a
             // single "loadfile \"url\"" string is parsed as one command name
@@ -197,6 +208,12 @@ class MpvPlayerWrapper private constructor(
     /** Load from an already-open file descriptor (content:// sources). */
     fun loadFromFd(fd: ParcelFileDescriptor) {
         if (released) return
+        // Same surface rule as load(): queue until a surface is attached,
+        // otherwise MPV starts with no video output and stays black.
+        if (surfaceView == null) {
+            pendingLoad = PendingLoad("fd://${fd.fd}", emptyMap())
+            return
+        }
         runCatching {
             MPVLib.command("loadfile", "fd://${fd.fd}")
         }
@@ -339,10 +356,10 @@ class MpvPlayerWrapper private constructor(
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
-                // Detach BEFORE the surface is torn down; setting vo=null
-                // alone leaves MPV holding a dead surface.
+                // Detach BEFORE the surface is torn down; leaving MPV
+                // holding a dead surface is a native crash. (No vo=null
+                // reset: `vo` is init-time only, see attachSurface.)
                 runCatching { MPVLib.detachSurface() }
-                runCatching { MPVLib.setPropertyString("vo", "null") }
             }
         }
         surfaceHolder = callback
@@ -358,10 +375,12 @@ class MpvPlayerWrapper private constructor(
         // Never attach an invalid/destroyed surface: MPV's native side
         // dereferences it and a stale surface is a hard native crash.
         if (!surface.isValid) return
-        runCatching {
-            MPVLib.setPropertyString("vo", "gpu")
-            MPVLib.attachSurface(surface)
-        }
+        // NOTE: do NOT setPropertyString("vo", "gpu") here. `vo` is an
+        // init-time option (already set in applyDefaultOptions before
+        // MPVLib.init()); changing it at runtime reinitialises the video
+        // output and can drop the current file / freeze on black.
+        // attachSurface() alone is the correct runtime call.
+        runCatching { MPVLib.attachSurface(surface) }
         // Fire a load that arrived before the surface existed.
         val pending = pendingLoad
         if (pending != null) {
@@ -419,13 +438,20 @@ class MpvPlayerWrapper private constructor(
     // ------------------------------------------------------------------
 
     override fun event(eventId: Int, data: `is`.xyz.mpv.MPVNode) {
-        // mpv_event_id: 2=START_FILE, 7=END_FILE, 8=FILE_LOADED,
-        // 11=PLAYBACK_RESTART, 21=PAUSE. (Old mapping had 8/21 as Playing
-        // and 11 as Paused — both wrong, so "Playing" never fired reliably.)
+        // mpv_event_id (client.h): 0=NONE, 1=SHUTDOWN, 2=LOG_MESSAGE,
+        // 3=GET_PROPERTY_REPLY, 4=SET_PROPERTY_REPLY, 5=COMMAND_REPLY,
+        // 6=START_FILE, 7=END_FILE, 8=FILE_LOADED, 9=TRACKS_CHANGED,
+        // 10=TRACK_SWITCHED, 11=IDLE, 12=PAUSE, 13=UNPAUSE,
+        // 14=SCRIPT_INPUT_DRAIN, 15=CLIENT_MESSAGE, 16=VIDEO_RECONFIG,
+        // 17=AUDIO_RECONFIG, 18=SEEK, 19=PLAYBACK_RESTART,
+        // 20=PROPERTY_CHANGE, 21=QUEUE_OVERFLOW, 22=HOOK.
+        // (Previous mapping used 2/8/11/21 as Opening/Playing/Paused —
+        // all wrong: 2 is LOG_MESSAGE, 11 is IDLE, 21 is QUEUE_OVERFLOW,
+        // so "Playing" fired on IDLE and real playback never registered.)
         val mapped = when (eventId) {
-            2 -> MpvEvent("Opening")
-            8, 11 -> MpvEvent("Playing")
-            21 -> MpvEvent("Paused")
+            6 -> MpvEvent("Opening")
+            8, 13, 19 -> MpvEvent("Playing")
+            12 -> MpvEvent("Paused")
             7 -> MpvEvent("EndReached")
             else -> null
         } ?: return
