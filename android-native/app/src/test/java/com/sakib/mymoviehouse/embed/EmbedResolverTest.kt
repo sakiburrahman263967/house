@@ -13,7 +13,13 @@ class EmbedResolverTest {
         assertNull(EmbedResolver.kindFor("https://site.test/watch", "text/html"))
     }
 
-    @Test fun normalizesVolatileTokensOnlyForCacheKey() {
+    @Test fun normalizedKeyDoesNotChangeTheRealMediaUrl() {
+        val realUrl = "https://cdn.test/master.m3u8?token=secret&expires=123"
+        assertEquals("https://cdn.test/master.m3u8", EmbedResolver.normalize(realUrl))
+        assertEquals(realUrl, ResolvedMedia(realUrl, MediaKind.HLS, emptyMap()).mediaUrl)
+    }
+
+    @Test fun tokenInsensitiveKeysKeepOtherQueryParameters() {
         assertEquals(EmbedResolver.normalize("https://site.test/watch?id=1&token=a"), EmbedResolver.normalize("https://site.test/watch?token=b&id=1"))
         assertTrue(EmbedResolver.normalize("https://site.test/watch?id=1") != EmbedResolver.normalize("https://site.test/watch?id=2"))
     }
