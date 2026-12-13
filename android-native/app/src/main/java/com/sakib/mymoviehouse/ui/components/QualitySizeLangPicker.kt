@@ -246,7 +246,7 @@ fun QualitySizeLangPicker(
                                 persistAndEmit(sizeRangeSpec.copy(limitEnabled = enabled))
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = GlassColors.Black,
                                 checkedTrackColor = GlassColors.AccentCyan,
                             ),
                             modifier = Modifier.height(24.dp),
@@ -264,7 +264,7 @@ fun QualitySizeLangPicker(
                                 persistAndEmit(sizeRangeSpec.copy(strictSize = strict))
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = GlassColors.Black,
                                 checkedTrackColor = PlayerDesignTokens.Amber,
                             ),
                             modifier = Modifier.height(24.dp),

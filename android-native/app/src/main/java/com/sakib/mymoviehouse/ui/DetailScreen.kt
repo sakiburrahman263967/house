@@ -2795,7 +2795,7 @@ private fun SeasonBatchDownloadSheet(
                                     onCheckedChange = { chk ->
                                         selectedEpisodeIds = if (chk) selectedEpisodeIds + ep.id else selectedEpisodeIds - ep.id
                                     },
-                                    colors = CheckboxDefaults.colors(checkedColor = GlassColors.Accent, uncheckedColor = GlassColors.TextTertiary),
+                                    colors = CheckboxDefaults.colors(checkedColor = GlassColors.Accent, checkmarkColor = GlassColors.Black, uncheckedColor = GlassColors.TextTertiary),
                                     modifier = Modifier.size(24.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {

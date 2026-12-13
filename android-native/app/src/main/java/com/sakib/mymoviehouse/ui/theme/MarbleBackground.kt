@@ -17,6 +17,45 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 
 /**
+ * Process-wide cache for the decoded marble bitmap.
+ *
+ * The drawable is decoded and down-sampled exactly once per process, no
+ * matter how many [MarbleBackground] instances are composed (Home, Details,
+ * Settings, app background). Scrolling lists therefore never re-decode it.
+ * A null value means the drawable was missing/undecodable; callers fall
+ * back to the gradient only.
+ */
+private object MarbleBitmapCache {
+    @Volatile
+    private var cached: androidx.compose.ui.graphics.ImageBitmap? = null
+
+    @Volatile
+    private var attempted: Boolean = false
+
+    fun get(context: android.content.Context): androidx.compose.ui.graphics.ImageBitmap? {
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            if (attempted) return null
+            attempted = true
+            cached = runCatching {
+                val drawable = ContextCompat.getDrawable(
+                    context.applicationContext,
+                    com.sakib.mymoviehouse.R.drawable.bg_marble,
+                ) ?: return@runCatching null
+                val srcW = drawable.intrinsicWidth.coerceAtLeast(1)
+                val srcH = drawable.intrinsicHeight.coerceAtLeast(1)
+                val scale = minOf(1f, 720f / maxOf(srcW, srcH))
+                val dstW = (srcW * scale).toInt().coerceAtLeast(1)
+                val dstH = (srcH * scale).toInt().coerceAtLeast(1)
+                drawable.toBitmap(dstW, dstH).asImageBitmap()
+            }.getOrNull()
+            return cached
+        }
+    }
+}
+
+/**
  * Mixed Marble backdrop.
  *
  * Draws the supplied marble image (res/drawable-nodpi/bg_marble.png) at the
@@ -37,18 +76,9 @@ fun MarbleBackground(
     content: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val marbleBitmap = remember {
-        runCatching {
-            val drawable = ContextCompat.getDrawable(context, com.sakib.mymoviehouse.R.drawable.bg_marble)
-                ?: return@runCatching null
-            val srcW = drawable.intrinsicWidth.coerceAtLeast(1)
-            val srcH = drawable.intrinsicHeight.coerceAtLeast(1)
-            val scale = minOf(1f, 720f / maxOf(srcW, srcH))
-            val dstW = (srcW * scale).toInt().coerceAtLeast(1)
-            val dstH = (srcH * scale).toInt().coerceAtLeast(1)
-            drawable.toBitmap(dstW, dstH).asImageBitmap()
-        }.getOrNull()
-    }
+    // Decoded once per process via MarbleBitmapCache; remember only holds
+    // the reference so recomposition never re-decodes.
+    val marbleBitmap = remember { MarbleBitmapCache.get(context) }
 
     Box(
         modifier = modifier

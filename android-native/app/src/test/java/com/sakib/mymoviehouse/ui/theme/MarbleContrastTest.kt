@@ -80,4 +80,15 @@ class MarbleContrastTest {
 
     @Test
     fun blackOnSilver() = assertPair("Black on Silver", black, silver)
+
+    // Switch checked thumb (Black) on checked track (White Accent / Silver AccentCyan)
+    @Test
+    fun blackThumbOnWhiteTrack() = assertPair("Black thumb on White track", black, white)
+
+    @Test
+    fun blackThumbOnSilverTrack() = assertPair("Black thumb on Silver track", black, silver)
+
+    // Checkbox checkmark (Black) on checked fill (White Accent)
+    @Test
+    fun blackCheckmarkOnWhiteFill() = assertPair("Black checkmark on White fill", black, white)
 }

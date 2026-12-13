@@ -425,7 +425,7 @@ private fun InstalledAddonCard(
                 checked = addon.enabled,
                 onCheckedChange = { onToggle() },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = GlassColors.Black,
                     checkedTrackColor = GlassColors.Accent,
                 ),
             )

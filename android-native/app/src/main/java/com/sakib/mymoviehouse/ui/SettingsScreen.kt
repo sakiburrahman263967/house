@@ -384,7 +384,7 @@ fun SettingsScreen(
                             checked = blurEnabled,
                             onCheckedChange = { PrefsStore.setBlurEnabled(it) },
                             colors = androidx.compose.material3.SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = GlassColors.Black,
                                 checkedTrackColor = GlassColors.AccentCyan,
                             ),
                         )
@@ -424,7 +424,7 @@ fun SettingsScreen(
                             checked = reduceAnimations,
                             onCheckedChange = { PrefsStore.setReduceAnimations(it) },
                             colors = androidx.compose.material3.SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = GlassColors.Black,
                                 checkedTrackColor = GlassColors.AccentCyan,
                             ),
                         )
@@ -608,7 +608,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = state.autoplayTrailers,
                                 onCheckedChange = { viewModel.setAutoplayTrailers(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -710,7 +710,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = prefetchWifiOnly,
                                 onCheckedChange = { viewModel.setPrefetchWifiOnly(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -730,7 +730,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = prefetchStreamsOnSeason,
                                 onCheckedChange = { viewModel.setPrefetchStreamsOnSeason(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -1239,7 +1239,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = dlWifiOnly,
                                 onCheckedChange = { viewModel.setDownloadWifiOnly(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -1259,7 +1259,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = dlAllowMobile,
                                 onCheckedChange = { viewModel.setDownloadAllowMobile(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -1289,7 +1289,7 @@ fun SettingsScreen(
                                 checked = dlMultiNetworkBoost && boostEligible,
                                 enabled = boostEligible,
                                 onCheckedChange = { viewModel.setDownloadMultiNetworkBoost(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Emerald),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Emerald),
                             )
                         }
 
@@ -1376,7 +1376,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = dlUseLegacyEngine,
                                 onCheckedChange = { viewModel.setDownloadUseLegacyEngine(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
 
@@ -1576,7 +1576,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = trailerDebugEnabled,
                                 onCheckedChange = { viewModel.setTrailerDebugEnabled(it) },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                                colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                             )
                         }
                     }
@@ -2256,7 +2256,7 @@ private fun ProviderResourceCard(
                 checked = item.enabled,
                 onCheckedChange = { onToggle() },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = GlassColors.Black,
                     checkedTrackColor = GlassColors.Emerald,
                 ),
             )
@@ -2373,7 +2373,7 @@ private fun LazyListScope.installedAddonsTabItems(
                     Switch(
                         checked = addon.enabled,
                         onCheckedChange = { viewModel.toggleAddon(addon.id) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GlassColors.Accent),
+                        colors = SwitchDefaults.colors(checkedThumbColor = GlassColors.Black, checkedTrackColor = GlassColors.Accent),
                     )
                     if (!addon.builtin) {
                         IconButton(onClick = { viewModel.removeAddon(addon.id) }) {
