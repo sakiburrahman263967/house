@@ -288,7 +288,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
-            #player, #fallbackFrame { position: absolute; top: 50%; left: 50%; width: 130%; height: 130%; transform: translate(-50%, -50%); pointer-events: none; border: 0; background: transparent; }
+            #player, #fallbackFrame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border: 0; background: transparent; }
           </style>
         </head>
         <body>

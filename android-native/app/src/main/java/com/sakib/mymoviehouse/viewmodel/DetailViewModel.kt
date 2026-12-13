@@ -593,6 +593,18 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
     }
 
     fun onTrailerError() {
+        val current = _uiState.value
+        if (!current.trailerDirectUrl.isNullOrBlank() && !current.trailerYtId.isNullOrBlank()) {
+            AppLogger.trailer("Direct trailer failed; retrying the same video through YouTube player")
+            _uiState.value = current.copy(
+                trailerDirectUrl = null,
+                isTrailerLoading = false,
+                isTrailerPlaying = true,
+                hasTrailerEnded = false,
+                trailerPlayerState = "retrying with YouTube player",
+            )
+            return
+        }
         val nextBackup = backupTrailers.firstOrNull()
         if (nextBackup != null) {
             backupTrailers = backupTrailers.drop(1)
