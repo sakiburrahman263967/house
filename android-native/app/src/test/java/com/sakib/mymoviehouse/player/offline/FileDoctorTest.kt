@@ -13,8 +13,10 @@ class FileDoctorTest {
 
         assertEquals(MediaContainer.HTML, html.kind)
         assertEquals(PlayableHint.BLOCKED, html.playableHint)
+        assertEquals(false, shouldAttemptOfflinePlayback(html))
         assertEquals(MediaContainer.HLS, hls.kind)
         assertEquals(PlayableHint.BLOCKED, hls.playableHint)
+        assertEquals(false, shouldAttemptOfflinePlayback(hls))
     }
 
     @Test
@@ -86,17 +88,20 @@ class FileDoctorTest {
         val broken = FileDoctor.analyzeBytes("<html>not video</html>".toByteArray())
 
         assertEquals(FileBadge.PARTIAL, fileBadge(partial))
-        assertEquals("Partial file: 13 bytes missing - playback may stop early.", partialFileBanner(partial))
+        assertEquals("Partial file: 5 bytes missing - playback may stop early.", partialFileBanner(partial))
         assertEquals(FileBadge.BROKEN, fileBadge(broken))
         assertEquals("video/mp4", externalVideoMime(partial))
     }
 
     private fun mp4Box(type: String, payload: ByteArray): ByteArray {
-        val size = payload.size + 8
+        val body = if (type == "ftyp" && payload.size < 8) {
+            byteArrayOf('i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0, 0, 0, 0) + payload
+        } else payload
+        val size = body.size + 8
         return byteArrayOf(
             (size ushr 24).toByte(), (size ushr 16).toByte(), (size ushr 8).toByte(), size.toByte(),
             *type.toByteArray(Charsets.US_ASCII),
-            *payload,
+            *body,
         )
     }
 }
