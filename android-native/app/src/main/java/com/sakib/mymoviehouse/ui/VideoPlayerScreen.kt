@@ -542,7 +542,7 @@ fun VideoPlayerScreen(
         old?.release()
 
         val options = arrayListOf(
-            "--aout=audiotrack",
+            "--ao=audiotrack",
             "--http-reconnect=1",
             "--network-caching=2500",
             "--no-drop-late-frames",

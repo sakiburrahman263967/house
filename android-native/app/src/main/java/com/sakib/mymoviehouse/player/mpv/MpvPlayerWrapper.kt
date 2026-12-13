@@ -39,6 +39,15 @@ class MpvPlayerWrapper private constructor(
     @Volatile
     private var pendingLoad: PendingLoad? = null
 
+    /**
+     * True once the current file reached FILE_LOADED. Used to tell a real
+     * end-of-stream apart from a load failure: MPV fires END_FILE for both,
+     * and a failed load (403, dead URL, unsupported codec) otherwise ends
+     * as a silent black screen with no error shown.
+     */
+    @Volatile
+    private var playbackStarted = false
+
     // ------------------------------------------------------------------
     // Properties (backed by MPVLib)
     // ------------------------------------------------------------------
@@ -449,10 +458,28 @@ class MpvPlayerWrapper private constructor(
         // all wrong: 2 is LOG_MESSAGE, 11 is IDLE, 21 is QUEUE_OVERFLOW,
         // so "Playing" fired on IDLE and real playback never registered.)
         val mapped = when (eventId) {
-            6 -> MpvEvent("Opening")
-            8, 13, 19 -> MpvEvent("Playing")
+            6 -> {
+                playbackStarted = false
+                MpvEvent("Opening")
+            }
+            8 -> {
+                playbackStarted = true
+                MpvEvent("Playing")
+            }
+            13, 19 -> MpvEvent("Playing")
             12 -> MpvEvent("Paused")
-            7 -> MpvEvent("EndReached")
+            7 -> {
+                // END_FILE fires for normal end AND for load failure.
+                // If the file never loaded, surface it as an error so the
+                // screen shows the real reason instead of black forever.
+                val wasStarted = playbackStarted
+                playbackStarted = false
+                if (wasStarted) {
+                    MpvEvent("EndReached")
+                } else {
+                    MpvEvent("Error", "MPV could not open this stream (dead link, blocked, or unsupported format)")
+                }
+            }
             else -> null
         } ?: return
         dispatch(mapped)
@@ -477,7 +504,7 @@ class MpvPlayerWrapper private constructor(
     }
 
     override fun eventProperty(property: String, value: Long) {
-        // time-pos/duration are DOUBLE format (observed as 3), so the Long
+        // time-pos/duration are DOUBLE format (observed as 5), so the Long
         // overload never fires for them; keep for safety if format changes.
         when (property) {
             "time-pos" -> dispatch(MpvEvent("PositionChanged", value))
@@ -496,7 +523,9 @@ class MpvPlayerWrapper private constructor(
             "time-pos" -> dispatch(MpvEvent("PositionChanged", (value * 1000).toLong()))
             "duration" -> dispatch(MpvEvent("DurationChanged", (value * 1000).toLong()))
             "demuxer-cache-duration" -> dispatch(
-                // Seconds of buffered media ahead; consumers treat < 99s as buffering.
+                // Seconds of buffered media ahead; the screen shows the
+                // spinner only while the cache is nearly empty and no
+                // frame has rendered yet.
                 MpvEvent("Buffering", value.toFloat())
             )
         }
@@ -598,13 +627,17 @@ class MpvPlayerWrapper private constructor(
         }
 
         private fun observePlaybackProperties() {
-            // MPVLib format constants: 1=FLAG, 2=INT64, 3=DOUBLE, 4=STRING,
-            // 5=NODE. time-pos/duration/demuxer-cache-duration are DOUBLE (3),
-            // pause is FLAG (1). Wrong formats silently never fire.
-            runCatching { MPVLib.observeProperty("time-pos", 3) }
-            runCatching { MPVLib.observeProperty("duration", 3) }
-            runCatching { MPVLib.observeProperty("pause", 1) }
-            runCatching { MPVLib.observeProperty("demuxer-cache-duration", 3) }
+            // mpv_format (client.h): 0=NONE, 1=STRING, 2=OSD_STRING,
+            // 3=FLAG, 4=INT64, 5=DOUBLE, 6=NODE, 7=NODE_ARRAY,
+            // 8=NODE_MAP, 9=BYTE_ARRAY.
+            // time-pos/duration/demuxer-cache-duration are DOUBLE (5),
+            // pause is FLAG (3). The previous values (3/1) observed
+            // time-pos as FLAG and pause as STRING, so position/duration/
+            // buffering property events never fired with usable values.
+            runCatching { MPVLib.observeProperty("time-pos", 5) }
+            runCatching { MPVLib.observeProperty("duration", 5) }
+            runCatching { MPVLib.observeProperty("pause", 3) }
+            runCatching { MPVLib.observeProperty("demuxer-cache-duration", 5) }
         }
     }
 }
