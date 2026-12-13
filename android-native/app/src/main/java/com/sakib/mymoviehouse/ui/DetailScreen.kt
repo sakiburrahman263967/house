@@ -343,7 +343,7 @@ fun DetailScreen(
         // Marble top-area backdrop behind the hero/header (fades to Black below).
         com.sakib.mymoviehouse.ui.theme.MarbleBackground(
             modifier = Modifier.fillMaxSize(),
-            intensity = 0.45f,
+            intensity = 0.65f,
             topFade = true,
         )
         LazyColumn(

@@ -199,12 +199,12 @@ fun HomeScreen(
             .statusBarsPadding(),
     ) {
         // Marble top-area backdrop behind the header (fades to Black below).
-        // The app-wide LiquidGlassBackground already draws the marble at 25%;
+        // The app-wide LiquidGlassBackground already draws the marble at 55%;
         // this stronger top layer gives Home its flowing marble header.
         Box(modifier = Modifier.fillMaxWidth()) {
             com.sakib.mymoviehouse.ui.theme.MarbleBackground(
                 modifier = Modifier.matchParentSize(),
-                intensity = 0.55f,
+                intensity = 0.75f,
                 topFade = true,
             )
             // Header + Search & Sync

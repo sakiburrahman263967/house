@@ -109,7 +109,7 @@ fun MarbleBackground(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                GlassColors.Black.copy(alpha = 0.55f),
+                                GlassColors.Black.copy(alpha = 0.35f),
                                 GlassColors.Black,
                             ),
                             startY = 0f,

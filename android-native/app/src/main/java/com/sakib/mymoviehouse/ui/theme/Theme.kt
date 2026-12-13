@@ -40,10 +40,11 @@ fun LiquidGlassTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * App-wide marble backdrop (very dark, ~25% visible).
+ * App-wide marble backdrop (~55% visible — lightened so the white marble
+ * veins show through the dark base).
  * Kept for source compatibility; delegates to [MarbleBackground].
  */
 @Composable
 fun LiquidGlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    MarbleBackground(modifier = modifier, intensity = 0.25f, topFade = false, content = content)
+    MarbleBackground(modifier = modifier, intensity = 0.55f, topFade = false, content = content)
 }
