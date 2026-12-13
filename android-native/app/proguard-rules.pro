@@ -1,6 +1,8 @@
-# LibVLC
--keep class org.videolan.libvlc.** { *; }
--keep class org.videolan.libvlc.util.** { *; }
+# MPV (mpvRex-libmpv) — native JNI bridge; renaming breaks System.loadLibrary callbacks
+-keep class is.xyz.mpv.** { *; }
+-keep class is.xyz.mpv.MPVLib { *; }
+-keep class is.xyz.mpv.MPVLib$* { *; }
+-dontwarn is.xyz.mpv.**
 
 # Rust/UniFFI bindings
 -keep class com.sun.jna.** { *; }

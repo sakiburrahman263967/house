@@ -2445,6 +2445,7 @@ private fun PlayerSeekBar(
     onScrubEnd: () -> Unit,
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
     val fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val bufferedFraction = if (durationMs > 0L) (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
@@ -2506,7 +2507,7 @@ private fun PlayerSeekBar(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = (widthPx * fraction - 7.dp.toPx()).dp)
+                .padding(start = with(density) { (widthPx * fraction - 7.dp.toPx()).dp })
                 .size(14.dp)
                 .clip(CircleShape)
                 .background(Color.White)
@@ -2525,6 +2526,7 @@ private fun VolumePopup(
     modifier: Modifier = Modifier,
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
     val fraction = (volumePct / 200f).coerceIn(0f, 1f)
 
     Box(
@@ -2589,7 +2591,7 @@ private fun VolumePopup(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = (widthPx * fraction - 8.dp.toPx()).dp)
+                        .padding(start = with(density) { (widthPx * fraction - 8.dp.toPx()).dp })
                         .size(16.dp)
                         .clip(CircleShape)
                         .background(Color.White)

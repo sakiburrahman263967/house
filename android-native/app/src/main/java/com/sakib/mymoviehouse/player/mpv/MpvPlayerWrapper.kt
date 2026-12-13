@@ -394,7 +394,8 @@ class MpvPlayerWrapper private constructor(
             "time-pos" -> dispatch(MpvEvent("PositionChanged", (value * 1000).toLong()))
             "duration" -> dispatch(MpvEvent("DurationChanged", (value * 1000).toLong()))
             "demuxer-cache-duration" -> dispatch(
-                MpvEvent("Buffering", ((value * 1000).toFloat()))
+                // Seconds of buffered media ahead; consumers treat < 99s as buffering.
+                MpvEvent("Buffering", value.toFloat())
             )
         }
     }
