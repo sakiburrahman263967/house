@@ -28,17 +28,15 @@ object AudioEffectsHelper {
 
     fun applyMpvAudioMode(mpvPlayer: MpvPlayerWrapper?, audioMode: String) {
         if (mpvPlayer == null) return
-        // MPV may not expose a native Equalizer on Android.
-        // The wrapper provides a no-op path; future versions can add
-        // native equalizer support here without changing call sites.
-        when (audioMode) {
-            "bass", "8d", "hall" -> {
-                // Apply via MPV audio filters if available; otherwise ignore.
-                runCatching { mpvPlayer.setAudioFilter("equalizer=f=$audioMode") }
-            }
-            else -> {
-                runCatching { mpvPlayer.setAudioFilter("equalizer=f=flat") }
-            }
-        }
+        // NEVER pass invented filter strings to mpv's `af` property.
+        // The old code set "equalizer=f=flat" / "equalizer=f=bass" etc. on
+        // every fullscreen play (including normal mode). mpv's equalizer
+        // filter expects frequency/gain pairs (equalizer=f=1000:...:g=5);
+        // "f=flat" is invalid, so the audio filter graph fails to build
+        // mid-playback — the fullscreen crash. Live TV PiP never called
+        // this, which is why PiP played and fullscreen crashed.
+        // Until real, verified filter chains exist, every mode is a
+        // clean pass-through: clear any filter chain instead.
+        runCatching { mpvPlayer.setAudioFilter("") }
     }
 }
