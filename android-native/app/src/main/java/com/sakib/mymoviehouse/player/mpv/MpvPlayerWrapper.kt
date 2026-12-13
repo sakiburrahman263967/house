@@ -33,6 +33,10 @@ class MpvPlayerWrapper private constructor(
     private var surfaceView: SurfaceView? = null
     private var surfaceHolder: SurfaceHolder.Callback? = null
 
+    /** True while a surface is attached to the native core. */
+    @Volatile
+    private var surfaceAttached = false
+
     /** A load requested before any surface was attached; fired on attach. */
     private data class PendingLoad(val url: String, val headers: Map<String, String>)
 
@@ -349,8 +353,13 @@ class MpvPlayerWrapper private constructor(
     fun setVideoSurface(sv: SurfaceView) {
         if (released) return
         if (surfaceView === sv) {
-            // Already attached — just re-assert the surface if it exists.
-            sv.holder.surface?.let { attachSurface(it) }
+            // Already attached to this view. Compose calls update{} on
+            // every recomposition — re-attaching the same surface each
+            // time churns the VO and can crash. Only attach if we have
+            // not attached yet (surfaceCreated will also fire).
+            if (!surfaceAttached) {
+                sv.holder.surface?.let { attachSurface(it) }
+            }
             return
         }
         detachViews()
@@ -368,6 +377,7 @@ class MpvPlayerWrapper private constructor(
                 // Detach BEFORE the surface is torn down; leaving MPV
                 // holding a dead surface is a native crash. (No vo=null
                 // reset: `vo` is init-time only, see attachSurface.)
+                surfaceAttached = false
                 runCatching { MPVLib.detachSurface() }
             }
         }
@@ -389,6 +399,8 @@ class MpvPlayerWrapper private constructor(
         // MPVLib.init()); changing it at runtime reinitialises the video
         // output and can drop the current file / freeze on black.
         // attachSurface() alone is the correct runtime call.
+        if (surfaceAttached) return
+        surfaceAttached = true
         runCatching { MPVLib.attachSurface(surface) }
         // Fire a load that arrived before the surface existed.
         val pending = pendingLoad
@@ -402,9 +414,10 @@ class MpvPlayerWrapper private constructor(
         // Skip the native detach when this wrapper was already released and
         // the singleton core may have been destroyed — calling into a dead
         // core is a native crash. The surface callback is still removed.
-        if (!released) {
+        if (!released && surfaceAttached) {
             runCatching { MPVLib.detachSurface() }
         }
+        surfaceAttached = false
         surfaceHolder?.let { cb ->
             surfaceView?.holder?.removeCallback(cb)
         }
@@ -424,8 +437,12 @@ class MpvPlayerWrapper private constructor(
         detachViews()
         released = true
         pendingLoad = null
-        runCatching { MPVLib.removeObserver(this) }
+        // Stop playback and unregister BEFORE the core can be destroyed:
+        // destroying while a file is still loading/playing (or while this
+        // observer is still registered) is a native crash — this is the
+        // PiP -> fullscreen transition crash.
         runCatching { MPVLib.command("stop") }
+        runCatching { MPVLib.removeObserver(this) }
         // MPVLib is a process-wide singleton core: only destroy it when the
         // last live wrapper is released, otherwise other players (PiP,
         // trailer, main screen) would lose their engine.
@@ -538,9 +555,13 @@ class MpvPlayerWrapper private constructor(
     }
 
     private fun dispatch(event: MpvEvent) {
+        if (released) return
         val callback = onEvent ?: return
         // MPV events arrive on MPV's thread — hop to main for Compose state.
+        // Re-check released inside the post: the wrapper may be released
+        // (and the core destroyed) between posting and running.
         android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (released) return@post
             runCatching { callback(event) }
         }
     }
@@ -569,22 +590,28 @@ class MpvPlayerWrapper private constructor(
                     if (!initialized) {
                         MPVLib.create(appCtx)
                         applyDefaultOptions()
+                        // Per-instance options must be set BEFORE init():
+                        // hwdec/ao/vo are init-time options — setting them
+                        // after init() is silently ignored (or worse,
+                        // reinitialises the VO mid-playback). Options
+                        // without '=' (e.g. "--http-reconnect") mean "yes".
+                        options.forEach { raw ->
+                            val opt = raw.trim().removePrefix("--")
+                            val eq = opt.indexOf('=')
+                            if (eq > 0) {
+                                val name = opt.substring(0, eq)
+                                val value = opt.substring(eq + 1)
+                                runCatching { MPVLib.setOptionString(name, value) }
+                            } else if (opt.isNotBlank()) {
+                                runCatching { MPVLib.setOptionString(opt, "yes") }
+                            }
+                        }
                         MPVLib.init()
                         initialized = true
                     }
                     liveCount++
                 }
                 val wrapper = MpvPlayerWrapper(appCtx)
-                // Apply per-instance options before init completes for this core.
-                options.forEach { raw ->
-                    val opt = raw.trim().removePrefix("--")
-                    val eq = opt.indexOf('=')
-                    if (eq > 0) {
-                        val name = opt.substring(0, eq)
-                        val value = opt.substring(eq + 1)
-                        runCatching { MPVLib.setPropertyString(name, value) }
-                    }
-                }
                 MPVLib.addObserver(wrapper)
                 observePlaybackProperties()
                 wrapper

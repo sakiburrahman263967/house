@@ -128,8 +128,8 @@ fun LiveTvPipOverlay(
         } else {
             runCatching {
                 val options = arrayListOf(
-                    "--aout=opensles",
-                    "--http-reconnect",
+                    "--ao=audiotrack",
+                    "--http-reconnect=1",
                     "--network-caching=2500",
                     "--no-drop-late-frames",
                     "--no-skip-frames",
@@ -158,7 +158,10 @@ fun LiveTvPipOverlay(
                     isBuffering = true
                 }
                 "Buffering" -> {
-                    isBuffering = (event.value as? Float ?: 0f) < 99f
+                    // Same rule as the main player: only show buffering
+                    // while the cache is nearly empty (the old <99s rule
+                    // kept the spinner on forever for most live streams).
+                    isBuffering = (event.value as? Float ?: 0f) < 1.5f && !isPlaying
                 }
                 "Playing" -> {
                     isBuffering = false

@@ -47,6 +47,21 @@ fun GlassCard(
     Box(
         modifier = baseModifier,
         content = {
+            // Subtle top highlight for a frosted-glass sheen (static brush,
+            // no per-frame cost).
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                GlassColors.White.copy(alpha = 0.06f),
+                                Color.Transparent,
+                            )
+                        ),
+                        shape,
+                    )
+            )
             Box(
                 modifier = Modifier.padding(contentPadding),
                 content = content,

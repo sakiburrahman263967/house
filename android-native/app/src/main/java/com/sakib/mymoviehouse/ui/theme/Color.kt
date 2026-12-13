@@ -29,7 +29,7 @@ object GlassColors {
     val Background = Black
     val Surface = Graphite
     val SurfaceVariant = Slate
-    val CardFill = Graphite.copy(alpha = 0.85f)
+    val CardFill = Graphite.copy(alpha = 0.88f)
 
     val Primary = White
     val PrimaryContainer = Slate
