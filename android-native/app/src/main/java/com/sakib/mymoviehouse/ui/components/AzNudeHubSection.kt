@@ -396,6 +396,7 @@ fun LazyListScope.azNudeHubItems(
             }
 
             item(key = "az_mov_images_hdr", contentType = "az_section_hdr") {
+                val context = LocalContext.current
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -539,6 +540,7 @@ fun LazyListScope.azNudeHubItems(
         selectedTab == AzNudeHubTab.ALL_IMAGES -> {
             if (detail.allImages.isNotEmpty()) {
                 item(key = "az_alli_download_hdr", contentType = "az_section_hdr") {
+                    val context = LocalContext.current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
