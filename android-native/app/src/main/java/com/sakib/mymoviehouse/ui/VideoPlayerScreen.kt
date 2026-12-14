@@ -26,6 +26,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -66,15 +68,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -83,8 +87,10 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -95,11 +101,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -125,8 +129,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -426,6 +435,8 @@ fun VideoPlayerScreen(
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var loopStartMs by remember { mutableStateOf<Long?>(null) }
     var loopEndMs by remember { mutableStateOf<Long?>(null) }
+    var repeatFileEnabled by remember { mutableStateOf(false) }
+    var fpsBoostEnabled by remember { mutableStateOf(false) }
     var selectedVideoHeight by remember { mutableIntStateOf(-1) }
 
     val srtPickerLauncher = rememberLauncherForActivityResult(
@@ -459,9 +470,9 @@ fun VideoPlayerScreen(
     val mpvPlayableUrl = activeStreamUrl
 
     // Engine helpers used by the player init effect below (declared before use)
-    val applyVideoEffectsNow: () -> Unit = {
+    val applyVideoEffectsNow: (Boolean) -> Unit = { force ->
         mpvPlayer?.let { mp ->
-            applyMpvAdjustments(mp, displayedEqState)
+            applyMpvAdjustments(mp, displayedEqState, force = force)
         }
         videoSurfaceView?.let { sv ->
             if (sv !is SurfaceView) {
@@ -593,11 +604,11 @@ fun VideoPlayerScreen(
                         initialStartCompleted = true
                         newPlayer.seekToMs(resumeAnchorMs)
                     }
-                    applyVideoEffectsNow()
+                    applyVideoEffectsNow(true)
                 }
                 "Paused" -> {
                     isPlaying = false
-                    applyVideoEffectsNow()
+                    applyVideoEffectsNow(false)
                 }
                 "EndReached" -> {
                     isPlaying = false
@@ -636,6 +647,7 @@ fun VideoPlayerScreen(
             } else {
                 newPlayer.load(effectiveUri, activeHeaders)
             }
+            newPlayer.setProperty("keep-open", "yes")
             newPlayer.hwDecoderEnabled = hwDecoderEnabled
             newPlayer.play()
         } catch (e: Exception) {
@@ -660,7 +672,7 @@ fun VideoPlayerScreen(
     // playback and crashing natively. The LaunchedEffect below already
     // covers every real change.
     LaunchedEffect(displayedEqState, videoSurfaceView, isPlaying, playbackError, activeStreamUrl, mpvPlayer) {
-        applyVideoEffectsNow()
+        applyVideoEffectsNow(false)
     }
 
     // Subtitle delay
@@ -675,8 +687,9 @@ fun VideoPlayerScreen(
         mpvPlayer?.let { mp ->
             val mode = ASPECT_MODES[aspectIndex]
             runCatching {
+                mp.setPropertyDouble("panscan", if (mode == "Fill") 1.0 else 0.0)
                 mp.aspectRatio = when (mode) {
-                    "Fill" -> "16:9"
+                    "Fill" -> "-1"
                     "16:9" -> "16:9"
                     "4:3" -> "4:3"
                     "21:9" -> "2.35:1"
@@ -689,6 +702,11 @@ fun VideoPlayerScreen(
     // Playback speed
     LaunchedEffect(playbackSpeed, mpvPlayer) {
         mpvPlayer?.playbackRate = playbackSpeed
+    }
+
+    // Loop file
+    LaunchedEffect(repeatFileEnabled, mpvPlayer) {
+        mpvPlayer?.setProperty("loop-file", if (repeatFileEnabled) "inf" else "no")
     }
 
     // Auto-dismiss OSD
@@ -717,7 +735,7 @@ fun VideoPlayerScreen(
         val safeTarget = target.coerceIn(0L, maxDur)
         mpvPlayer?.seekToMs(safeTarget)
         positionMs = safeTarget
-        applyVideoEffectsNow()
+        applyVideoEffectsNow(false)
     }
 
     val togglePlayPause: () -> Unit = {
@@ -1753,105 +1771,143 @@ fun VideoPlayerScreen(
         }
 
         // Top gradient scrim
-        if (controlsVisible) {
+        if (controlsVisible && !controlsLocked && !isInPip) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp)
+                    .height(92.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                            listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
                         )
                     )
             )
         }
 
         // Top control bar (matches reference UI)
-        if (controlsVisible) {
+        if (controlsVisible && !controlsLocked && !isInPip) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(start = 12.dp, top = 8.dp, end = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Left: Back + Title
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                    PlayerGlassCircleButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tone = PlayerGlassTone.TOP_FROST,
+                    ) { onBack() }
+
+                    PlayerGlassPill(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 90.dp)
+                            .height(42.dp),
+                        tone = PlayerGlassTone.TOP_DARK_PILL,
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        PlayerIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { onBack() }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentTitle,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = listOfNotNull(
-                                    activeServerLabel.takeIf { it.isNotBlank() },
-                                    activeQualityBadge.takeIf { it.isNotBlank() },
-                                    activeSizeBadge,
-                                ).joinToString(" • "),
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = currentTitle,
+                            color = Color.White,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
 
-                    // Center: Time + Chapter
-                    Text(
-                        text = "${formatDuration(positionMs)} • ${currentEpisodeLabel ?: "Chapter"}",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
+                    PlayerGlassCircleButton(
+                        icon = Icons.Filled.Cast,
+                        contentDescription = "Cast",
+                        tone = PlayerGlassTone.TOP_FROST,
+                    ) { showOsd("Cast: searching for devices...") }
 
-                    // Right: Controls
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    PlayerGlassPill(
+                        modifier = Modifier
+                            .height(42.dp)
+                            .widthIn(max = 185.dp),
+                        tone = PlayerGlassTone.TOP_DARK_PILL,
                     ) {
-                        PlayerIconButton(Icons.Filled.Wifi, "Cast") { showOsd("Cast: searching for devices...") }
-                        PlayerIconButton(Icons.Filled.Videocam, "Native") {
+                        Text(
+                            text = "${formatDuration(positionMs)} • ${currentEpisodeLabel ?: "Chapter"}",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
+
+                    PlayerGlassPill(
+                        modifier = Modifier.height(42.dp),
+                        tone = PlayerGlassTone.TOP_FROST,
+                        onClick = {
                             showOsd(if (hwDecoderEnabled) "Native HW decoding ON" else "Software decoding")
-                        }
-                        PlayerIconButton(Icons.Filled.Audiotrack, "Audio") {
-                            openSettingsAt(PlayerSettingsTab.AUDIO)
-                        }
-                        PlayerIconButton(Icons.Filled.ClosedCaption, "Sub") {
-                            openSettingsAt(PlayerSettingsTab.SUBTITLES)
-                        }
-                        PlayerIconButton(Icons.Filled.MoreVert, "More") {
-                            showMoreMenu = true
-                        }
+                        },
+                    ) {
+                        Text(
+                            text = if (hwDecoderEnabled) "Native" else "SW",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 15.dp),
+                        )
                     }
+
+                    PlayerGlassCircleButton(
+                        icon = Icons.Filled.MusicNote,
+                        contentDescription = "Audio",
+                        tone = PlayerGlassTone.TOP_FROST,
+                    ) { openSettingsAt(PlayerSettingsTab.AUDIO) }
+
+                    PlayerGlassCircleButton(
+                        icon = Icons.Filled.Subtitles,
+                        contentDescription = "Subtitles",
+                        tone = PlayerGlassTone.TOP_FROST,
+                    ) { openSettingsAt(PlayerSettingsTab.SUBTITLES) }
+
+                    PlayerGlassCircleButton(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = "More",
+                        tone = PlayerGlassTone.TOP_FROST,
+                    ) { showMoreMenu = true }
                 }
             }
         }
 
         // Center play/pause button
         AnimatedVisibility(
-            visible = !controlsVisible || !isPlaying,
+            visible = (controlsVisible || !isPlaying) &&
+                !controlsLocked &&
+                !isInPip &&
+                playbackError == null &&
+                !activeIsEmbed &&
+                !isBuffering,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(66.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.4f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF8AA1AC).copy(alpha = 0.62f),
+                                Color(0xFF536975).copy(alpha = 0.70f),
+                            )
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                     .clickable { togglePlayPause() },
                 contentAlignment = Alignment.Center
             ) {
@@ -1861,6 +1917,72 @@ fun VideoPlayerScreen(
                     tint = Color.White,
                     modifier = Modifier.size(28.dp)
                 )
+            }
+        }
+
+        // Right-edge chevron handle to open settings side panel
+        AnimatedVisibility(
+            visible = controlsVisible && !showSettingsPanel && !controlsLocked && !isInPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                .padding(end = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { showSettingsPanel = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ChevronLeft,
+                    contentDescription = "Open player settings",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        // Lock-mode unlock pill
+        AnimatedVisibility(
+            visible = controlsLocked && controlsVisible && !isInPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .padding(start = 18.dp, bottom = 24.dp)
+        ) {
+            PlayerGlassPill(
+                modifier = Modifier.height(42.dp),
+                tone = PlayerGlassTone.BOTTOM_FROST,
+                active = true,
+                onClick = {
+                    controlsLocked = false
+                    showOsd("Controls unlocked")
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.LockOpen,
+                        contentDescription = "Unlock controls",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Unlock",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
 
@@ -1879,107 +2001,182 @@ fun VideoPlayerScreen(
         }
 
         // Bottom gradient scrim
-        if (controlsVisible) {
+        if (controlsVisible && !controlsLocked && !isInPip) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(136.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f))
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
                         )
                     )
             )
         }
 
-        // Bottom control row (matches reference UI)
-        if (controlsVisible) {
+        // Bottom control row + segmented seekbar row (matches reference UI)
+        if (controlsVisible && !controlsLocked && !isInPip) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                     .onGloballyPositioned { coords ->
                         bottomDeckTopPx = coords.positionInRoot().y
                     }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PlayerControlButton(Icons.Filled.Headphones, "Vol") {
-                            volumePopupOpen = true
-                        }
-                        PlayerControlButton(
-                            if (controlsLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                            "Lock"
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .widthIn(min = maxWidth),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            controlsLocked = !controlsLocked
-                            showOsd(if (controlsLocked) "Controls locked" else "Controls unlocked")
-                        }
-                        PlayerControlButton(Icons.Filled.ScreenRotation, "Rotate") {
-                            isFullscreen = !isFullscreen
-                        }
-                        PlayerControlButton(Icons.Filled.Speed, "Speed") {
-                            overlayPopup = PlayerOverlayPopup.SPEED
-                        }
-                        PlayerControlButton(Icons.Filled.Repeat, "A-B") {
-                            overlayPopup = PlayerOverlayPopup.AB_LOOP
-                        }
-                        PlayerControlButton(Icons.Filled.CameraAlt, "Shot") {
-                            captureScreenshot()
-                        }
-                        PlayerControlButton(Icons.Filled.Crop, "Crop") {
-                            overlayPopup = PlayerOverlayPopup.CROP
-                        }
-                        PlayerControlButton(Icons.Filled.ZoomIn, "Zoom") {
-                            overlayPopup = PlayerOverlayPopup.ZOOM
-                        }
-                        PlayerControlButton(Icons.Filled.AspectRatio, "Fit") {
-                            aspectIndex = (aspectIndex + 1) % ASPECT_MODES.size
-                            showOsd("Aspect: ${ASPECT_MODES[aspectIndex]}")
-                        }
-                        PlayerControlButton(Icons.Filled.PictureInPictureAlt, "PiP") {
-                            enterPip()
-                        }
-                        PlayerControlButton(Icons.Filled.ColorLens, "EQ") {
-                            openSettingsAt(PlayerSettingsTab.VIDEO_EQ)
-                        }
-                        PlayerControlButton(Icons.Filled.Star, "120fps") {
-                            showOsd("Frame interpolation: ON")
+                            // Left 6 icon circles
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.Headphones,
+                                    contentDescription = "Volume",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { volumePopupOpen = true }
+
+                                PlayerGlassCircleButton(
+                                    icon = if (controlsLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                                    contentDescription = "Lock controls",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) {
+                                    controlsLocked = !controlsLocked
+                                    showOsd(if (controlsLocked) "Controls locked" else "Controls unlocked")
+                                }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.ScreenRotation,
+                                    contentDescription = "Rotate screen",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { isFullscreen = !isFullscreen }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.Speed,
+                                    contentDescription = "Speed",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { overlayPopup = PlayerOverlayPopup.SPEED }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.Repeat,
+                                    contentDescription = "Repeat",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                    active = repeatFileEnabled,
+                                ) {
+                                    val next = !repeatFileEnabled
+                                    repeatFileEnabled = next
+                                    mpvPlayer?.setProperty("loop-file", if (next) "inf" else "no")
+                                    showOsd(if (next) "Repeat: ON" else "Repeat: OFF")
+                                }
+
+                                PlayerGlassContentCircleButton(
+                                    contentDescription = "A-B Loop",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                    active = loopStartMs != null || loopEndMs != null,
+                                    onClick = { overlayPopup = PlayerOverlayPopup.AB_LOOP },
+                                ) {
+                                    AbLoopVennIcon()
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            // Right 6 icon circles + 120 fps pill
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.PhotoCamera,
+                                    contentDescription = "Screenshot",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { captureScreenshot() }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.ContentCut,
+                                    contentDescription = "Crop",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { overlayPopup = PlayerOverlayPopup.CROP }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.ZoomIn,
+                                    contentDescription = "Zoom",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { overlayPopup = PlayerOverlayPopup.ZOOM }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = "Picture in picture",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { enterPip() }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.FitScreen,
+                                    contentDescription = "Aspect ratio",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) {
+                                    aspectIndex = (aspectIndex + 1) % ASPECT_MODES.size
+                                    showOsd("Aspect: ${ASPECT_MODES[aspectIndex]}")
+                                }
+
+                                PlayerGlassCircleButton(
+                                    icon = Icons.Filled.AutoAwesome,
+                                    contentDescription = "Video EQ",
+                                    tone = PlayerGlassTone.BOTTOM_FROST,
+                                ) { openSettingsAt(PlayerSettingsTab.VIDEO_EQ) }
+
+                                PlayerGlassPill(
+                                    modifier = Modifier.height(42.dp),
+                                    tone = PlayerGlassTone.BOTTOM_TEAL_PILL,
+                                    active = fpsBoostEnabled,
+                                    onClick = {
+                                        val next = !fpsBoostEnabled
+                                        fpsBoostEnabled = next
+                                        showOsd(if (next) "Frame interpolation: ON" else "Frame interpolation: OFF")
+                                    },
+                                ) {
+                                    Text(
+                                        text = "120 fps",
+                                        color = Color.White,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    // Progress bar
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (showRemaining && durationMs > 0L) {
-                                    "-${formatDuration((durationMs - positionMs).coerceAtLeast(0L))}"
-                                } else {
-                                    formatDuration(positionMs)
-                                },
-                                color = PlayerDesignTokens.Amber,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { showRemaining = !showRemaining }
-                            )
-                            Text(
-                                text = formatDuration(durationMs),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                            )
-                        }
+                    // Single-row segmented progress bar: [time] [segmented bar] [duration]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (showRemaining && durationMs > 0L) {
+                                "-${formatDuration((durationMs - positionMs).coerceAtLeast(0L))}"
+                            } else {
+                                formatDuration(positionMs)
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier.clickable { showRemaining = !showRemaining },
+                        )
                         PlayerSeekBar(
                             positionMs = if (isScrubbing) scrubPositionMs else positionMs,
                             durationMs = durationMs,
@@ -1990,6 +2187,14 @@ fun VideoPlayerScreen(
                                 seekToMs(scrubPositionMs)
                                 isScrubbing = false
                             },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = formatDuration(durationMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -2298,7 +2503,12 @@ fun VideoPlayerScreen(
                 selectedVideoHeight = selectedVideoHeight,
                 onSelectVideoQuality = { height, _ ->
                     selectedVideoHeight = height
-                    showOsd("Quality: ${if (height < 0) "Auto" else "${height}p"}")
+                    if (height < 0) {
+                        mpvPlayer?.setProperty("vid", "auto")
+                    } else {
+                        mpvPlayer?.selectTrack("video", height)
+                    }
+                    showOsd("Quality: ${if (height < 0) "Auto" else "Track $height"}")
                 },
                 positionMs = positionMs,
                 loopStartMs = loopStartMs,
@@ -2394,62 +2604,161 @@ fun VideoPlayerScreen(
 
 // ===== Helper Composables =====
 
+private enum class PlayerGlassTone {
+    TOP_DARK_PILL,
+    TOP_FROST,
+    BOTTOM_FROST,
+    BOTTOM_TEAL_PILL,
+}
+
+private fun playerGlassBrush(tone: PlayerGlassTone): Brush = when (tone) {
+    PlayerGlassTone.TOP_DARK_PILL -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF1A2D49).copy(alpha = 0.60f),
+            Color(0xFF0E1B2E).copy(alpha = 0.68f),
+        )
+    )
+    PlayerGlassTone.TOP_FROST -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF2E496E).copy(alpha = 0.68f),
+            Color(0xFF1A2D49).copy(alpha = 0.72f),
+        )
+    )
+    PlayerGlassTone.BOTTOM_FROST -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF5D8898).copy(alpha = 0.56f),
+            Color(0xFF335869).copy(alpha = 0.66f),
+        )
+    )
+    PlayerGlassTone.BOTTOM_TEAL_PILL -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF508B9A).copy(alpha = 0.70f),
+            Color(0xFF2D6071).copy(alpha = 0.78f),
+        )
+    )
+}
+
+private fun playerGlassBorderColor(tone: PlayerGlassTone, active: Boolean): Color = when {
+    active -> Color.White.copy(alpha = 0.78f)
+    tone == PlayerGlassTone.TOP_DARK_PILL -> Color.White.copy(alpha = 0.26f)
+    tone == PlayerGlassTone.TOP_FROST -> Color.White.copy(alpha = 0.20f)
+    tone == PlayerGlassTone.BOTTOM_TEAL_PILL -> Color.White.copy(alpha = 0.30f)
+    else -> Color.White.copy(alpha = 0.28f)
+}
+
 @Composable
-private fun PlayerIconButton(
+private fun PlayerGlassCircleButton(
     icon: ImageVector,
-    label: String,
-    onClick: () -> Unit
+    contentDescription: String,
+    tone: PlayerGlassTone,
+    active: Boolean = false,
+    onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.35f))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
+    PlayerGlassContentCircleButton(
+        contentDescription = contentDescription,
+        tone = tone,
+        active = active,
+        onClick = onClick,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp),
         )
     }
 }
 
 @Composable
-private fun PlayerControlButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit
+private fun PlayerGlassContentCircleButton(
+    contentDescription: String,
+    tone: PlayerGlassTone,
+    active: Boolean = false,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val borderWidth = if (active) 1.5.dp else 1.dp
+    Box(
         modifier = Modifier
-            .width(52.dp)
-            .clickable { onClick() }
-            .padding(vertical = 2.dp)
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(playerGlassBrush(tone))
+            .border(borderWidth, playerGlassBorderColor(tone, active), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.3f))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
+        content()
+    }
+}
+
+@Composable
+private fun PlayerGlassPill(
+    modifier: Modifier = Modifier,
+    tone: PlayerGlassTone,
+    active: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val borderWidth = if (active) 1.5.dp else 1.dp
+    val baseModifier = modifier
+        .clip(CircleShape)
+        .background(playerGlassBrush(tone))
+        .border(borderWidth, playerGlassBorderColor(tone, active), CircleShape)
+    val finalModifier = if (onClick != null) {
+        baseModifier.clickable { onClick() }
+    } else {
+        baseModifier
+    }
+    Box(
+        modifier = finalModifier,
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
+@Composable
+private fun AbLoopVennIcon() {
+    Box(
+        modifier = Modifier.size(22.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.29f
+            val centerY = size.height / 2f
+            val leftCenterX = size.width * 0.34f
+            val rightCenterX = size.width * 0.66f
+            val stroke = Stroke(width = 1.35.dp.toPx())
+            drawCircle(
+                color = Color.White,
+                radius = radius,
+                center = Offset(leftCenterX, centerY),
+                style = stroke,
+            )
+            drawCircle(
+                color = Color.White,
+                radius = radius,
+                center = Offset(rightCenterX, centerY),
+                style = stroke,
             )
         }
         Text(
-            text = label,
+            text = "A",
             color = Color.White,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(top = 4.dp)
+            fontSize = 6.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 4.dp),
+        )
+        Text(
+            text = "B",
+            color = Color.White,
+            fontSize = 6.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 4.dp),
         )
     }
 }
@@ -2462,16 +2771,15 @@ private fun PlayerSeekBar(
     onScrubStart: () -> Unit,
     onScrub: (Long) -> Unit,
     onScrubEnd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
-    val density = LocalDensity.current
     val fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val bufferedFraction = if (durationMs > 0L) (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(24.dp)
+        modifier = modifier
+            .height(26.dp)
             .onGloballyPositioned { widthPx = it.size.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(durationMs) {
                 detectHorizontalDragGestures(
@@ -2496,48 +2804,104 @@ private fun PlayerSeekBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.25f))
-        )
-        // Buffered
-        if (bufferedFraction > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(bufferedFraction)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.45f))
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val segmentCount = 15
+            val gapPx = 3.5.dp.toPx()
+            val trackHeight = 13.dp.toPx()
+            val trackTop = (size.height - trackHeight) / 2f
+            val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            val totalGap = gapPx * (segmentCount - 1)
+            val segWidth = ((size.width - totalGap) / segmentCount).coerceAtLeast(2f)
+            val playedX = size.width * fraction
+            val bufferedX = size.width * bufferedFraction
+            val playedBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFF4F6F9).copy(alpha = 0.94f),
+                    Color(0xFFC2C9D2).copy(alpha = 0.90f),
+                ),
+                startY = trackTop,
+                endY = trackTop + trackHeight,
+            )
+            val borderStroke = Stroke(width = 0.9.dp.toPx())
+
+            for (i in 0 until segmentCount) {
+                val segLeft = i * (segWidth + gapPx)
+                val segRight = segLeft + segWidth
+                val topLeft = Offset(segLeft, trackTop)
+                val segSize = Size(segWidth, trackHeight)
+
+                // Base translucent glass segment
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.14f),
+                    topLeft = topLeft,
+                    size = segSize,
+                    cornerRadius = corner,
+                )
+
+                // Buffered progress within segment
+                if (bufferedX > segLeft) {
+                    clipRect(
+                        left = segLeft,
+                        top = trackTop,
+                        right = bufferedX.coerceAtMost(segRight),
+                        bottom = trackTop + trackHeight,
+                    ) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.24f),
+                            topLeft = topLeft,
+                            size = segSize,
+                            cornerRadius = corner,
+                        )
+                    }
+                }
+
+                // Played frosted silver-white fill within segment
+                if (playedX > segLeft) {
+                    clipRect(
+                        left = segLeft,
+                        top = trackTop,
+                        right = playedX.coerceAtMost(segRight),
+                        bottom = trackTop + trackHeight,
+                    ) {
+                        drawRoundRect(
+                            brush = playedBrush,
+                            topLeft = topLeft,
+                            size = segSize,
+                            cornerRadius = corner,
+                        )
+                    }
+                }
+
+                // Segment glass rim
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (playedX > segLeft) 0.50f else 0.28f),
+                    topLeft = topLeft,
+                    size = segSize,
+                    cornerRadius = corner,
+                    style = borderStroke,
+                )
+            }
+
+            // Dark vertical pill scrubber thumb
+            val thumbW = 5.5.dp.toPx()
+            val thumbH = 17.dp.toPx()
+            val thumbX = (playedX - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+            val thumbY = (size.height - thumbH) / 2f
+            val thumbCorner = CornerRadius(thumbW / 2f, thumbW / 2f)
+            drawRoundRect(
+                color = Color(0xFF151C22),
+                topLeft = Offset(thumbX, thumbY),
+                size = Size(thumbW, thumbH),
+                cornerRadius = thumbCorner,
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.48f),
+                topLeft = Offset(thumbX, thumbY),
+                size = Size(thumbW, thumbH),
+                cornerRadius = thumbCorner,
+                style = Stroke(width = 0.85.dp.toPx()),
             )
         }
-        // Played
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(PlayerDesignTokens.Amber)
-        )
-        // Thumb
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(
-                    start = with(density) {
-                        (widthPx * fraction - 7.dp.toPx())
-                            .coerceIn(0f, (widthPx - 14.dp.toPx()).coerceAtLeast(0f))
-                            .toDp()
-                    }
-                )
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(2.dp, PlayerDesignTokens.Amber, CircleShape)
-        )
     }
 }
 
@@ -2972,7 +3336,7 @@ fun saveScreenshotBitmap(context: Context, bmp: Bitmap) {
     }
 }
 
-fun applyMpvAdjustments(player: MpvPlayerWrapper, eqState: VideoEqState) {
+fun applyMpvAdjustments(player: MpvPlayerWrapper, eqState: VideoEqState, force: Boolean = false) {
     runCatching {
         player.setVideoEq(
             brightness = eqState.brightnessFloat,
@@ -2981,6 +3345,7 @@ fun applyMpvAdjustments(player: MpvPlayerWrapper, eqState: VideoEqState) {
             gamma = eqState.gammaFloat,
             hueDeg = eqState.hueDegFloat,
             sharpness = eqState.sharpnessFloat,
+            force = force,
         )
     }
 }

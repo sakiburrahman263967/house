@@ -395,7 +395,12 @@ class StremioAddonClient {
     suspend fun searchEnabledAddons(addons: List<AddonConfig>, query: String): List<Meta> = coroutineScope {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return@coroutineScope emptyList()
-        val enabled = addons.filter { it.enabled }
+        val enabled = addons.filter { addon ->
+            addon.enabled &&
+                !addon.id.equals("youtubio", ignoreCase = true) &&
+                !addon.manifestUrl.contains("youtubio", ignoreCase = true) &&
+                !addon.name.equals("youtubio", ignoreCase = true)
+        }
         if (enabled.isEmpty()) return@coroutineScope emptyList()
         val encoded = URLEncoder.encode(cleanQuery, StandardCharsets.UTF_8.name())
 

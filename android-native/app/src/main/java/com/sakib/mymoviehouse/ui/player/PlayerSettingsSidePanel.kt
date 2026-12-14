@@ -627,7 +627,7 @@ fun PlayerSettingsSidePanel(
                             label = "Gamma",
                             valueText = String.format(Locale.US, "%.2f", eqState.gammaFloat),
                             value = eqState.gammaPct.toFloat(),
-                            range = 1f..1000f,
+                            range = 10f..300f,
                             onValueChange = { onChangeEqParam("g", it.roundToInt()) },
                         )
                         PanelSliderRow(

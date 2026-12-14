@@ -36,39 +36,40 @@ data class PlayerPalette(
  * Right-Side Settings Panel (ui2), and Consolidated Resources Box (ui3).
  */
 object PlayerDesignTokens {
-    // Core Palette (Mixed Marble: black base, graphite/slate surfaces, silver border)
+    // Core Palette (Monochrome Frosted Dark: matches Video Player HUD, pure-black/charcoal surfaces, crisp white accent)
     val Background = Color(0xFF050505)
-    val Surface = Color(0xFF1B1B1F)
-    val SurfaceElevated = Color(0xFF2A2A30)
-    val SettingsPanelBg = Color(0xE8101012) // ~91% Charcoal #101012
-    val Border = Color(0xFFC9CCD1).copy(alpha = 0.30f)
+    val Surface = Color(0xFF15161A)
+    val SurfaceElevated = Color(0xFF23252C)
+    val SettingsPanelBg = Color(0xEB0E1014)
+    val Border = Color.White.copy(alpha = 0.22f)
 
-    val Amber = Color(0xFFFFB300)
+    // Monochrome white/silver primary accent (replaces previous yellow/amber across Video EQ, Settings & Resources)
+    val Amber = Color(0xFFF2F4F8)
     val PrimaryAmber = Amber
-    val OnAmber = Color(0xFF1A1200)
+    val OnAmber = Color(0xFF0D0F12)
     val OnPrimary = OnAmber
 
-    val TextPrimary = Color(0xFFF2F3F5)
-    val TextSecondary = Color(0xFFC9CCD1)
-    val TextDisabled = Color(0xFF8A8D94)
+    val TextPrimary = Color(0xFFF5F7FA)
+    val TextSecondary = Color(0xFFC2C7D0)
+    val TextDisabled = Color(0xFF7D838E)
 
     val Blue = Color(0xFFFFFFFF)
     val AccentCyan = Color(0xFFC9CCD1)
     val SuccessSelected = Blue
     val Danger = Color(0xFFFF5C7A)
 
-    // Pink accent (reference player UI: seekbar fill, buffered track, active time)
-    val Pink = Color(0xFFF48FB1)
-    val PinkDeep = Color(0xFF8E24AA)
+    // Monochrome seekbar accent
+    val Pink = Color(0xFFF2F4F8)
+    val PinkDeep = Color(0xFF2A2D34)
     val PinkTint = Pink.copy(alpha = 0.16f)
 
     // Derived Tints
-    val AmberTint = Amber.copy(alpha = 0.16f)
-    val AmberTintStrong = Amber.copy(alpha = 0.24f)
-    val AmberGlow = Amber.copy(alpha = 0.35f)
-    val BlueTint = Blue.copy(alpha = 0.14f)
+    val AmberTint = Color.White.copy(alpha = 0.12f)
+    val AmberTintStrong = Color.White.copy(alpha = 0.22f)
+    val AmberGlow = Color.White.copy(alpha = 0.28f)
+    val BlueTint = Color.White.copy(alpha = 0.12f)
     val DangerTint = Danger.copy(alpha = 0.16f)
-    val TrackInactive = Color(0xFF2A2A30)
+    val TrackInactive = Color(0xFF2C2F36)
 
     private val DarkPalette = PlayerPalette(
         Background = Background,
@@ -100,20 +101,20 @@ object PlayerDesignTokens {
         SurfaceElevated = Color(0xFFFFFFFF),
         SettingsPanelBg = Color(0xFAFFFFFF),
         Border = Color(0xFFDCE2EE),
-        Amber = Color(0xFFD97706),
+        Amber = Color(0xFF111827),
         OnAmber = Color(0xFFFFFFFF),
         TextPrimary = Color(0xFF0F172A),
         TextSecondary = Color(0xFF475569),
         TextDisabled = Color(0xFF94A3B8),
-        Blue = Color(0xFF0284C7),
-        AccentCyan = Color(0xFF0891B2),
+        Blue = Color(0xFF1E293B),
+        AccentCyan = Color(0xFF475569),
         Danger = Color(0xFFE11D48),
-        Pink = Color(0xFFDB2777),
-        PinkDeep = Color(0xFF9D174D),
-        PinkTint = Color(0xFFDB2777).copy(alpha = 0.12f),
-        AmberTint = Color(0xFFD97706).copy(alpha = 0.12f),
-        AmberTintStrong = Color(0xFFD97706).copy(alpha = 0.20f),
-        BlueTint = Color(0xFF0284C7).copy(alpha = 0.12f),
+        Pink = Color(0xFF1E293B),
+        PinkDeep = Color(0xFFCBD5E1),
+        PinkTint = Color(0xFF1E293B).copy(alpha = 0.12f),
+        AmberTint = Color(0xFF111827).copy(alpha = 0.10f),
+        AmberTintStrong = Color(0xFF111827).copy(alpha = 0.18f),
+        BlueTint = Color(0xFF1E293B).copy(alpha = 0.12f),
         DangerTint = Color(0xFFE11D48).copy(alpha = 0.12f),
         TrackInactive = Color(0xFFE2E8F0),
     )

@@ -476,28 +476,127 @@ open class HomeRepository {
         val isAdultPlatform = category.equals("adult", ignoreCase = true) ||
             platformId.orEmpty().contains("adult", ignoreCase = true)
         if (isAdultPlatform) {
-            return@coroutineScope withTimeoutOrNull(6_000L) {
-                val defs = runCatching { fetchCloudStreamCatalogDefinitions() }.getOrDefault(emptyList())
-                    .filter { it.isAdult }
-                val matchedDef = defs.firstOrNull {
-                    it.name.contains(lowerName, ignoreCase = true) ||
-                        it.addonId.orEmpty().contains(lowerName, ignoreCase = true)
+            return@coroutineScope withTimeoutOrNull(8_000L) {
+                val pKey = (platformId.orEmpty() + " " + lowerName).lowercase()
+                val cleanedTerm = query
+                    .replace(Regex("\\([^)]*\\)"), " ")
+                    .replace(Regex("\\b(vip|18\\+|originals?)\\b", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                val brandQueries = buildList {
+                    when {
+                        pKey.contains("altt") || pKey.contains("altbalaji") -> {
+                            add("altbalaji")
+                            add("altt")
+                        }
+                        pKey.contains("ullu") -> add("ullu")
+                        pKey.contains("vivamax") -> add("vivamax")
+                        pKey.contains("kooku") -> add("kooku")
+                        pKey.contains("desiflix") -> add("desiflix")
+                        pKey.contains("neonx") -> add("neonx")
+                        pKey.contains("moodx") -> add("moodx")
+                        pKey.contains("hotx") -> add("hotx")
+                        pKey.contains("hulchul") -> add("hulchul")
+                        pKey.contains("primeflix") || pKey.contains("prime flix") -> {
+                            add("primeflix")
+                            add("prime flix")
+                        }
+                        pKey.contains("nueflicks") -> add("nueflicks")
+                        pKey.contains("boomex") -> add("boomex")
+                        pKey.contains("showx") -> add("showx")
+                        else -> if (cleanedTerm.isNotBlank()) add(cleanedTerm)
+                    }
+                }.distinct()
+
+                val isIndianOtt = Regex(
+                    "ullu|altt|altbalaji|kooku|desiflix|neonx|moodx|hotx|hulchul|primeflix|prime flix|nueflicks|boomex|showx",
+                    RegexOption.IGNORE_CASE,
+                ).containsMatchIn(pKey)
+                val isAsianOtt = pKey.contains("vivamax")
+
+                val primaryQuery = brandQueries.firstOrNull() ?: cleanedTerm
+                val isYoutubeSpam: (Meta) -> Boolean = { m ->
+                    val aid = m.addonId.orEmpty().lowercase()
+                    val t = m.displayTitle.lowercase()
+                    aid.contains("youtubio") ||
+                        m.id.startsWith("yt_id:", ignoreCase = true) ||
+                        t.contains("kaise chalu kare") ||
+                        t.contains("ott banned") ||
+                        t.contains("mod apk") ||
+                        t.contains("download app")
                 }
-                if (matchedDef != null) {
-                    val items = runCatching {
-                        fetchCatalogItems(matchedDef.addonId.orEmpty(), matchedDef.type, matchedDef.id)
-                    }.getOrDefault(emptyList())
-                    if (items.isNotEmpty()) return@withTimeoutOrNull items
+
+                // 1. Try Film1K / Cinemeta / Stremio non-YouTube matches for exact OTT brand (especially Vivamax / Ullu / ALTBalaji)
+                val film1kBrandDeferred = async {
+                    if (primaryQuery.isBlank() || pKey.contains("faphouse") || pKey.contains("adulttime")) emptyList()
+                    else runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, searchQuery = primaryQuery) }.getOrDefault(emptyList())
                 }
-                val csItems = DirectSiteScrapers.fetchCloudStreamPluginCatalog(
-                    plugin = CloudStreamPlugin(internalName = query, name = query, tvTypes = listOf("NSFW")),
-                    repoName = "Adult",
-                    type = "movie",
-                    page = 1,
-                    extra = mapOf("search" to query),
-                )
-                if (csItems.isNotEmpty()) csItems
-                else StremioAddonManager.searchEnabledAddons(query)
+                val cinemetaBrandDeferred = async {
+                    if (isIndianOtt || isAsianOtt) {
+                        val q = brandQueries.firstOrNull().orEmpty()
+                        if (q.isNotBlank()) {
+                            runCatching { StremioAddonManager.searchCinemeta(q) }.getOrDefault(emptyList())
+                                .filterNot(isYoutubeSpam)
+                                .filter { !it.bestPoster.isNullOrBlank() }
+                        } else emptyList()
+                    } else emptyList()
+                }
+                val adultDirectDeferred = async {
+                    val tubeQuery = when {
+                        pKey.contains("faphouse") -> "faphouse"
+                        pKey.contains("adulttime") -> "adult time"
+                        isAsianOtt -> "vivamax"
+                        isIndianOtt -> "${primaryQuery.ifBlank { "indian" }} web series"
+                        else -> primaryQuery.ifBlank { "hd" }
+                    }
+                    val epornerHits = runCatching { DirectSiteScrapers.scrapeEpornerCatalog(tubeQuery, 1) }.getOrDefault(emptyList())
+                    if (epornerHits.isNotEmpty() || (!isIndianOtt && !isAsianOtt)) epornerHits
+                    else runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, primaryQuery.ifBlank { "indian" }) }.getOrDefault(emptyList())
+                }
+
+                val brandResults = (film1kBrandDeferred.await() + cinemetaBrandDeferred.await() + adultDirectDeferred.await())
+                    .filterNot(isYoutubeSpam)
+                    .distinctBy { searchMetaKey(it) }
+
+                if (brandResults.size >= 6) {
+                    return@withTimeoutOrNull brandResults.take(24).map {
+                        it.copy(
+                            addonName = it.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
+                        ).withNormalizedFallbackFields()
+                    }
+                }
+
+                // 2. Regional/category fallback (never YouTubio): Film1K country/erotic + regional 18+
+                val fallbackResults = when {
+                    isAsianOtt -> {
+                        val ph = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, country = "philippines") }.getOrDefault(emptyList())
+                        val asianTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("filipina", 1) }.getOrDefault(emptyList())
+                        (brandResults + ph + asianTube)
+                    }
+                    isIndianOtt -> {
+                        val inFilm = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, country = "india") }.getOrDefault(emptyList())
+                        val desiTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("indian", 1) }.getOrDefault(emptyList())
+                        val xnxxDesi = if (desiTube.isEmpty()) {
+                            runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, "indian web series") }.getOrDefault(emptyList())
+                        } else emptyList()
+                        (brandResults + inFilm + desiTube + xnxxDesi)
+                    }
+                    else -> {
+                        val popularTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("hd", 1) }.getOrDefault(emptyList())
+                        val fallbackFilm = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1) }.getOrDefault(emptyList())
+                        (brandResults + popularTube + fallbackFilm)
+                    }
+                }
+
+                fallbackResults
+                    .filterNot(isYoutubeSpam)
+                    .distinctBy { searchMetaKey(it) }
+                    .take(24)
+                    .map {
+                        it.copy(
+                            addonName = it.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
+                        ).withNormalizedFallbackFields()
+                    }
             }.orEmpty()
         }
 

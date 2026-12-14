@@ -47,11 +47,16 @@ data class FileReport(
 }
 
 object FileDoctor {
-    private const val HEAD_BYTES = 4096
-    private const val TAIL_BYTES = 64 * 1024
+    private const val HEAD_BYTES = 16 * 1024
+    private const val TAIL_BYTES = 512 * 1024
     private const val TAG = "PLAY"
 
-    fun inspect(context: Context, pathOrUri: String, expectedBytes: Long? = null): FileReport {
+    fun inspect(
+        context: Context,
+        pathOrUri: String,
+        expectedBytes: Long? = null,
+        isImage: Boolean = false,
+    ): FileReport {
         val uri = runCatching { Uri.parse(pathOrUri) }.getOrNull()
         val source = if (uri?.scheme.equals("content", ignoreCase = true)) uri else null
         val file = if (source == null) {
@@ -60,45 +65,118 @@ object FileDoctor {
         val sample = runCatching {
             if (file != null) sampleFile(file) else sampleUri(context, source!!)
         }.getOrDefault(Sample(ByteArray(0), ByteArray(0), 0L))
-        val report = analyzeBytes(sample.head, sample.tail, sample.size, expectedBytes?.takeIf { it > 0L })
+        val mp4Override = if (file != null && file.isFile && file.canRead() && !isImage) {
+            val headKind = MediaContainerDetector.detectFromBytes(sample.head, sample.head.size)
+            if (headKind == MediaContainer.MP4 || headKind == MediaContainer.MOV) {
+                runCatching { scanMp4File(file) }.getOrNull()
+            } else null
+        } else null
+        val report = analyzeBytes(
+            head = sample.head,
+            tail = sample.tail,
+            size = sample.size,
+            expected = expectedBytes?.takeIf { it > 0L },
+            isImage = isImage,
+            mp4Override = mp4Override,
+        )
+        if (isImage || report.kind.isImage) {
+            Log.d(TAG, "doctor: image kind=${report.kind.formatLabel} complete=${report.complete} missingBytes=${report.missingBytes}")
+            return report
+        }
         val metadata = readMetadata(context, file, source)
+        val hasPlayableMetadata = !metadata.videoCodec.isNullOrBlank() || (metadata.durationMs ?: 0L) > 0L
+        val sizeMatchesExpected = expectedBytes == null || expectedBytes <= 0L || report.sizeBytes == expectedBytes
+        val refinedProblems = if (hasPlayableMetadata && sizeMatchesExpected && report.kind.isPlayableMedia) {
+            report.problems.filterNot {
+                it.blocking && (it.message.contains("moov", ignoreCase = true) || it.message.contains("mdat", ignoreCase = true))
+            }
+        } else {
+            report.problems
+        }
+        val stillBlocking = refinedProblems.any { it.blocking }
+        val refinedHint = when {
+            stillBlocking -> PlayableHint.BLOCKED
+            !sizeMatchesExpected -> PlayableHint.PARTIAL_OK
+            hasPlayableMetadata && report.kind.isPlayableMedia -> PlayableHint.OK
+            else -> report.playableHint
+        }
         val enriched = report.copy(
             videoCodec = metadata.videoCodec,
             audioCodec = metadata.audioCodec,
             durationMs = metadata.durationMs,
+            complete = report.complete || (hasPlayableMetadata && sizeMatchesExpected),
+            playableHint = refinedHint,
+            problems = refinedProblems,
         )
         val missing = enriched.missingBytes
         Log.d(TAG, "doctor: kind=${enriched.kind.formatLabel} complete=${enriched.complete} missingBytes=$missing problems=${enriched.problems.map { it.message }}")
         return enriched
     }
 
-    fun analyzeBytes(bytes: ByteArray, expectedBytes: Long? = null): FileReport {
+    fun analyzeBytes(bytes: ByteArray, expectedBytes: Long? = null, isImage: Boolean = false): FileReport {
         val head = bytes.copyOfRange(0, minOf(HEAD_BYTES, bytes.size))
         val tailStart = (bytes.size - TAIL_BYTES).coerceAtLeast(0)
         val tail = bytes.copyOfRange(tailStart, bytes.size)
-        return analyzeBytes(head, tail, bytes.size.toLong(), expectedBytes)
+        return analyzeBytes(head, tail, bytes.size.toLong(), expectedBytes, isImage = isImage)
     }
 
-    private fun analyzeBytes(head: ByteArray, tail: ByteArray, size: Long, expected: Long?): FileReport {
+    private fun analyzeBytes(
+        head: ByteArray,
+        tail: ByteArray,
+        size: Long,
+        expected: Long?,
+        isImage: Boolean = false,
+        mp4Override: Mp4Scan? = null,
+    ): FileReport {
         val kind = MediaContainerDetector.detectFromBytes(head, head.size)
         val details = mutableListOf<String>()
         val problems = mutableListOf<FileProblem>()
         var structurallyComplete = kind.isPlayableMedia
         var inferredPartial = false
 
+        val blockedKind = kind in setOf(
+            MediaContainer.HTML, MediaContainer.HLS, MediaContainer.DASH,
+            MediaContainer.JSON, MediaContainer.TEXT, MediaContainer.UNKNOWN,
+        )
+
+        if (isImage || kind.isImage) {
+            if (size <= 0L) {
+                problems += FileProblem("Downloaded image is empty", blocking = true)
+            } else if (blockedKind) {
+                problems += FileProblem("${kind.formatLabel} is not a valid image file", blocking = true)
+            } else {
+                details += "Image container: ${kind.formatLabel} ($size bytes)"
+            }
+            val missing = expected?.let { (it - size).coerceAtLeast(0L) } ?: 0L
+            if (expected != null && expected > 0 && size != expected) {
+                inferredPartial = true
+                problems += FileProblem("truncated: $missing bytes missing (${percentMissing(size, expected)}%)")
+            }
+            val blocking = problems.any { it.blocking }
+            val complete = !blocking && size > 0L && (expected == null || expected <= 0L || size == expected)
+            val hint = when {
+                blocking -> PlayableHint.BLOCKED
+                !complete -> PlayableHint.PARTIAL_OK
+                else -> PlayableHint.OK
+            }
+            return FileReport(kind, size, expected, complete, details, null, null, null, hint, problems.distinct())
+        }
+
         when (kind) {
             MediaContainer.MP4, MediaContainer.MOV -> {
-                val boxes = scanMp4Boxes(head, tail, size)
+                val boxes = mp4Override ?: scanMp4Boxes(head, tail, size)
                 details += boxes.boxes.map { "${it.type}: offset=${it.offset} size=${it.size}" }
                 if (boxes.fragmented) details += "fragmented MP4 (moof) - playable"
-                if (!boxes.hasMoov) problems += FileProblem("moov missing (video index missing)", blocking = true)
+                if (!boxes.hasMoov && !boxes.fragmented) {
+                    problems += FileProblem("moov missing (video index missing)", blocking = true)
+                }
                 if (!boxes.hasMdat) problems += FileProblem("mdat missing (video data missing)", blocking = true)
-                structurallyComplete = boxes.hasMoov && boxes.hasMdat && !boxes.mdatShort
+                structurallyComplete = (boxes.hasMoov || boxes.fragmented) && boxes.hasMdat && !boxes.mdatShort
                 if (boxes.mdatShort) {
                     inferredPartial = true
                     problems += FileProblem("mdat shorter than declared")
                 }
-                if (boxes.hasMdat && boxes.hasMoov) structurallyComplete = !boxes.mdatShort
+                if (boxes.hasMdat && (boxes.hasMoov || boxes.fragmented)) structurallyComplete = !boxes.mdatShort
                 if (boxes.moovAfterMdat && boxes.mdatShort) {
                     problems += FileProblem("moov after mdat but file truncated")
                 }
@@ -128,10 +206,6 @@ object FileDoctor {
             problems += FileProblem("truncated: $missing bytes missing (${percentMissing(size, expected)}%)")
         }
         val complete = if (expected != null && expected > 0) size == expected else structurallyComplete
-        val blockedKind = kind in setOf(
-            MediaContainer.HTML, MediaContainer.HLS, MediaContainer.DASH,
-            MediaContainer.JSON, MediaContainer.TEXT, MediaContainer.UNKNOWN,
-        )
         if (blockedKind) problems += FileProblem("${kind.formatLabel} is not a playable video file", blocking = true)
         val blocking = problems.any { it.blocking }
         val hint = when {
@@ -145,6 +219,59 @@ object FileDoctor {
 
     private data class Mp4Box(val type: String, val offset: Long, val size: Long)
     private data class Mp4Scan(val boxes: List<Mp4Box>, val hasMoov: Boolean, val hasMdat: Boolean, val fragmented: Boolean, val mdatShort: Boolean, val moovAfterMdat: Boolean)
+
+    private fun scanMp4File(file: File): Mp4Scan {
+        val boxes = mutableListOf<Mp4Box>()
+        var mdatOffset = -1L
+        var moovOffset = -1L
+        var mdatShort = false
+        var hasMoof = false
+        RandomAccessFile(file, "r").use { raf ->
+            val actualSize = raf.length()
+            var offset = 0L
+            val headerBuf = ByteArray(16)
+            var boxCount = 0
+            while (offset + 8L <= actualSize && boxCount < 512) {
+                boxCount++
+                raf.seek(offset)
+                val readHeader = raf.read(headerBuf, 0, minOf(16L, actualSize - offset).toInt())
+                if (readHeader < 8) break
+                val shortSize = uint32(headerBuf, 0)
+                val type = String(headerBuf, 4, 4, Charsets.US_ASCII)
+                var boxSize = shortSize
+                var header = 8L
+                if (shortSize == 1L) {
+                    if (readHeader < 16) break
+                    boxSize = uint64(headerBuf, 8)
+                    header = 16L
+                } else if (shortSize == 0L) {
+                    boxSize = actualSize - offset
+                }
+                if (boxSize < header || offset + boxSize > actualSize) {
+                    if (type == "mdat") mdatShort = true
+                    if (type in setOf("ftyp", "moov", "mdat", "moof", "free", "meta", "udta")) {
+                        boxes += Mp4Box(type, offset, boxSize)
+                    }
+                    break
+                }
+                if (type in setOf("ftyp", "moov", "mdat", "moof", "free", "meta", "udta")) {
+                    boxes += Mp4Box(type, offset, boxSize)
+                }
+                if (type == "mdat" && mdatOffset < 0L) mdatOffset = offset
+                if (type == "moov" && moovOffset < 0L) moovOffset = offset
+                if (type == "moof") hasMoof = true
+                offset += boxSize
+            }
+        }
+        return Mp4Scan(
+            boxes = boxes,
+            hasMoov = moovOffset >= 0L,
+            hasMdat = boxes.any { it.type == "mdat" } || mdatOffset >= 0L,
+            fragmented = hasMoof,
+            mdatShort = mdatShort,
+            moovAfterMdat = moovOffset > mdatOffset && mdatOffset >= 0L,
+        )
+    }
 
     private fun scanMp4Boxes(head: ByteArray, tail: ByteArray, actualSize: Long): Mp4Scan {
         val boxes = mutableListOf<Mp4Box>()

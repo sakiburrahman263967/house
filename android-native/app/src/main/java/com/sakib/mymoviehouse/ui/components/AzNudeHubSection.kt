@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -395,11 +396,42 @@ fun LazyListScope.azNudeHubItems(
             }
 
             item(key = "az_mov_images_hdr", contentType = "az_section_hdr") {
-                SectionHeadingRow(
-                    icon = Icons.Filled.Collections,
-                    title = "Movie Photos (${detail.allImages.size})",
-                    tint = GlassColors.AccentCyan,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Collections, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Movie Photos (${detail.allImages.size})",
+                            color = GlassColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                    if (detail.allImages.isNotEmpty()) {
+                        GlassPillButton(
+                            onClick = {
+                                enqueueAzNudeImageDownloads(context, detail.allImages, detail.title)
+                            },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
+                        ) {
+                            Text(
+                                text = "Download All Images",
+                                color = GlassColors.TextPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
             }
             if (detail.allImages.isEmpty()) {
                 item(key = "az_mov_images_empty", contentType = "az_notice") {
@@ -505,6 +537,44 @@ fun LazyListScope.azNudeHubItems(
 
         // ─── All Images Grid Tab ───
         selectedTab == AzNudeHubTab.ALL_IMAGES -> {
+            if (detail.allImages.isNotEmpty()) {
+                item(key = "az_alli_download_hdr", contentType = "az_section_hdr") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.Collections, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "All Images (${detail.allImages.size})",
+                                color = GlassColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                enqueueAzNudeImageDownloads(context, detail.allImages, detail.title)
+                            },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
+                        ) {
+                            Text(
+                                text = "Download All Images",
+                                color = GlassColors.TextPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
             if (detail.allImages.isEmpty()) {
                 item(key = "az_alli_empty", contentType = "az_notice") { EmptyAzNotice("No images found.") }
             } else {
@@ -785,32 +855,7 @@ private fun AzNudeMovieCategoryCard(
                         }
                         GlassPillButton(
                             onClick = {
-                                val images = group.images
-                                images.forEach { img ->
-                                    val stream = ResolvedStream(
-                                        playableUrl = img.fullUrl,
-                                        rawUrl = img.fullUrl,
-                                        serverLabel = "AzNude Image",
-                                        qualityBadge = "HD",
-                                        languageLabel = "English",
-                                        addonId = "aznude",
-                                    )
-                                    val dlItem = DownloadManager.buildDownloadItem(
-                                        context = context,
-                                        stream = stream,
-                                        title = img.title.ifBlank { group.title },
-                                        type = "movie",
-                                        posterUrl = img.thumbUrl,
-                                        forceUniqueFilename = true,
-                                        originalPageUrl = img.fullUrl,
-                                    )
-                                    DownloadManager.enqueueDownload(context, dlItem)
-                                }
-                                android.widget.Toast.makeText(
-                                    context,
-                                    if (images.isNotEmpty()) "Queued ${images.size} images for download" else "No images to download",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
+                                enqueueAzNudeImageDownloads(context, group.images, group.title)
                             },
                             containerColor = GlassColors.AccentCyan.copy(alpha = 0.2f),
                         ) {
@@ -1091,6 +1136,29 @@ private fun AzNudePhotoThumbCard(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(5.dp)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.72f))
+                .clickable {
+                    enqueueAzNudeSingleImageDownload(
+                        context = context,
+                        image = image,
+                        fallbackTitle = image.movieTitle ?: image.celebName ?: "AzNude Photo",
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Download,
+                contentDescription = "Download Photo",
+                tint = Color.White,
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }
 
@@ -1144,7 +1212,8 @@ fun AzNudePhotoLightboxDialog(
                 }
             }
 
-            // Top Counter + Close
+            // Top Counter + Download + Close
+            val currentImg = images.getOrNull(pagerState.currentPage)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1167,37 +1236,153 @@ fun AzNudePhotoLightboxDialog(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                GlassPillButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, "Close Gallery", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (currentImg != null) {
+                        GlassPillButton(
+                            onClick = {
+                                enqueueAzNudeSingleImageDownload(
+                                    context = context,
+                                    image = currentImg,
+                                    fallbackTitle = currentImg.movieTitle ?: currentImg.celebName ?: "AzNude Photo",
+                                )
+                            },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.25f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Download, "Download Image", tint = Color.White, modifier = Modifier.size(15.dp))
+                                Text("Download", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    GlassPillButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, "Close Gallery", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                    }
                 }
             }
 
-            // Bottom Caption
-            val cur = images.getOrNull(pagerState.currentPage)
-            if (cur != null) {
-                Column(
+            // Bottom Caption + Download All
+            if (currentImg != null) {
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .background(Color.Black.copy(alpha = 0.75f))
+                        .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = cur.title,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val metaText = listOfNotNull(cur.celebName, cur.movieTitle).distinct().joinToString(" • ")
-                    if (metaText.isNotBlank()) {
-                        Text(metaText, color = GlassColors.AccentCyan, fontSize = 11.sp)
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = currentImg.title,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val metaText = listOfNotNull(currentImg.celebName, currentImg.movieTitle).distinct().joinToString(" • ")
+                        if (metaText.isNotBlank()) {
+                            Text(metaText, color = GlassColors.AccentCyan, fontSize = 11.sp)
+                        }
+                    }
+                    if (images.size > 1) {
+                        GlassPillButton(
+                            onClick = {
+                                enqueueAzNudeImageDownloads(
+                                    context = context,
+                                    images = images,
+                                    fallbackTitle = currentImg.movieTitle ?: currentImg.celebName ?: "AzNude Gallery",
+                                )
+                            },
+                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.22f),
+                        ) {
+                            Text(
+                                text = "Download All (${images.size})",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun enqueueAzNudeSingleImageDownload(
+    context: android.content.Context,
+    image: AzNudeImageItem,
+    fallbackTitle: String,
+) {
+    val targetUrl = image.fullUrl.ifBlank { image.thumbUrl }
+    if (targetUrl.isBlank()) return
+    val stream = ResolvedStream(
+        playableUrl = targetUrl,
+        rawUrl = targetUrl,
+        serverLabel = "AzNude Image",
+        qualityBadge = "HD",
+        languageLabel = "English",
+        addonId = "aznude",
+        addonLabel = "AzNude Image",
+    )
+    val dlItem = DownloadManager.buildDownloadItem(
+        context = context,
+        stream = stream,
+        title = image.title.ifBlank { fallbackTitle },
+        type = "movie",
+        posterUrl = image.thumbUrl.ifBlank { targetUrl },
+        forceUniqueFilename = true,
+        originalPageUrl = targetUrl,
+    )
+    DownloadManager.enqueueDownload(context, dlItem)
+    android.widget.Toast.makeText(context, "Image queued for download", android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private fun enqueueAzNudeImageDownloads(
+    context: android.content.Context,
+    images: List<AzNudeImageItem>,
+    fallbackTitle: String,
+) {
+    val uniqueImages = images.filter { it.fullUrl.isNotBlank() || it.thumbUrl.isNotBlank() }
+        .distinctBy { it.fullUrl.ifBlank { it.thumbUrl } }
+    uniqueImages.forEach { img ->
+        val targetUrl = img.fullUrl.ifBlank { img.thumbUrl }
+        val stream = ResolvedStream(
+            playableUrl = targetUrl,
+            rawUrl = targetUrl,
+            serverLabel = "AzNude Image",
+            qualityBadge = "HD",
+            languageLabel = "English",
+            addonId = "aznude",
+            addonLabel = "AzNude Image",
+        )
+        val dlItem = DownloadManager.buildDownloadItem(
+            context = context,
+            stream = stream,
+            title = img.title.ifBlank { fallbackTitle },
+            type = "movie",
+            posterUrl = img.thumbUrl.ifBlank { targetUrl },
+            forceUniqueFilename = true,
+            originalPageUrl = targetUrl,
+        )
+        DownloadManager.enqueueDownload(context, dlItem)
+    }
+    android.widget.Toast.makeText(
+        context,
+        if (uniqueImages.isNotEmpty()) "Queued ${uniqueImages.size} images for download" else "No images to download",
+        android.widget.Toast.LENGTH_SHORT,
+    ).show()
 }

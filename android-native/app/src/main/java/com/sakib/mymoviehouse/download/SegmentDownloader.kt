@@ -78,14 +78,11 @@ class SegmentDownloader(
         val effectiveConnections = maxConnections.coerceIn(1, 16)
         val effectiveRetries = maxRetries.coerceIn(1, 20)
         val effectiveStallMs = stallTimeoutMs.coerceIn(5_000L, 120_000L)
+        val socketReadTimeoutMs = minOf(effectiveStallMs, 15_000L)
         val rateLimiter = SharedDownloadRateLimiter(speedLimitKbps)
-        val activeOkHttp = if (effectiveStallMs != 30_000L) {
-            okHttpClient.newBuilder()
-                .readTimeout(effectiveStallMs, TimeUnit.MILLISECONDS)
-                .build()
-        } else {
-            okHttpClient
-        }
+        val activeOkHttp = okHttpClient.newBuilder()
+            .readTimeout(socketReadTimeoutMs, TimeUnit.MILLISECONDS)
+            .build()
 
         val reResolveMutex = Mutex()
         var reResolveAttempts = 0
@@ -326,13 +323,20 @@ class SegmentDownloader(
             val fatalHtmlError = AtomicBoolean(false)
 
             suspend fun flushProgress(emitCallback: Boolean = true) {
-                val currentDownloaded = totalDownloaded.get().coerceAtMost(totalSize)
+                val sumDownloaded = segmentsLock.withLock {
+                    mutableSegments.sumOf { seg ->
+                        synchronized(seg) { seg.downloadedBytes }
+                    }
+                }.coerceAtMost(totalSize)
+                totalDownloaded.set(sumDownloaded)
+                val currentDownloaded = sumDownloaded
                 downloadDao.updateProgress(item.id, currentDownloaded)
                 segmentsLock.withLock {
                     mutableSegments.forEach { seg ->
                         val entity = dbSegments.firstOrNull { it.segmentIndex == seg.segmentIndex }
                         if (entity != null) {
-                            downloadDao.updateSegmentProgress(entity.segmentId, seg.downloadedBytes, seg.isCompleted)
+                            val (dl, done) = synchronized(seg) { seg.downloadedBytes to seg.isCompleted }
+                            downloadDao.updateSegmentProgress(entity.segmentId, dl, done)
                         }
                     }
                 }
@@ -735,10 +739,16 @@ class SegmentDownloader(
             val transportType = selectedBound?.transportType ?: NetworkBinder.TRANSPORT_WIFI
             val hasWifiFallback = boundClients.any { it.transportType == NetworkBinder.TRANSPORT_WIFI }
 
+            val (reqStart, reqEnd) = synchronized(segment) { segment.startByte to segment.endByte }
+            if (reqStart > reqEnd) {
+                synchronized(segment) { segment.isCompleted = true }
+                return true
+            }
+
             try {
                 val reqBuilder = Request.Builder()
                     .url(currentUrl)
-                    .addHeader("Range", "bytes=${segment.startByte}-${segment.endByte}")
+                    .addHeader("Range", "bytes=$reqStart-$reqEnd")
                 applyHeaders(reqBuilder, headersProvider())
 
                 if (!etag.isNullOrBlank()) reqBuilder.addHeader("If-Range", etag)
@@ -844,16 +854,31 @@ class SegmentDownloader(
                                 }
                             }
 
-                            val remainingInSegment = segment.endByte - segment.startByte + 1L
-                            if (remainingInSegment <= 0L) {
-                                segment.isCompleted = true
-                                break
+                            val writeInfo = synchronized(segment) {
+                                val remainingInSegment = segment.endByte - segment.startByte + 1L
+                                if (remainingInSegment <= 0L) {
+                                    segment.isCompleted = true
+                                    null
+                                } else {
+                                    val w = minOf(bytesRead.toLong(), remainingInSegment).toInt()
+                                    val writeOffset = segment.startByte
+                                    writeOffset to w
+                                }
                             }
-
-                            val toWrite = minOf(bytesRead.toLong(), remainingInSegment).toInt()
+                            if (writeInfo == null) break
+                            val (writeOffset, toWrite) = writeInfo
+                            if (raf.filePointer != writeOffset) raf.seek(writeOffset)
                             raf.write(buffer, 0, toWrite)
-                            segment.startByte += toWrite
-                            segment.downloadedBytes += toWrite
+                            val segFinished = synchronized(segment) {
+                                segment.startByte += toWrite
+                                segment.downloadedBytes += toWrite
+                                if (segment.startByte > segment.endByte) {
+                                    segment.isCompleted = true
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             totalDownloaded.addAndGet(toWrite.toLong())
                             bytesSinceLastTick.addAndGet(toWrite.toLong())
                             if (transportType == NetworkBinder.TRANSPORT_CELLULAR) {
@@ -863,8 +888,7 @@ class SegmentDownloader(
                             }
                             rateLimiter.throttleIfNeeded(toWrite)
 
-                            if (segment.startByte > segment.endByte) {
-                                segment.isCompleted = true
+                            if (segFinished) {
                                 break
                             }
 

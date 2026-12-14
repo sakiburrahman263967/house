@@ -921,22 +921,32 @@ fun DetailScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (!state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank()) {
-                                        GlassPillButton(onClick = { viewModel.toggleTrailerPlayPause() }) {
-                                            Icon(
-                                                imageVector = if (state.isTrailerPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                                contentDescription = if (state.isTrailerPlaying) "Pause trailer" else "Play trailer",
-                                                tint = GlassColors.TextPrimary,
-                                                modifier = Modifier.padding(6.dp).size(16.dp),
-                                            )
+                                        if (!state.hasTrailerEnded) {
+                                            GlassPillButton(onClick = { viewModel.toggleTrailerPlayPause() }) {
+                                                Icon(
+                                                    imageVector = if (state.isTrailerPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                    contentDescription = if (state.isTrailerPlaying) "Pause trailer" else "Play trailer",
+                                                    tint = GlassColors.TextPrimary,
+                                                    modifier = Modifier.padding(6.dp).size(16.dp),
+                                                )
+                                            }
+                                            GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
+                                                Icon(
+                                                    imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                                    contentDescription = if (state.isTrailerMuted) "Unmute trailer" else "Mute trailer",
+                                                    tint = if (state.isTrailerMuted) GlassColors.TextSecondary else GlassColors.AccentCyan,
+                                                    modifier = Modifier.padding(6.dp).size(16.dp),
+                                                )
+                                            }
                                         }
-                                        GlassPillButton(onClick = { viewModel.toggleTrailerMute() }) {
-                                            Icon(
-                                                imageVector = if (state.isTrailerMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                                contentDescription = if (state.isTrailerMuted) "Unmute trailer" else "Mute trailer",
-                                                tint = if (state.isTrailerMuted) GlassColors.TextSecondary else GlassColors.AccentCyan,
-                                                modifier = Modifier.padding(6.dp).size(16.dp),
-                                            )
-                                        }
+                                    }
+                                    GlassPillButton(onClick = { viewModel.reloadTrailer() }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = "Reload trailer",
+                                            tint = GlassColors.TextPrimary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp),
+                                        )
                                     }
                                     GlassPillButton(onClick = { viewModel.collapseTrailerSection() }) {
                                         Icon(
@@ -980,17 +990,19 @@ fun DetailScreen(
 
                                 val hasTrailerSource = !state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank()
                                 if (hasTrailerSource && !state.hasTrailerEnded) {
-                                    YouTubeTrailerBackdrop(
-                                        ytId = state.trailerYtId,
-                                        directUrl = state.trailerDirectUrl,
-                                        isMuted = state.isTrailerMuted,
-                                        isActive = state.isTrailerPlaying,
-                                        onEnded = { viewModel.onTrailerEnded() },
-                                        onFailed = { viewModel.onTrailerError() },
-                                        modifier = Modifier.fillMaxSize(),
-                                        onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
-                                        onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
-                                    )
+                                    androidx.compose.runtime.key(state.trailerReloadNonce) {
+                                        YouTubeTrailerBackdrop(
+                                            ytId = state.trailerYtId,
+                                            directUrl = state.trailerDirectUrl,
+                                            isMuted = state.isTrailerMuted,
+                                            isActive = state.isTrailerPlaying,
+                                            onEnded = { viewModel.onTrailerEnded() },
+                                            onFailed = { viewModel.onTrailerError() },
+                                            modifier = Modifier.fillMaxSize(),
+                                            onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
+                                            onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
+                                        )
+                                    }
                                 }
 
                                 if (state.isTrailerLoading) {
@@ -1012,17 +1024,28 @@ fun DetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black),
+                                            .background(Color.Black.copy(alpha = 0.72f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        AccentPillButton(onClick = { viewModel.openAndPlayTrailerSection() }) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(Icons.Filled.Refresh, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
-                                                Text("Replay Trailer", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Text(
+                                                text = "Trailer finished",
+                                                color = GlassColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            AccentPillButton(onClick = { viewModel.reloadTrailer() }) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(Icons.Filled.Refresh, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                                    Text("Reload Trailer", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }

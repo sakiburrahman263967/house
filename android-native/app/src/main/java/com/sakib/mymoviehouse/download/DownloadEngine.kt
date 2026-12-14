@@ -274,18 +274,28 @@ object DownloadEngine {
 
     fun workStealingSplit(segments: MutableList<DownloadSegment>): DownloadSegment? {
         // Find the segment with the largest remaining bytes
-        val active = segments.filter { !it.isCompleted && it.endByte > it.startByte + 1_048_576L }
+        val active = segments.filter { seg ->
+            synchronized(seg) { !seg.isCompleted && seg.endByte > seg.startByte + 1_048_576L }
+        }
         if (active.isEmpty()) return null
-        val target = active.maxByOrNull { it.endByte - it.startByte } ?: return null
+        val target = active.maxByOrNull { seg -> synchronized(seg) { seg.endByte - seg.startByte } } ?: return null
 
-        val mid = target.startByte + (target.endByte - target.startByte) / 2
-        val oldEnd = target.endByte
-        target.endByte = mid
+        val newRange: Pair<Long, Long>? = synchronized(target) {
+            if (target.isCompleted || target.endByte <= target.startByte + 1_048_576L) {
+                null
+            } else {
+                val mid = target.startByte + (target.endByte - target.startByte) / 2
+                val oldEnd = target.endByte
+                target.endByte = mid
+                (mid + 1) to oldEnd
+            }
+        }
+        val (newStart, newEnd) = newRange ?: return null
 
         val newSeg = DownloadSegment(
             segmentIndex = segments.size,
-            startByte = mid + 1,
-            endByte = oldEnd,
+            startByte = newStart,
+            endByte = newEnd,
             downloadedBytes = 0L,
         )
         segments.add(newSeg)

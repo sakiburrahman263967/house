@@ -314,9 +314,10 @@ class DownloadService : Service() {
                         it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
                     }
                 val doctorReport = com.sakib.mymoviehouse.player.offline.FileDoctor.inspect(
-                    applicationContext,
-                    rawStageFile.absolutePath,
-                    expectedBytes,
+                    context = applicationContext,
+                    pathOrUri = rawStageFile.absolutePath,
+                    expectedBytes = expectedBytes,
+                    isImage = isImgItem,
                 )
                 if (doctorReport.playableHint != com.sakib.mymoviehouse.player.offline.PlayableHint.OK) {
                     val failMsg = doctorReport.problems.firstOrNull()?.message ?: "Downloaded file is incomplete or not playable"

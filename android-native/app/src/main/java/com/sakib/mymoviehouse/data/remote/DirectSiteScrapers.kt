@@ -107,9 +107,16 @@ object DirectSiteScrapers {
                 if (res.isNotEmpty()) return res
             }
 
-            val nicheQuery = searchQuery.ifBlank {
+            val cleanedAdultSearch = searchQuery
+                .replace(Regex("\\([^)]*\\)"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val nicheQuery = cleanedAdultSearch.ifBlank {
                 when {
-                    pName.contains("desi") || pName.contains("indian") -> "indian"
+                    pName.contains("ullu") || pName.contains("altt") || pName.contains("altbalaji") ||
+                        pName.contains("kooku") || pName.contains("desiflix") || pName.contains("desi") ||
+                        pName.contains("indian") -> "indian"
+                    pName.contains("vivamax") || pName.contains("asian") -> "asian"
                     pName.contains("hentai") || pName.contains("anime") -> "hentai"
                     pName.contains("xhamster") -> "trending"
                     pName.contains("pornhub") -> "hd"
@@ -119,7 +126,6 @@ object DirectSiteScrapers {
                     pName.contains("allporn") -> "hd"
                     pName.contains("porn4fans") -> "verified"
                     pName.contains("cam4") -> "cam"
-                    pName.contains("asian") -> "asian"
                     else -> {
                         val keys = listOf("popular", "hd", "trending", "top", "new", "viral", "cinema")
                         keys[abs((pName + plugin.pluginKey).hashCode()) % keys.size]

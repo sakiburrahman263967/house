@@ -98,9 +98,14 @@ fun YouTubeTrailerBackdrop(
                     }
                 }
             }
-            // Load the direct trailer URL (player was only created above —
-            // without this the surface stays black).
-            runCatching { mp?.load(Uri.parse(directUrl)) }
+            // Force single-shot playback: MPV defaults to keep-open=yes on the shared
+            // singleton core, which stalls at EOF instead of firing EndReached.
+            runCatching {
+                mp?.setProperty("keep-open", "no")
+                mp?.setProperty("loop-file", "no")
+                mp?.volume = if (isMuted) 0 else 100
+                mp?.load(Uri.parse(directUrl))
+            }
                 .onFailure {
                     AppLogger.trailerError("Direct trailer load failed", it)
                     currentOnErrorCode?.invoke(-1, "mpv_load_failed")
@@ -398,10 +403,10 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               iframe.id = 'fallbackFrame';
               iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
               iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-              iframe.src = 'https://www.youtube.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com';
+              iframe.src = 'https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com';
               var fallbackTimer = setTimeout(function() {
                 if (!hasStartedPlaying) { triggerTrailerFailure('fallbackTimeout', lastErrorCode); }
-              }, 4500);
+              }, 8500);
               var onMsg = function(ev) {
                 try {
                   if (typeof ev.data !== 'string') return;
@@ -438,13 +443,13 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               if (!isPlayerReady && !fallbackUsed) {
                 launchFallbackEmbed('readyTimeout', null);
               }
-            }, 4500);
+            }, 8500);
 
             var playbackWatchdog = setTimeout(function() {
               if (!hasStartedPlaying) {
                 triggerTrailerFailure('playbackWatchdog', lastErrorCode);
               }
-            }, 6500);
+            }, 13500);
 
             function onYouTubeIframeAPIReady() {
               if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('apiReady'); }
@@ -472,16 +477,28 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                     try {
                       if (window.desiredMuted) { e.target.mute(); } else { e.target.unMute(); }
                       if (window.desiredActive) { e.target.playVideo(); } else { e.target.pauseVideo(); }
+                      if (window.desiredActive && !window.desiredMuted) {
+                        setTimeout(function() {
+                          try {
+                            if (!hasStartedPlaying && ytPlayer && typeof ytPlayer.mute === 'function') {
+                              ytPlayer.mute();
+                              ytPlayer.playVideo();
+                            }
+                          } catch (err2) {}
+                        }, 1200);
+                      }
                     } catch (err) {}
                   },
                   onStateChange: function(e) {
                     if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('state=' + e.data); }
                     if (e.data === 1) {
                       hasStartedPlaying = true;
+                      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
                       if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
                       reportPlayState();
                     } else if (e.data === 3) {
                       hasStartedPlaying = true;
+                      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
                       if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
                       if (window.TrailerBridge) { window.TrailerBridge.onTrailerState('buffering'); }
                     } else if (e.data === 2) {
@@ -489,7 +506,9 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                     }
                     if (e.data === 5 && !cuedPlayTriggered && window.desiredActive) {
                       cuedPlayTriggered = true;
-                      try { e.target.playVideo(); } catch (err) {}
+                      try {
+                        e.target.playVideo();
+                      } catch (err) {}
                     }
                     if (e.data === 0 && window.TrailerBridge) {
                       window.TrailerBridge.onTrailerEnded();
