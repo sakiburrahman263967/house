@@ -398,8 +398,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             trailerPlayerState = "reloading",
         )
         trailerJob = viewModelScope.launch {
-            val freshDirect = withTimeoutOrNull(3_000L) {
-                runCatching { YouTubioClient.resolveDirectTrailerUrl(existingYtId) }.getOrNull()
+            val freshDirect = try {
+                withTimeoutOrNull(3_000L) { YouTubioClient.resolveDirectTrailerUrl(existingYtId) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                null
             }
             val now = _uiState.value
             val shouldPlay = now.isTrailerSectionOpen && now.userRequestedTrailerPlay
@@ -515,9 +519,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     withTimeoutOrNull(8_000L) {
                         // Priority 2: YouTubio addon search (title + "official trailer")
                         // Priority 3: YouTube search fallback for titles without IMDb ID
-                        val ytOutcome = runCatching {
+                        val ytOutcome = try {
                             YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
-                        }.getOrNull()
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            null
+                        }
                         metaCandidates to ytOutcome
                     }
                 }
@@ -531,14 +539,10 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     .distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
 
                 val rawResolved = allCandidates.firstOrNull()
-                val resolvedDirectUrl = rawResolved?.let { cand ->
-                    cand.streamUrl?.takeIf { it.startsWith("http") }
-                        ?: cand.ytId.takeIf { it.isNotBlank() }?.let { yt ->
-                            withTimeoutOrNull(3_000L) {
-                                runCatching { YouTubioClient.resolveDirectTrailerUrl(yt) }.getOrNull()
-                            }
-                        }
-                }
+                // Publish the resolved trailer immediately. Upgrading to a
+                // direct mp4 URL needs a network call and must not block
+                // playback state; it is resolved in the background below.
+                val resolvedDirectUrl = rawResolved?.streamUrl?.takeIf { it.startsWith("http") }
                 val resolved = rawResolved?.copy(streamUrl = resolvedDirectUrl)
                 backupTrailers = if (allCandidates.size > 1) allCandidates.drop(1) else emptyList()
                 val extUrl = resolved?.ytId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
@@ -576,6 +580,24 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     trailerFallbackUrl = extUrl,
                 )
                 completedUpdate = true
+                val ytToUpgrade = resolved?.ytId?.takeIf { it.isNotBlank() && resolvedDirectUrl == null }
+                if (ytToUpgrade != null) {
+                    launch {
+                        val freshDirect = try {
+                            withTimeoutOrNull(3_000L) { YouTubioClient.resolveDirectTrailerUrl(ytToUpgrade) }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            null
+                        }
+                        if (freshDirect != null && _uiState.value.trailerYtId == ytToUpgrade) {
+                            _uiState.value = _uiState.value.copy(
+                                trailerDirectUrl = freshDirect,
+                                trailerStreamResult = "direct_mp4",
+                            )
+                        }
+                    }
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
