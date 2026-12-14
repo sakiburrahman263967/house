@@ -133,6 +133,8 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
     private var lastTrailerTitleKey: String? = null
     private var backupTrailers: List<ResolvedTrailer> = emptyList()
     private var bestFallbackTrailerUrl: String? = null
+    private var triedYouTubioFallback: Boolean = false
+    private val failedTrailerYtIds = mutableSetOf<String>()
     private var streamsJob: Job? = null
     private var episodesJob: Job? = null
     private var seasonPrefetchJob: Job? = null
@@ -152,6 +154,8 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         lastTrailerTitleKey = null
         backupTrailers = emptyList()
         bestFallbackTrailerUrl = null
+        triedYouTubioFallback = false
+        failedTrailerYtIds.clear()
         streamsJob?.cancel()
         episodesJob?.cancel()
         allowTrailerAutoplay = !isDataSaver && PrefsStore.isAutoplayTrailers()
@@ -204,6 +208,21 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                         if (!isSeriesNow && movieStreamsStarted.compareAndSet(false, true)) {
                             loadStreams(resolvedPartialType, mergedPartial.id.ifBlank { id }, label = null)
                         }
+                        if (_uiState.value.isTrailerSectionOpen &&
+                            _uiState.value.userRequestedTrailerPlay &&
+                            _uiState.value.trailerYtId.isNullOrBlank() &&
+                            _uiState.value.trailerDirectUrl.isNullOrBlank() &&
+                            trailerJob?.isActive != true &&
+                            mergedPartial.validTitleOrNull != null
+                        ) {
+                            scheduleTrailerFetch(
+                                title = mergedPartial.displayTitle,
+                                year = mergedPartial.displayYear,
+                                seasonNumber = if (isSeriesNow) (_uiState.value.selectedSeason ?: 1) else null,
+                                forceIfUnresolved = true,
+                                userTriggered = true,
+                            )
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -215,12 +234,17 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             val azDetail = azNudeDeferred.await()
 
             if (loadedMeta == null) {
+                val trailerPendingNoTitle = _uiState.value.isTrailerSectionOpen &&
+                    _uiState.value.isTrailerLoading &&
+                    _uiState.value.meta?.validTitleOrNull == null
                 _uiState.value = _uiState.value.copy(
                     isMetaLoading = false,
                     metaError = fetchError ?: "Details not found for this title.",
                     similar = similarItems,
                     azNudeDetail = azDetail,
                     isAzNudeLoading = false,
+                    isTrailerLoading = if (trailerPendingNoTitle) false else _uiState.value.isTrailerLoading,
+                    trailerPlayerState = if (trailerPendingNoTitle) "Trailer not available" else _uiState.value.trailerPlayerState,
                 )
                 return@launch
             }
@@ -240,6 +264,21 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 isAzNudeLoading = false,
                 isStreamsLoading = if (isSeriesLoaded) false else _uiState.value.isStreamsLoading,
             )
+
+            if (_uiState.value.isTrailerSectionOpen &&
+                _uiState.value.userRequestedTrailerPlay &&
+                _uiState.value.trailerYtId.isNullOrBlank() &&
+                _uiState.value.trailerDirectUrl.isNullOrBlank() &&
+                trailerJob?.isActive != true
+            ) {
+                scheduleTrailerFetch(
+                    title = mergedLoadedMeta.displayTitle,
+                    year = mergedLoadedMeta.displayYear,
+                    seasonNumber = if (isSeriesLoaded) (_uiState.value.selectedSeason ?: 1) else null,
+                    forceIfUnresolved = true,
+                    userTriggered = true,
+                )
+            }
 
             if (isSeriesLoaded) {
                 // Series flow: wait for explicit season tap -> episode tap before loading streams,
@@ -314,6 +353,10 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             return
         }
 
+        if (forceRefetch) {
+            failedTrailerYtIds.clear()
+        }
+        triedYouTubioFallback = false
         _uiState.value = _uiState.value.copy(
             isTrailerSectionOpen = true,
             userRequestedTrailerPlay = true,
@@ -374,12 +417,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         }
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank() || cleanTitle.equals("Untitled", ignoreCase = true)) {
+            val waitingOnMeta = userTriggered && _uiState.value.isMetaLoading
             _uiState.value = _uiState.value.copy(
-                isTrailerLoading = false,
+                isTrailerLoading = waitingOnMeta,
                 isTrailerPlaying = false,
                 trailerYtId = null,
                 trailerDirectUrl = null,
-                trailerPlayerState = "Trailer not available",
+                trailerPlayerState = if (waitingOnMeta) "loading" else "Trailer not available",
             )
             return
         }
@@ -415,24 +459,26 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 AppLogger.trailer("fetching trailer title='$cleanTitle' id=${currentMeta?.imdbId ?: currentId} year=${year?.take(4)} season=$seasonNumber")
 
                 val metaCandidates = extractMetaTrailerFallbacks(currentMeta?.safeTrailers.orEmpty(), cleanTitle)
+                    .filter { it.ytId !in failedTrailerYtIds }
                 // Priority 1: addon meta already has a trailer — resolve it
                 // immediately without waiting on the network (YouTubio) call.
                 val timedOutcome = if (metaCandidates.isNotEmpty()) {
-                        metaCandidates to null
+                    metaCandidates to null
                 } else {
-                        withTimeoutOrNull(8_000L) {
+                    triedYouTubioFallback = true
+                    withTimeoutOrNull(8_000L) {
                         // Priority 2: YouTubio addon search (title + "official trailer")
                         // Priority 3: YouTube search fallback for titles without IMDb ID
                         val ytOutcome = runCatching {
                             YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
                         }.getOrNull()
                         metaCandidates to ytOutcome
-                        }
+                    }
                 }
 
                 val exactCandidates = timedOutcome?.first ?: metaCandidates
                 val ytOutcome = timedOutcome?.second
-                val ytCandidate = ytOutcome?.trailer
+                val ytCandidate = ytOutcome?.trailer?.takeIf { it.ytId !in failedTrailerYtIds }
                 val diag = ytOutcome?.diagnostics
 
                 val allCandidates = (exactCandidates + listOfNotNull(ytCandidate))
@@ -594,6 +640,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
 
     fun onTrailerError() {
         val current = _uiState.value
+        current.trailerYtId?.takeIf { it.isNotBlank() }?.let { failedTrailerYtIds.add(it) }
         if (!current.trailerDirectUrl.isNullOrBlank() && !current.trailerYtId.isNullOrBlank()) {
             AppLogger.trailer("Direct trailer failed; retrying the same video through YouTube player")
             _uiState.value = current.copy(
@@ -605,9 +652,9 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             )
             return
         }
-        val nextBackup = backupTrailers.firstOrNull()
+        val nextBackup = backupTrailers.firstOrNull { it.ytId !in failedTrailerYtIds }
         if (nextBackup != null) {
-            backupTrailers = backupTrailers.drop(1)
+            backupTrailers = backupTrailers.filterNot { it.ytId == nextBackup.ytId }
             val backupExt = nextBackup.ytId.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
                 ?: nextBackup.streamUrl
                 ?: bestFallbackTrailerUrl
@@ -623,6 +670,53 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 trailerPlayerState = if (_uiState.value.isTrailerMuted) "playing/muted" else "playing/unmuted",
                 trailerFallbackUrl = backupExt,
             )
+            return
+        }
+        val cleanTitle = current.meta?.displayTitle?.trim().orEmpty()
+        if (!triedYouTubioFallback && cleanTitle.isNotBlank() && !cleanTitle.equals("Untitled", ignoreCase = true)) {
+            triedYouTubioFallback = true
+            val isSeries = currentType.equals("series", true) || currentType.equals("tv", true)
+            val seasonNum = if (isSeries) (current.selectedSeason ?: 1) else null
+            AppLogger.trailer("onTrailerError -> Cinemeta trailer failed; querying YouTubio/YouTube fallback for '$cleanTitle'")
+            trailerJob?.cancel()
+            _uiState.value = current.copy(
+                trailerYtId = null,
+                trailerDirectUrl = null,
+                isTrailerLoading = true,
+                isTrailerPlaying = false,
+                trailerPlayerState = "Searching YouTube trailer...",
+            )
+            trailerJob = viewModelScope.launch {
+                val ytOutcome = withTimeoutOrNull(8_000L) {
+                    runCatching {
+                        YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, current.meta?.displayYear, seasonNum)
+                    }.getOrNull()
+                }
+                val candidate = ytOutcome?.trailer?.takeIf { it.ytId !in failedTrailerYtIds }
+                val extUrl = candidate?.ytId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
+                    ?: candidate?.streamUrl
+                    ?: bestFallbackTrailerUrl
+                if (extUrl != null) bestFallbackTrailerUrl = extUrl
+                val shouldPlay = candidate != null && _uiState.value.isTrailerSectionOpen && _uiState.value.userRequestedTrailerPlay
+                _uiState.value = _uiState.value.copy(
+                    trailerYtId = candidate?.ytId,
+                    trailerTitle = candidate?.title,
+                    trailerDirectUrl = candidate?.streamUrl,
+                    isTrailerLoading = false,
+                    isTrailerPlaying = shouldPlay,
+                    hasTrailerEnded = false,
+                    trailerManifestStatus = ytOutcome?.diagnostics?.manifestStatus ?: _uiState.value.trailerManifestStatus,
+                    trailerSearchCount = ytOutcome?.diagnostics?.searchItemCount ?: _uiState.value.trailerSearchCount,
+                    trailerStreamResult = ytOutcome?.diagnostics?.streamRequestResult ?: _uiState.value.trailerStreamResult,
+                    trailerPlayerState = when {
+                        candidate == null -> "Trailer not available"
+                        !shouldPlay -> "paused"
+                        _uiState.value.isTrailerMuted -> "playing/muted"
+                        else -> "playing/unmuted"
+                    },
+                    trailerFallbackUrl = extUrl,
+                )
+            }
             return
         }
         AppLogger.trailer("onTrailerError -> fallback to static backdrop extAvailable=${bestFallbackTrailerUrl != null}")

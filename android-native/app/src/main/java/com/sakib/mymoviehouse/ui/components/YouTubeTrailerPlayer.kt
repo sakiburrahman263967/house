@@ -56,7 +56,7 @@ fun YouTubeTrailerBackdrop(
 
     if (!directUrl.isNullOrBlank()) {
         val mpvPlayer = remember(directUrl) {
-            MpvPlayerWrapper.create(context, listOf("--aout=opensles", "--network-caching=1500"))
+            MpvPlayerWrapper.create(context, listOf("--ao=audiotrack", "--network-caching=1500"))
         }
 
         LaunchedEffect(mpvPlayer, isMuted, isActive) {
@@ -213,6 +213,19 @@ fun YouTubeTrailerBackdrop(
 
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): Boolean {
+                            val host = request?.url?.host?.lowercase().orEmpty()
+                            val allowed = host.endsWith("youtube.com") ||
+                                host.endsWith("youtube-nocookie.com") ||
+                                host.endsWith("youtu.be") ||
+                                host.endsWith("googlevideo.com") ||
+                                host.endsWith("ytimg.com")
+                            return !allowed
+                        }
+
                         override fun onReceivedError(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -230,7 +243,7 @@ fun YouTubeTrailerBackdrop(
                         }
                     }
 
-                    loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "UTF-8", null)
+                    loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null)
                 }
             },
             update = { wv ->
@@ -288,6 +301,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+          <meta name="referrer" content="strict-origin-when-cross-origin"/>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -296,7 +310,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
         </head>
         <body>
           <div id="player"></div>
-          <script src="https://www.youtube-nocookie.com/iframe_api"></script>
+          <script src="https://www.youtube.com/iframe_api"></script>
           <script>
             var ytPlayer = null;
             var fallbackIframe = null;
@@ -366,6 +380,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                 return;
               }
               fallbackUsed = true;
+              if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
               if (window.TrailerBridge) {
                 if (typeof code === 'number') {
                   window.TrailerBridge.onTrailerErrorCode(code, reason);
@@ -383,7 +398,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               iframe.id = 'fallbackFrame';
               iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
               iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-              iframe.src = 'https://www.youtube.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1';
+              iframe.src = 'https://www.youtube.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com';
               var fallbackTimer = setTimeout(function() {
                 if (!hasStartedPlaying) { triggerTrailerFailure('fallbackTimeout', lastErrorCode); }
               }, 4500);
@@ -446,8 +461,8 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                   playsinline: 1,
                   rel: 0,
                   mute: startMuted,
-                  origin: 'https://www.youtube-nocookie.com',
-                  widget_referrer: 'https://www.youtube-nocookie.com'
+                  origin: 'https://www.youtube.com',
+                  widget_referrer: 'https://www.youtube.com'
                 },
                 events: {
                   onReady: function(e) {

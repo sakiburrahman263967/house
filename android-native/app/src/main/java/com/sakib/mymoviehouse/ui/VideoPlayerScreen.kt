@@ -463,7 +463,11 @@ fun VideoPlayerScreen(
         mpvPlayer?.let { mp ->
             applyMpvAdjustments(mp, displayedEqState)
         }
-        videoSurfaceView?.let { VideoColorEffectApplier.applyToView(it, displayedEqState) }
+        videoSurfaceView?.let { sv ->
+            if (sv !is SurfaceView) {
+                runCatching { VideoColorEffectApplier.applyToView(sv, displayedEqState) }
+            }
+        }
     }
 
     val recordFirstStartIfNeeded: (String) -> Unit = { engineName ->
@@ -1207,7 +1211,11 @@ fun VideoPlayerScreen(
     val persistEq: (VideoEqState) -> Unit = { st ->
         eqState = st
         mpvPlayer?.let { mp -> applyMpvAdjustments(mp, st) }
-        videoSurfaceView?.let { VideoColorEffectApplier.applyToView(it, st) }
+        videoSurfaceView?.let { sv ->
+            if (sv !is SurfaceView) {
+                runCatching { VideoColorEffectApplier.applyToView(sv, st) }
+            }
+        }
         PrefsStore.saveEqSettings(
             preset = st.presetId,
             intensity = st.intensityPct,
@@ -1694,13 +1702,11 @@ fun VideoPlayerScreen(
                                 )
                                 videoSurfaceView = surface
                                 mpvPlayer?.setVideoSurface(surface)
-                                VideoColorEffectApplier.applyToView(surface, displayedEqState)
                                 surface
                             },
                             update = { layout ->
                                 videoSurfaceView = layout
                                 mpvPlayer?.setVideoSurface(layout)
-                                VideoColorEffectApplier.applyToView(layout, displayedEqState)
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -2520,7 +2526,13 @@ private fun PlayerSeekBar(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = with(density) { (widthPx * fraction - 7.dp.toPx()).dp })
+                .padding(
+                    start = with(density) {
+                        (widthPx * fraction - 7.dp.toPx())
+                            .coerceIn(0f, (widthPx - 14.dp.toPx()).coerceAtLeast(0f))
+                            .toDp()
+                    }
+                )
                 .size(14.dp)
                 .clip(CircleShape)
                 .background(Color.White)
@@ -2604,7 +2616,13 @@ private fun VolumePopup(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = with(density) { (widthPx * fraction - 8.dp.toPx()).dp })
+                        .padding(
+                            start = with(density) {
+                                (widthPx * fraction - 8.dp.toPx())
+                                    .coerceIn(0f, (widthPx - 16.dp.toPx()).coerceAtLeast(0f))
+                                    .toDp()
+                            }
+                        )
                         .size(16.dp)
                         .clip(CircleShape)
                         .background(Color.White)

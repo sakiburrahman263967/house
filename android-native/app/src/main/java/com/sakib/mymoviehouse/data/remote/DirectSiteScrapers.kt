@@ -68,6 +68,8 @@ object DirectSiteScrapers {
             pName.contains("xxx") || pName.contains("cxxx") || pName.contains("adult") ||
             pName.contains("jav") || pName.contains("perverzija") || pName.contains("actionview") ||
             pName.contains("desisins") || pName.contains("film1k") || pName.contains("aznude") ||
+            pName.contains("xnxx") || pName.contains("xhamster") || pName.contains("xvideos") ||
+            pName.contains("eporner") || pName.contains("nsfw") ||
             pTypes.any { it.equals("NSFW", true) } || Regex("cxxx|nsfw", RegexOption.IGNORE_CASE).containsMatchIn(pRepo)
 
         if (isAdult) {
@@ -109,6 +111,11 @@ object DirectSiteScrapers {
                 when {
                     pName.contains("desi") || pName.contains("indian") -> "indian"
                     pName.contains("hentai") || pName.contains("anime") -> "hentai"
+                    pName.contains("xhamster") -> "trending"
+                    pName.contains("pornhub") -> "hd"
+                    pName.contains("jav") -> "japanese"
+                    pName.contains("xnxx") -> "top"
+                    pName.contains("xvideos") -> "new"
                     pName.contains("allporn") -> "hd"
                     pName.contains("porn4fans") -> "verified"
                     pName.contains("cam4") -> "cam"
@@ -829,7 +836,13 @@ object DirectSiteScrapers {
         val cleanQuery = query.replace(Regex("provider|addon|cs_|cloudstream-", RegexOption.IGNORE_CASE), "")
             .trim().ifBlank { "popular" }
         val url = "https://www.eporner.com/api/v2/video/search/?query=${enc(cleanQuery)}&page=${page.coerceAtLeast(1)}&per_page=24&thumbsize=big&format=json"
-        val body = HttpClients.getString(url, headers = mapOf("Accept" to "application/json")) ?: return emptyList()
+        val body = HttpClients.getString(
+            url,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "User-Agent" to CHROME_UA,
+            ),
+        ) ?: return emptyList()
         val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return emptyList()
         val videos = root.getAsJsonArray("videos") ?: return emptyList()
         val items = mutableListOf<Meta>()

@@ -202,7 +202,9 @@ open class HomeRepository {
 
     suspend fun fetchCloudStreamCatalogDefinitions(): List<Catalog> = coroutineScope {
         if (!LocalSourcesStore.isCloudStreamMasterEnabled()) return@coroutineScope emptyList()
-        val repos = runCatching { fetchCloudStreamRepos().repos }.getOrDefault(emptyList())
+        val repos = withTimeoutOrNull(5_000L) {
+            runCatching { fetchCloudStreamRepos().repos }.getOrDefault(emptyList())
+        } ?: LocalSourcesStore.getCloudStreamRepos()
         val repoDefs = repos.filter { it.enabled }
             .flatMap { buildCatalogDefsForRepo(it) }
 
@@ -241,6 +243,90 @@ open class HomeRepository {
                 id = "cs_aznude_trending",
                 type = "movie",
                 name = "AzNude Trending (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-xnxx",
+                addonName = "[CloudStream] XNXX",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "XNXX",
+                sourceType = "cloudstream",
+                id = "cs_xnxx",
+                type = "movie",
+                name = "XNXX (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-xhamster",
+                addonName = "[CloudStream] XHamster",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "XHamster",
+                sourceType = "cloudstream",
+                id = "cs_xhamster",
+                type = "movie",
+                name = "XHamster (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-pornhub",
+                addonName = "[CloudStream] Pornhub",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "Pornhub",
+                sourceType = "cloudstream",
+                id = "cs_pornhub",
+                type = "movie",
+                name = "Pornhub (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-javporn",
+                addonName = "[CloudStream] JavPorn",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "JavPorn",
+                sourceType = "cloudstream",
+                id = "cs_javporn",
+                type = "movie",
+                name = "JavPorn (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-hentai",
+                addonName = "[CloudStream] Hentai",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "Hentai",
+                sourceType = "cloudstream",
+                id = "cs_hentai",
+                type = "movie",
+                name = "Hentai (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-xvideos",
+                addonName = "[CloudStream] Xvideos",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "Xvideos",
+                sourceType = "cloudstream",
+                id = "cs_xvideos",
+                type = "movie",
+                name = "Xvideos (18+)",
+                genres = listOf("Adult"),
+            ),
+            Catalog(
+                addonId = "cloudstream-eporner",
+                addonName = "[CloudStream] Eporner",
+                groupName = "[CloudStream] CXXX Adult Repository",
+                repoName = "CXXX Adult Repository",
+                pluginName = "Eporner",
+                sourceType = "cloudstream",
+                id = "cs_eporner",
+                type = "movie",
+                name = "Eporner (18+)",
                 genres = listOf("Adult"),
             ),
         )
@@ -353,10 +439,14 @@ open class HomeRepository {
                             break
                         }
                     }
+                    val isAdultTarget = Regex(
+                        "(film1k|aznude|xnxx|xhamster|pornhub|jav|hentai|xvideos|eporner|porn|adult|nsfw|cxxx|cam4|desi)",
+                        RegexOption.IGNORE_CASE,
+                    ).containsMatchIn(targetKey)
                     val plugin = matchedPlugin ?: CloudStreamPlugin(
                         internalName = targetKey,
                         name = targetKey,
-                        tvTypes = if (targetKey.contains("film1k", true) || targetKey.contains("aznude", true)) listOf("NSFW") else listOf("Movie"),
+                        tvTypes = if (isAdultTarget) listOf("NSFW") else listOf("Movie"),
                     )
                     val scraped = DirectSiteScrapers.fetchCloudStreamPluginCatalog(
                         plugin = plugin,

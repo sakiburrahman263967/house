@@ -43,6 +43,10 @@ class MpvPlayerWrapper private constructor(
     @Volatile
     private var pendingLoad: PendingLoad? = null
 
+    /** Retains ParcelFileDescriptor for fd:// sources until replaced or released. */
+    @Volatile
+    private var ownedFd: ParcelFileDescriptor? = null
+
     /** Last EQ values pushed to mpv; unchanged re-applies are skipped. */
     @Volatile
     private var lastVideoEq: List<Float>? = null
@@ -181,6 +185,9 @@ class MpvPlayerWrapper private constructor(
      */
     fun load(uri: Uri, headers: Map<String, String> = emptyMap()) {
         if (released) return
+        val prevFd = ownedFd
+        ownedFd = null
+        if (prevFd != null) runCatching { prevFd.close() }
         val url = uri.toString()
         // MPV needs a surface before it can render; if none is attached yet
         // (Compose AndroidView factory runs after this LaunchedEffect),
@@ -228,7 +235,15 @@ class MpvPlayerWrapper private constructor(
 
     /** Load from an already-open file descriptor (content:// sources). */
     fun loadFromFd(fd: ParcelFileDescriptor) {
-        if (released) return
+        if (released) {
+            runCatching { fd.close() }
+            return
+        }
+        val prevFd = ownedFd
+        ownedFd = fd
+        if (prevFd != null && prevFd !== fd) {
+            runCatching { prevFd.close() }
+        }
         // Same surface rule as load(): queue until a surface is attached,
         // otherwise MPV starts with no video output and stays black.
         if (surfaceView == null) {
@@ -459,6 +474,9 @@ class MpvPlayerWrapper private constructor(
         // PiP -> fullscreen transition crash.
         runCatching { MPVLib.command("stop") }
         runCatching { MPVLib.removeObserver(this) }
+        val closingFd = ownedFd
+        ownedFd = null
+        if (closingFd != null) runCatching { closingFd.close() }
         // MPVLib is a process-wide singleton core: only destroy it when the
         // last live wrapper is released, otherwise other players (PiP,
         // trailer, main screen) would lose their engine.

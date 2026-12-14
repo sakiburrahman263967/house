@@ -23,8 +23,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -343,7 +345,9 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     fun selectCategory(filter: HomeCategoryFilter) {
         if (_categoryFilter.value == filter && _uiState.value is HomeUiState.Success) return
         _categoryFilter.value = filter
-        if (cachedHomeRows.isEmpty() && allCatalogDefs.isEmpty() && filter != HomeCategoryFilter.CLOUDSTREAM) {
+        if (cachedHomeRows.isEmpty() && allCatalogDefs.isEmpty() &&
+            filter != HomeCategoryFilter.CLOUDSTREAM && filter != HomeCategoryFilter.ADULT
+        ) {
             load()
             return
         }
@@ -406,10 +410,21 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     }
                 }
                 HomeCategoryFilter.ADULT -> {
-                    val targetDefs = if (_showAllAdultCatalogs.value) {
-                        AdultCatalogPolicy.sortPinnedFirst(allAdultDefs)
+                    val resolvedAdultDefs = if (allAdultDefs.isNotEmpty()) {
+                        allAdultDefs
                     } else {
-                        AdultCatalogPolicy.featuredCatalogs(allAdultDefs)
+                        val fetchedCsDefs = runCatching {
+                            repository.fetchCloudStreamCatalogDefinitions()
+                        }.getOrDefault(emptyList())
+                        if (fetchedCsDefs.isNotEmpty()) {
+                            allCatalogDefs = (allCatalogDefs + fetchedCsDefs).distinctBy { it.catalogKey }
+                        }
+                        allCatalogDefs.filter { isAdultCatalog(it) }
+                    }
+                    val targetDefs = if (_showAllAdultCatalogs.value) {
+                        AdultCatalogPolicy.sortPinnedFirst(resolvedAdultDefs)
+                    } else {
+                        AdultCatalogPolicy.featuredCatalogs(resolvedAdultDefs)
                     }
                     val featuredRows = if (targetDefs.isNotEmpty()) {
                         hydrateCatalogDefs(targetDefs, homeMap)
@@ -420,11 +435,11 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                         // Featured scrapers returned nothing (site unreachable/blocked):
                         // fall back to every adult catalog so defaults still show.
                         val allRows = hydrateCatalogDefs(
-                            AdultCatalogPolicy.sortPinnedFirst(allAdultDefs).take(16),
+                            AdultCatalogPolicy.sortPinnedFirst(resolvedAdultDefs).take(16),
                             homeMap,
                         )
                         AppLogger.addon(
-                            "ADULT filter defs=${allAdultDefs.size} featuredDefs=${targetDefs.size} " +
+                            "ADULT filter defs=${resolvedAdultDefs.size} featuredDefs=${targetDefs.size} " +
                                 "featuredRows=${featuredRows.size} fallbackRows=${allRows.size} showAll=${_showAllAdultCatalogs.value}"
                         )
                         if (allRows.isNotEmpty()) allRows
@@ -456,7 +471,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 featured = featured,
                 movies = allItems,
                 totalCatalogCount = allCatalogDefs.size.coerceAtLeast(cachedHomeRows.size),
-                totalAdultCatalogCount = allAdultDefs.size,
+                totalAdultCatalogCount = allCatalogDefs.count { isAdultCatalog(it) },
                 liveTvChannelCount = liveTvCount,
                 isUpdatingRows = isUpdatingRows,
             )
@@ -466,7 +481,7 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
     private suspend fun hydrateCatalogDefs(
         defs: List<Catalog>,
         homeMap: Map<String, Catalog>,
-    ): List<Catalog> = coroutineScope {
+    ): List<Catalog> = supervisorScope {
         val todayLabel = SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date())
         defs.map { def ->
             async {
@@ -476,8 +491,10 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                 } else {
                     val addonId = def.addonId.orEmpty()
                     val items = if (addonId.isNotBlank()) {
-                        runCatching { repository.fetchCatalogItems(addonId, def.type, def.id) }
-                            .getOrDefault(emptyList())
+                        withTimeoutOrNull(7_000L) {
+                            runCatching { repository.fetchCatalogItems(addonId, def.type, def.id) }
+                                .getOrDefault(emptyList())
+                        } ?: emptyList()
                     } else emptyList()
                     def.copy(items = items)
                 }
