@@ -56,7 +56,7 @@ fun YouTubeTrailerBackdrop(
 
     if (!directUrl.isNullOrBlank()) {
         val mpvPlayer = remember(directUrl) {
-            MpvPlayerWrapper.create(context, listOf("--aout=opensles", "--network-caching=1500"))
+            MpvPlayerWrapper.create(context, listOf("--ao=audiotrack", "--network-caching=1500"))
         }
 
         LaunchedEffect(mpvPlayer, isMuted, isActive) {
@@ -98,9 +98,14 @@ fun YouTubeTrailerBackdrop(
                     }
                 }
             }
-            // Load the direct trailer URL (player was only created above —
-            // without this the surface stays black).
-            runCatching { mp?.load(Uri.parse(directUrl)) }
+            // Force single-shot playback: MPV defaults to keep-open=yes on the shared
+            // singleton core, which stalls at EOF instead of firing EndReached.
+            runCatching {
+                mp?.setProperty("keep-open", "no")
+                mp?.setProperty("loop-file", "no")
+                mp?.volume = if (isMuted) 0 else 100
+                mp?.load(Uri.parse(directUrl))
+            }
                 .onFailure {
                     AppLogger.trailerError("Direct trailer load failed", it)
                     currentOnErrorCode?.invoke(-1, "mpv_load_failed")
@@ -213,6 +218,19 @@ fun YouTubeTrailerBackdrop(
 
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): Boolean {
+                            val host = request?.url?.host?.lowercase().orEmpty()
+                            val allowed = host.endsWith("youtube.com") ||
+                                host.endsWith("youtube-nocookie.com") ||
+                                host.endsWith("youtu.be") ||
+                                host.endsWith("googlevideo.com") ||
+                                host.endsWith("ytimg.com")
+                            return !allowed
+                        }
+
                         override fun onReceivedError(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -230,7 +248,7 @@ fun YouTubeTrailerBackdrop(
                         }
                     }
 
-                    loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "UTF-8", null)
+                    loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null)
                 }
             },
             update = { wv ->
@@ -288,6 +306,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+          <meta name="referrer" content="strict-origin-when-cross-origin"/>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -296,7 +315,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
         </head>
         <body>
           <div id="player"></div>
-          <script src="https://www.youtube-nocookie.com/iframe_api"></script>
+          <script src="https://www.youtube.com/iframe_api"></script>
           <script>
             var ytPlayer = null;
             var fallbackIframe = null;
@@ -366,6 +385,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                 return;
               }
               fallbackUsed = true;
+              if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
               if (window.TrailerBridge) {
                 if (typeof code === 'number') {
                   window.TrailerBridge.onTrailerErrorCode(code, reason);
@@ -383,10 +403,10 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               iframe.id = 'fallbackFrame';
               iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
               iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-              iframe.src = 'https://www.youtube.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1';
+              iframe.src = 'https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com';
               var fallbackTimer = setTimeout(function() {
                 if (!hasStartedPlaying) { triggerTrailerFailure('fallbackTimeout', lastErrorCode); }
-              }, 4500);
+              }, 8500);
               var onMsg = function(ev) {
                 try {
                   if (typeof ev.data !== 'string') return;
@@ -423,13 +443,13 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               if (!isPlayerReady && !fallbackUsed) {
                 launchFallbackEmbed('readyTimeout', null);
               }
-            }, 4500);
+            }, 8500);
 
             var playbackWatchdog = setTimeout(function() {
               if (!hasStartedPlaying) {
                 triggerTrailerFailure('playbackWatchdog', lastErrorCode);
               }
-            }, 6500);
+            }, 13500);
 
             function onYouTubeIframeAPIReady() {
               if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('apiReady'); }
@@ -446,8 +466,8 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                   playsinline: 1,
                   rel: 0,
                   mute: startMuted,
-                  origin: 'https://www.youtube-nocookie.com',
-                  widget_referrer: 'https://www.youtube-nocookie.com'
+                  origin: 'https://www.youtube.com',
+                  widget_referrer: 'https://www.youtube.com'
                 },
                 events: {
                   onReady: function(e) {
@@ -457,16 +477,28 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                     try {
                       if (window.desiredMuted) { e.target.mute(); } else { e.target.unMute(); }
                       if (window.desiredActive) { e.target.playVideo(); } else { e.target.pauseVideo(); }
+                      if (window.desiredActive && !window.desiredMuted) {
+                        setTimeout(function() {
+                          try {
+                            if (!hasStartedPlaying && ytPlayer && typeof ytPlayer.mute === 'function') {
+                              ytPlayer.mute();
+                              ytPlayer.playVideo();
+                            }
+                          } catch (err2) {}
+                        }, 1200);
+                      }
                     } catch (err) {}
                   },
                   onStateChange: function(e) {
                     if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('state=' + e.data); }
                     if (e.data === 1) {
                       hasStartedPlaying = true;
+                      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
                       if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
                       reportPlayState();
                     } else if (e.data === 3) {
                       hasStartedPlaying = true;
+                      if (readyTimer) { clearTimeout(readyTimer); readyTimer = null; }
                       if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
                       if (window.TrailerBridge) { window.TrailerBridge.onTrailerState('buffering'); }
                     } else if (e.data === 2) {
@@ -474,7 +506,9 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                     }
                     if (e.data === 5 && !cuedPlayTriggered && window.desiredActive) {
                       cuedPlayTriggered = true;
-                      try { e.target.playVideo(); } catch (err) {}
+                      try {
+                        e.target.playVideo();
+                      } catch (err) {}
                     }
                     if (e.data === 0 && window.TrailerBridge) {
                       window.TrailerBridge.onTrailerEnded();

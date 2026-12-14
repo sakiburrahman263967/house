@@ -43,6 +43,10 @@ class MpvPlayerWrapper private constructor(
     @Volatile
     private var pendingLoad: PendingLoad? = null
 
+    /** Retains ParcelFileDescriptor for fd:// sources until replaced or released. */
+    @Volatile
+    private var ownedFd: ParcelFileDescriptor? = null
+
     /** Last EQ values pushed to mpv; unchanged re-applies are skipped. */
     @Volatile
     private var lastVideoEq: List<Float>? = null
@@ -181,6 +185,9 @@ class MpvPlayerWrapper private constructor(
      */
     fun load(uri: Uri, headers: Map<String, String> = emptyMap()) {
         if (released) return
+        val prevFd = ownedFd
+        ownedFd = null
+        if (prevFd != null) runCatching { prevFd.close() }
         val url = uri.toString()
         // MPV needs a surface before it can render; if none is attached yet
         // (Compose AndroidView factory runs after this LaunchedEffect),
@@ -193,6 +200,7 @@ class MpvPlayerWrapper private constructor(
     }
 
     private fun doLoad(url: String, headers: Map<String, String>) {
+        lastVideoEq = null
         runCatching {
             val ua = headers["User-Agent"] ?: headers["user-agent"]
             if (!ua.isNullOrBlank()) {
@@ -228,13 +236,22 @@ class MpvPlayerWrapper private constructor(
 
     /** Load from an already-open file descriptor (content:// sources). */
     fun loadFromFd(fd: ParcelFileDescriptor) {
-        if (released) return
+        if (released) {
+            runCatching { fd.close() }
+            return
+        }
+        val prevFd = ownedFd
+        ownedFd = fd
+        if (prevFd != null && prevFd !== fd) {
+            runCatching { prevFd.close() }
+        }
         // Same surface rule as load(): queue until a surface is attached,
         // otherwise MPV starts with no video output and stays black.
         if (surfaceView == null) {
             pendingLoad = PendingLoad("fd://${fd.fd}", emptyMap())
             return
         }
+        lastVideoEq = null
         runCatching {
             MPVLib.command("loadfile", "fd://${fd.fd}")
         }
@@ -308,31 +325,28 @@ class MpvPlayerWrapper private constructor(
         gamma: Float = 1f,
         hueDeg: Float = 0f,
         sharpness: Float = 0f,
+        force: Boolean = false,
     ) {
         if (released) return
-        // Skip unchanged writes: every vf assignment rebuilds mpv's video
-        // filter graph, and callers re-apply EQ on recomposition/state
-        // changes. Rebuilding the graph repeatedly during playback is a
-        // native crash. Only touch mpv when a value actually changed.
         val key = listOf(brightness, contrast, saturation, gamma, hueDeg, sharpness)
-        if (key == lastVideoEq) return
+        if (!force && key == lastVideoEq) return
         lastVideoEq = key
-        runCatching {
-            MPVLib.setPropertyDouble("brightness", (brightness - 1.0).toDouble())
-            MPVLib.setPropertyDouble("contrast", (contrast - 1.0).toDouble())
-            MPVLib.setPropertyDouble("saturation", (saturation - 1.0).toDouble())
-            MPVLib.setPropertyDouble("gamma", (gamma - 1.0).toDouble())
-            MPVLib.setPropertyDouble("hue", hueDeg.toDouble())
-            val vf = if (sharpness > 0.001f) {
-                "unsharp=luma_msize=5:luma_amount=${(sharpness * 1.5f).coerceIn(0f, 1.5f)}"
-            } else {
-                ""
-            }
-            if (vf != lastVf) {
-                lastVf = vf
-                MPVLib.setPropertyString("vf", vf)
-            }
-        }
+
+        // libmpv color/equalizer properties use -100.0 .. +100.0 (0.0 = neutral),
+        // and `sharpen` is vo=gpu's built-in shader unsharp mask (0.0 .. 2.0).
+        val mpvBrightness = ((brightness - 1.0) * 100.0).coerceIn(-100.0, 100.0)
+        val mpvContrast = ((contrast - 1.0) * 100.0).coerceIn(-100.0, 100.0)
+        val mpvSaturation = ((saturation - 1.0) * 100.0).coerceIn(-100.0, 100.0)
+        val mpvGamma = ((gamma - 1.0) * 100.0).coerceIn(-100.0, 100.0)
+        val mpvHue = ((hueDeg / 180.0) * 100.0).coerceIn(-100.0, 100.0)
+        val mpvSharpen = (sharpness * 2.0).coerceIn(0.0, 2.0)
+
+        runCatching { MPVLib.setPropertyDouble("brightness", mpvBrightness) }
+        runCatching { MPVLib.setPropertyDouble("contrast", mpvContrast) }
+        runCatching { MPVLib.setPropertyDouble("saturation", mpvSaturation) }
+        runCatching { MPVLib.setPropertyDouble("gamma", mpvGamma) }
+        runCatching { MPVLib.setPropertyDouble("hue", mpvHue) }
+        runCatching { MPVLib.setPropertyDouble("sharpen", mpvSharpen) }
     }
 
     /** Set an MPV audio filter chain (e.g. "equalizer=..."). Empty clears. */
@@ -459,6 +473,9 @@ class MpvPlayerWrapper private constructor(
         // PiP -> fullscreen transition crash.
         runCatching { MPVLib.command("stop") }
         runCatching { MPVLib.removeObserver(this) }
+        val closingFd = ownedFd
+        ownedFd = null
+        if (closingFd != null) runCatching { closingFd.close() }
         // MPVLib is a process-wide singleton core: only destroy it when the
         // last live wrapper is released, otherwise other players (PiP,
         // trailer, main screen) would lose their engine.
@@ -497,6 +514,7 @@ class MpvPlayerWrapper private constructor(
             }
             8 -> {
                 playbackStarted = true
+                lastVideoEq = null
                 MpvEvent("Playing")
             }
             13, 19 -> MpvEvent("Playing")

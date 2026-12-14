@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import java.io.BufferedReader
 import java.io.StringReader
@@ -665,20 +667,22 @@ class CloudStreamClient {
         )
     }
 
-    suspend fun hydrateReposIfNeeded(repos: List<CloudStreamRepo>): List<CloudStreamRepo> = coroutineScope {
+    suspend fun hydrateReposIfNeeded(repos: List<CloudStreamRepo>): List<CloudStreamRepo> = supervisorScope {
         var changed = false
         val updated = repos.map { repo ->
             async {
                 if (repo.plugins.isEmpty() && !repo.url.startsWith("local://")) {
-                    runCatching {
-                        val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
-                        changed = true
-                        repo.copy(
-                            name = repo.name.ifBlank { fetched.name },
-                            description = repo.description?.takeIf { it.isNotBlank() } ?: fetched.description,
-                            plugins = fetched.plugins,
-                        )
-                    }.getOrDefault(repo)
+                    withTimeoutOrNull(4_500L) {
+                        runCatching {
+                            val fetched = fetchRepo(repo.url, existingId = repo.id, existingBuiltin = repo.builtin)
+                            changed = true
+                            repo.copy(
+                                name = repo.name.ifBlank { fetched.name },
+                                description = repo.description?.takeIf { it.isNotBlank() } ?: fetched.description,
+                                plugins = fetched.plugins,
+                            )
+                        }.getOrNull()
+                    } ?: repo
                 } else {
                     repo
                 }

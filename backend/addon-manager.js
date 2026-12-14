@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import dns from 'node:dns';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fetch from 'node-fetch';
 import * as cheerio from 'cheerio';
+
+dns.setDefaultResultOrder?.('ipv4first');
 import {
   TMDB_CATALOG_DEFINITIONS,
   fetchTmdbCatalog,
@@ -104,8 +107,9 @@ function decodeHtmlEntities(html) {
 const fetchWithTimeout = async (url, options = {}, timeoutMs = 5000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const activeFetch = globalThis.fetch || fetch;
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await activeFetch(url, { ...options, signal: controller.signal });
     return response;
   } finally {
     clearTimeout(timer);
@@ -431,6 +435,8 @@ export class AddonManager {
     this.allCatalogsCache = null;
     this.allCatalogsCacheTime = 0;
     this.customMetaCache = new Map();
+    this.epornerCache = new Map();
+    this.epornerInFlight = new Map();
 
     try {
       if (existsSync(CUSTOM_CACHE_FILE)) {
@@ -706,8 +712,11 @@ export class AddonManager {
     if (addonId.startsWith('cloudstream-')) {
       const pluginId = addonId.replace(/^cloudstream-/, '');
       const items = await this.getCloudstreamCatalogItems(pluginId, type, catalogId, extra);
-      this.catalogCache.set(cacheKey, { data: items, time: now });
-      return items;
+      if (items.length > 0 || !cached?.data?.length) {
+        this.catalogCache.set(cacheKey, { data: items, time: now });
+        return items;
+      }
+      return cached.data;
     }
 
     // 3. Remote Addon catalog
@@ -1084,42 +1093,75 @@ export class AddonManager {
   }
 
   async scrapeEpornerCatalog(query = 'adult', page = 1) {
-    try {
-      const cleanQuery = encodeURIComponent(query.replace(/provider|addon|cs_|cloudstream-/gi, '').trim() || 'popular');
-      const url = `https://www.eporner.com/api/v2/video/search/?query=${cleanQuery}&page=${page}&per_page=24&thumbsize=big&format=json`;
-      const res = await fetchWithTimeout(url, { headers: { accept: 'application/json' } }, 7000);
-      if (!res.ok) return [];
-      const data = await res.json();
-      const videos = data.videos || [];
-      const items = [];
-      for (const v of videos) {
-        if (!v.id || !v.title) continue;
-        const poster = v.default_thumb?.src || (v.thumbs && v.thumbs[0]?.src) || '';
-        const embedUrl = v.embed || v.url || '';
-        const b64Embed = Buffer.from(embedUrl).toString('base64url');
-        const item = {
-          id: `cs:eporner:${b64Embed}`,
-          name: decodeHtmlEntities(v.title),
-          title: decodeHtmlEntities(v.title),
-          type: 'movie',
-          poster: poster,
-          background: poster,
-          description: v.title,
-          year: '2026',
-          releaseInfo: `${v.views ? Math.round(v.views / 1000) + 'k views' : 'HD'}`,
-          embed: embedUrl,
-          url: v.url,
-          genres: ['Adult', 'CloudStream']
-        };
-        this.customMetaCache.set(item.id, item);
-        items.push(item);
-      }
-      this._persistCustomMeta();
-      return items;
-    } catch (err) {
-      console.warn('Eporner scrape error:', err.message);
-      return [];
+    const cleanText = query.replace(/provider|addon|cs_|cloudstream-/gi, '').trim() || 'popular';
+    const cacheKey = `${cleanText.toLowerCase()}:${page}`;
+    const now = Date.now();
+    const cached = this.epornerCache.get(cacheKey);
+    if (cached && now - cached.time < 10 * 60 * 1000) {
+      return cached.data;
     }
+    if (this.epornerInFlight.has(cacheKey)) {
+      return this.epornerInFlight.get(cacheKey);
+    }
+
+    const task = (async () => {
+      try {
+        const cleanQuery = encodeURIComponent(cleanText);
+        const url = `https://www.eporner.com/api/v2/video/search/?query=${cleanQuery}&page=${page}&per_page=24&thumbsize=big&format=json`;
+        const res = await fetchWithTimeout(
+          url,
+          {
+            headers: {
+              accept: 'application/json',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            },
+          },
+          20000
+        );
+        if (!res.ok) return cached?.data || [];
+        const data = await res.json();
+        const videos = data.videos || [];
+        const items = [];
+        for (const v of videos) {
+          if (!v.id || !v.title) continue;
+          const poster = v.default_thumb?.src || (v.thumbs && v.thumbs[0]?.src) || '';
+          const embedUrl = v.embed || v.url || '';
+          const b64Embed = Buffer.from(embedUrl).toString('base64url');
+          const item = {
+            id: `cs:eporner:${b64Embed}`,
+            name: decodeHtmlEntities(v.title),
+            title: decodeHtmlEntities(v.title),
+            type: 'movie',
+            poster: poster,
+            background: poster,
+            description: v.title,
+            year: '2026',
+            releaseInfo: `${v.views ? Math.round(v.views / 1000) + 'k views' : 'HD'}`,
+            embed: embedUrl,
+            url: v.url,
+            genres: ['Adult', 'CloudStream']
+          };
+          this.customMetaCache.set(item.id, item);
+          items.push(item);
+        }
+        if (items.length > 0) {
+          this.epornerCache.set(cacheKey, { data: items, time: Date.now() });
+          this._persistCustomMeta();
+        }
+        return items.length > 0 ? items : (cached?.data || []);
+      } catch (err) {
+        const isAbort = err?.name === 'AbortError' || err?.name === 'TimeoutError' || /aborted/i.test(err?.message || '');
+        if (!isAbort) {
+          console.warn('Eporner scrape error:', err.message);
+        }
+        return cached?.data || [];
+      } finally {
+        this.epornerInFlight.delete(cacheKey);
+      }
+    })();
+
+    this.epornerInFlight.set(cacheKey, task);
+    return task;
   }
 
   async getCloudstreamCatalogItems(pluginId, type, catalogId, extra = {}) {
@@ -1192,12 +1234,16 @@ export class AddonManager {
     }
 
     if (extra.search && extra.search.trim()) {
-      const q = encodeURIComponent(extra.search.trim());
-      const url = `https://api.themoviedb.org/3/search/${isTv ? 'tv' : 'movie'}?api_key=${apiKey}&query=${q}&page=${page}`;
-      const res = await fetchWithTimeout(url, { headers: { accept: 'application/json' } }, 7000);
-      if (!res.ok) return [];
-      const data = await res.json();
-      return this.formatTmdbItems(data.results || [], isTv);
+      try {
+        const q = encodeURIComponent(extra.search.trim());
+        const url = `https://api.themoviedb.org/3/search/${isTv ? 'tv' : 'movie'}?api_key=${apiKey}&query=${q}&page=${page}`;
+        const res = await fetchWithTimeout(url, { headers: { accept: 'application/json' } }, 8000);
+        if (!res.ok) return [];
+        const data = await res.json();
+        return this.formatTmdbItems(data.results || [], isTv);
+      } catch {
+        return [];
+      }
     }
 
     let discoverPath = `/discover/${isTv ? 'tv' : 'movie'}?`;
@@ -1240,12 +1286,16 @@ export class AddonManager {
       discoverPath += `sort_by=${chosenSort}&vote_count.gte=100&page=${providerPage}`;
     }
 
-    const separator = discoverPath.includes('?') ? '&' : '?';
-    const url = `https://api.themoviedb.org/3${discoverPath}${separator}api_key=${apiKey}`;
-    const res = await fetchWithTimeout(url, { headers: { accept: 'application/json' } }, 7000);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return this.formatTmdbItems(data.results || [], isTv);
+    try {
+      const separator = discoverPath.includes('?') ? '&' : '?';
+      const url = `https://api.themoviedb.org/3${discoverPath}${separator}api_key=${apiKey}`;
+      const res = await fetchWithTimeout(url, { headers: { accept: 'application/json' } }, 8000);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return this.formatTmdbItems(data.results || [], isTv);
+    } catch {
+      return [];
+    }
   }
 
   formatTmdbItems(results, isTv = false) {
@@ -1308,8 +1358,11 @@ export class AddonManager {
       if (videoId) {
         try {
           const res = await fetchWithTimeout(`https://www.eporner.com/video-${videoId}/`, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
-          }, 4000);
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            }
+          }, 12000);
           if (res.ok) {
             const html = await res.text();
             const $ = cheerio.load(html);
@@ -1558,9 +1611,10 @@ export class AddonManager {
         try {
           const pageRes = await fetchWithTimeout(`https://www.eporner.com/video-${videoId}/`, {
             headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             }
-          }, 6000);
+          }, 12000);
           if (pageRes.ok) {
             const html = await pageRes.text();
             const $ = cheerio.load(html);
@@ -1592,7 +1646,10 @@ export class AddonManager {
             });
           }
         } catch (err) {
-          console.warn('Eporner direct stream extraction error:', err.message);
+          const isAbort = err?.name === 'AbortError' || err?.name === 'TimeoutError' || /aborted/i.test(err?.message || '');
+          if (!isAbort) {
+            console.warn('Eporner direct stream extraction error:', err.message);
+          }
         }
       }
 
