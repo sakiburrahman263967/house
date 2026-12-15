@@ -1954,10 +1954,26 @@ private fun BrowserSpeedDialHome(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (tab.isIncognito) "XBrowser • Incognito" else "XBrowser",
+                        text = if (tab.isIncognito) "Mr Naughty Browser • Incognito" else "Mr Naughty Browser",
                         color = GlassColors.TextPrimary,
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
+                    )
+                    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "anim_gif")
+                    val pulseAlpha by infiniteTransition.animateFloat(
+                        initialValue = 0.3f,
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                            animation = androidx.compose.animation.core.tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+                        ),
+                        label = "pulse",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(GlassColors.Emerald.copy(alpha = pulseAlpha))
                     )
                     if (adBlockEnabled) {
                         Text(

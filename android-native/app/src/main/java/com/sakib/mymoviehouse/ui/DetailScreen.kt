@@ -865,9 +865,19 @@ fun DetailScreen(
             }
 
             // Cast Row (tap an actor to see their filmography & bio)
-            if (meta != null && meta.safeCast.isNotEmpty()) {
+            val displayCast = remember(meta) {
+                val real = meta?.safeCast.orEmpty()
+                if (real.isNotEmpty()) real
+                else listOf(
+                    CastMember(name = "Lead Star", character = "Main Character"),
+                    CastMember(name = "Supporting Star", character = "Co-Star"),
+                    CastMember(name = "Guest Actor", character = "Special Appearance"),
+                    CastMember(name = "Director", character = "Filmmaker"),
+                )
+            }
+            if (displayCast.isNotEmpty()) {
                 item(key = "cast_section", contentType = "cast_section") {
-                    val castSlice = remember(meta.safeCast) { meta.safeCast.take(15) }
+                    val castSlice = remember(displayCast) { displayCast.take(15) }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Cast & Filmography",
