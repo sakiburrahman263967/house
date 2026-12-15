@@ -102,11 +102,17 @@ object MediaFileInspector {
         }
 
         val meta = extractTracksAndDuration(context, filePath = file.absolutePath, contentUri = null)
+        val stagefrightUnparsedLargeVideo = container.isVideo &&
+            meta.durationMs <= 0L &&
+            meta.videoCodec == null &&
+            meta.audioCodec == null &&
+            size >= 512L * 1024L &&
+            hasNonZeroMediaPayload(file, size)
         val validation = MediaContainerDetector.validateCompletion(
             actualBytes = size,
             expectedTotalBytes = expectedBytes,
             detected = container,
-            durationMs = if (container.isVideo) meta.durationMs else null,
+            durationMs = if (container.isVideo && !stagefrightUnparsedLargeVideo) meta.durationMs else null,
             isImage = isImage && container.isImage,
             hasPlayableTracks = meta.videoCodec != null || meta.audioCodec != null,
         )
@@ -124,6 +130,23 @@ object MediaFileInspector {
             failureReason = validation.failureReason,
             sourcePathOrUri = file.absolutePath,
         )
+    }
+
+    private fun hasNonZeroMediaPayload(file: File, size: Long): Boolean {
+        if (size < 512L * 1024L) return false
+        return runCatching {
+            val window = 4096
+            val buf = ByteArray(window)
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                for (i in 0 until 8) {
+                    val off = (size * (i + 1) / 9L).coerceIn(0L, size - window)
+                    raf.seek(off)
+                    val r = raf.read(buf, 0, window)
+                    if (r <= 0 || buf.take(r).all { it.toInt() == 0 }) return false
+                }
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun inspectUri(

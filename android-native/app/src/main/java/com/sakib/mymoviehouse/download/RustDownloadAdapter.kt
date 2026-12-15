@@ -98,12 +98,17 @@ class RustDownloadAdapter(
             )
         }
 
+        val latestItem = runCatching { downloadDao.getDownloadById(item.id) }.getOrNull() ?: item
         val preStagedFile = File(item.targetFilePath)
-        if (onFinalizeStage != null && preStagedFile.exists() && preStagedFile.length() > 0L &&
+        if (onFinalizeStage != null && latestItem.mediaValidated && preStagedFile.exists() && preStagedFile.length() > 0L &&
             (item.totalBytes <= 0L || preStagedFile.length() == item.totalBytes)
         ) {
-            AppLogger.dl("rust resuming SAF finalize from existing staging file id=${item.id} size=${preStagedFile.length()}")
-            return@withContext onFinalizeStage.invoke(item, preStagedFile, preStagedFile.length())
+            AppLogger.dl("rust resuming SAF finalize from existing validated staging file id=${item.id} size=${preStagedFile.length()}")
+            return@withContext onFinalizeStage.invoke(latestItem, preStagedFile, preStagedFile.length())
+        }
+        if (!latestItem.mediaValidated && preStagedFile.exists() && !File(item.partFilePath).exists()) {
+            AppLogger.dlWarn("rust discarding unvalidated staging file before re-download id=${item.id} file=${preStagedFile.name}")
+            runCatching { preStagedFile.delete() }
         }
 
         if (!bridge.isAvailable()) {

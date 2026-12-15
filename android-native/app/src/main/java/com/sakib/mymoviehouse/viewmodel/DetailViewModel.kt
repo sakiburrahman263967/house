@@ -83,6 +83,7 @@ data class DetailUiState(
     val trailerYtId: String? = null,
     val trailerTitle: String? = null,
     val trailerDirectUrl: String? = null,
+    val trailerDirectHeaders: Map<String, String> = emptyMap(),
     val isTrailerLoading: Boolean = false,
     val isTrailerMuted: Boolean = PrefsStore.isTrailerSoundMuted(),
     val isTrailerPlaying: Boolean = false,
@@ -362,19 +363,20 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             failedTrailerYtIds.clear()
         }
         triedYouTubioFallback = false
-        _uiState.value = _uiState.value.copy(
-            isTrailerSectionOpen = true,
-            userRequestedTrailerPlay = true,
-            hasTrailerEnded = false,
-            isTrailerPlaying = false,
-            trailerReloadNonce = _uiState.value.trailerReloadNonce + 1,
-        )
+            _uiState.value = _uiState.value.copy(
+                isTrailerSectionOpen = true,
+                userRequestedTrailerPlay = true,
+                hasTrailerEnded = false,
+                isTrailerPlaying = false,
+                trailerReloadNonce = _uiState.value.trailerReloadNonce + 1,
+            )
         scheduleTrailerFetch(
             title = cleanTitle,
             year = currentMeta?.displayYear,
             seasonNumber = if (isSeries) (_uiState.value.selectedSeason ?: 1) else null,
             forceIfUnresolved = true,
             userTriggered = true,
+            forceRefresh = forceRefetch,
         )
     }
 
@@ -394,21 +396,19 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             isTrailerPlaying = false,
             isTrailerLoading = true,
             trailerDirectUrl = null,
+            trailerDirectHeaders = emptyMap(),
             trailerReloadNonce = cur.trailerReloadNonce + 1,
             trailerPlayerState = "reloading",
         )
         trailerJob = viewModelScope.launch {
-            val freshDirect = try {
-                withTimeoutOrNull(3_000L) { YouTubioClient.resolveDirectTrailerUrl(existingYtId) }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                null
+            val freshDirect = withTimeoutOrNull(4_500L) {
+                runCatching { YouTubioClient.resolveDirectTrailerStream(existingYtId) }.getOrNull()
             }
             val now = _uiState.value
             val shouldPlay = now.isTrailerSectionOpen && now.userRequestedTrailerPlay
             _uiState.value = now.copy(
-                trailerDirectUrl = freshDirect,
+                trailerDirectUrl = freshDirect?.url,
+                trailerDirectHeaders = freshDirect?.headers.orEmpty(),
                 isTrailerLoading = false,
                 hasTrailerEnded = false,
                 isTrailerPlaying = shouldPlay,
@@ -459,6 +459,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         seasonNumber: Int?,
         forceIfUnresolved: Boolean = false,
         userTriggered: Boolean = false,
+        forceRefresh: Boolean = false,
     ) {
         if (!userTriggered && (!allowTrailerAutoplay || !PrefsStore.isAutoplayTrailers())) {
             AppLogger.trailer("skip scheduleTrailerFetch autoplay disabled")
@@ -473,6 +474,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 isTrailerPlaying = false,
                 trailerYtId = null,
                 trailerDirectUrl = null,
+                trailerDirectHeaders = emptyMap(),
                 trailerPlayerState = if (waitingOnMeta) "loading" else "Trailer not available",
             )
             return
@@ -516,16 +518,17 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     metaCandidates to null
                 } else {
                     triedYouTubioFallback = true
-                    withTimeoutOrNull(8_000L) {
+                    withTimeoutOrNull(12_500L) {
                         // Priority 2: YouTubio addon search (title + "official trailer")
                         // Priority 3: YouTube search fallback for titles without IMDb ID
-                        val ytOutcome = try {
-                            YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, year, seasonNumber)
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (t: Throwable) {
-                            null
-                        }
+                        val ytOutcome = runCatching {
+                            YouTubioClient.resolveTrailerWithDiagnostics(
+                                title = cleanTitle,
+                                year = year,
+                                seasonNumber = seasonNumber,
+                                forceRefresh = forceRefresh,
+                            )
+                        }.getOrNull()
                         metaCandidates to ytOutcome
                     }
                 }
@@ -539,11 +542,22 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     .distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
 
                 val rawResolved = allCandidates.firstOrNull()
-                // Publish the resolved trailer immediately. Upgrading to a
-                // direct mp4 URL needs a network call and must not block
-                // playback state; it is resolved in the background below.
-                val resolvedDirectUrl = rawResolved?.streamUrl?.takeIf { it.startsWith("http") }
-                val resolved = rawResolved?.copy(streamUrl = resolvedDirectUrl)
+                val resolvedDirectStream = rawResolved?.let { cand ->
+                    val existingUrl = cand.streamUrl?.takeIf { it.startsWith("http") }
+                    if (existingUrl != null) {
+                        com.sakib.mymoviehouse.data.remote.DirectTrailerStream(existingUrl, cand.streamHeaders)
+                    } else {
+                        cand.ytId.takeIf { it.isNotBlank() }?.let { yt ->
+                            withTimeoutOrNull(4_500L) {
+                                runCatching { YouTubioClient.resolveDirectTrailerStream(yt) }.getOrNull()
+                            }
+                        }
+                    }
+                }
+                val resolved = rawResolved?.copy(
+                    streamUrl = resolvedDirectStream?.url,
+                    streamHeaders = resolvedDirectStream?.headers.orEmpty(),
+                )
                 backupTrailers = if (allCandidates.size > 1) allCandidates.drop(1) else emptyList()
                 val extUrl = resolved?.ytId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
                     ?: resolved?.streamUrl
@@ -552,7 +566,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 val manifestLabel = diag?.manifestStatus ?: if (exactCandidates.isNotEmpty()) "addon_meta" else if (timedOut) "timeout" else "unknown"
                 val itemCount = diag?.searchItemCount ?: exactCandidates.size
                 val streamRes = when {
-                    resolvedDirectUrl != null -> "direct_mp4"
+                    resolvedDirectStream != null -> "direct_mp4"
                     diag?.streamRequestResult != null -> diag.streamRequestResult
                     resolved != null -> "addon_meta"
                     timedOut -> "timeout"
@@ -564,6 +578,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     trailerYtId = resolved?.ytId,
                     trailerTitle = resolved?.title,
                     trailerDirectUrl = resolved?.streamUrl,
+                    trailerDirectHeaders = resolved?.streamHeaders.orEmpty(),
                     isTrailerLoading = false,
                     isTrailerPlaying = shouldStartPlaying,
                     hasTrailerEnded = false,
@@ -580,24 +595,6 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     trailerFallbackUrl = extUrl,
                 )
                 completedUpdate = true
-                val ytToUpgrade = resolved?.ytId?.takeIf { it.isNotBlank() && resolvedDirectUrl == null }
-                if (ytToUpgrade != null) {
-                    launch {
-                        val freshDirect = try {
-                            withTimeoutOrNull(3_000L) { YouTubioClient.resolveDirectTrailerUrl(ytToUpgrade) }
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (t: Throwable) {
-                            null
-                        }
-                        if (freshDirect != null && _uiState.value.trailerYtId == ytToUpgrade) {
-                            _uiState.value = _uiState.value.copy(
-                                trailerDirectUrl = freshDirect,
-                                trailerStreamResult = "direct_mp4",
-                            )
-                        }
-                    }
-                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -609,6 +606,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                         isTrailerPlaying = false,
                         trailerYtId = null,
                         trailerDirectUrl = null,
+                        trailerDirectHeaders = emptyMap(),
                         trailerPlayerState = "Trailer not available",
                     )
                 }
@@ -727,6 +725,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             AppLogger.trailer("Direct trailer failed; retrying the same video through YouTube player")
             _uiState.value = current.copy(
                 trailerDirectUrl = null,
+                trailerDirectHeaders = emptyMap(),
                 isTrailerLoading = false,
                 isTrailerPlaying = true,
                 hasTrailerEnded = false,
@@ -748,6 +747,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 trailerYtId = nextBackup.ytId,
                 trailerTitle = nextBackup.title,
                 trailerDirectUrl = nextBackup.streamUrl,
+                trailerDirectHeaders = nextBackup.streamHeaders,
                 isTrailerLoading = false,
                 isTrailerPlaying = true,
                 hasTrailerEnded = false,
@@ -766,14 +766,20 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             _uiState.value = current.copy(
                 trailerYtId = null,
                 trailerDirectUrl = null,
+                trailerDirectHeaders = emptyMap(),
                 isTrailerLoading = true,
                 isTrailerPlaying = false,
                 trailerPlayerState = "Searching YouTube trailer...",
             )
             trailerJob = viewModelScope.launch {
-                val ytOutcome = withTimeoutOrNull(8_000L) {
+                val ytOutcome = withTimeoutOrNull(12_500L) {
                     runCatching {
-                        YouTubioClient.resolveTrailerWithDiagnostics(cleanTitle, current.meta?.displayYear, seasonNum)
+                        YouTubioClient.resolveTrailerWithDiagnostics(
+                            title = cleanTitle,
+                            year = current.meta?.displayYear,
+                            seasonNumber = seasonNum,
+                            forceRefresh = true,
+                        )
                     }.getOrNull()
                 }
                 val candidate = ytOutcome?.trailer?.takeIf { it.ytId !in failedTrailerYtIds }
@@ -786,6 +792,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     trailerYtId = candidate?.ytId,
                     trailerTitle = candidate?.title,
                     trailerDirectUrl = candidate?.streamUrl,
+                    trailerDirectHeaders = candidate?.streamHeaders.orEmpty(),
                     isTrailerLoading = false,
                     isTrailerPlaying = shouldPlay,
                     hasTrailerEnded = false,
@@ -807,6 +814,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         _uiState.value = _uiState.value.copy(
             trailerYtId = null,
             trailerDirectUrl = null,
+            trailerDirectHeaders = emptyMap(),
             isTrailerLoading = false,
             isTrailerPlaying = false,
             trailerPlayerState = "Trailer not available",

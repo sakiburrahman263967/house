@@ -2,10 +2,17 @@ package com.sakib.mymoviehouse.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
+import android.view.TextureView
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -17,22 +24,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
+import com.sakib.mymoviehouse.util.AppLogger
 
 /**
  * Inline hero backdrop trailer player:
- * - Plays direct video URL with MPV if provided
- * - Otherwise embeds the resolved YouTube videoId via IFrame Player API (no controls, no loop)
- * - Supports dynamic mute/unmute toggle without recreating the player
- * - Notifies onEnded (show backdrop again, no loop) & onFailed (silent fallback to backdrop)
+ * - Plays direct MP4 URLs with TextureView + MediaPlayer (respects Compose RoundedCornerShape clip & headers)
+ * - Plays direct HLS (.m3u8) URLs with MPV (Z-ordered media overlay + headers + watchdog)
+ * - Otherwise embeds the resolved YouTube videoId via IFrame Player API (valid app origin/referrer, no controls, no loop)
+ * - Supports dynamic mute/unmute & play/pause toggle without recreating the player
+ * - Notifies onEnded (show backdrop again, no loop) & onFailed (cascade to fallback / YouTube WebView)
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun YouTubeTrailerBackdrop(
     ytId: String?,
@@ -42,6 +52,7 @@ fun YouTubeTrailerBackdrop(
     onEnded: () -> Unit,
     onFailed: () -> Unit,
     modifier: Modifier = Modifier,
+    directHeaders: Map<String, String> = emptyMap(),
     onStatusUpdate: ((String) -> Unit)? = null,
     onErrorCode: ((Int?, String) -> Unit)? = null,
 ) {
@@ -53,91 +64,285 @@ fun YouTubeTrailerBackdrop(
     val currentOnFailed by rememberUpdatedState(onFailed)
     val currentOnStatusUpdate by rememberUpdatedState(onStatusUpdate)
     val currentOnErrorCode by rememberUpdatedState(onErrorCode)
+    val currentMuted by rememberUpdatedState(isMuted)
+    val currentActive by rememberUpdatedState(isActive)
 
     if (!directUrl.isNullOrBlank()) {
-        val mpvPlayer = remember(directUrl) {
-            MpvPlayerWrapper.create(context, listOf("--ao=audiotrack", "--network-caching=1500"))
+        val isHls = remember(directUrl) {
+            directUrl.contains(".m3u8", ignoreCase = true) ||
+                directUrl.contains("/hls", ignoreCase = true)
         }
 
-        LaunchedEffect(mpvPlayer, isMuted, isActive) {
-            AppLogger.trailer("Direct trailer state update muted=$isMuted active=$isActive host=${AppLogger.maskUrl(directUrl)}")
-            runCatching { mpvPlayer?.volume = if (isMuted) 0 else 100 }
-            if (isActive) {
-                if (mpvPlayer?.isPlaying != true) mpvPlayer?.play()
-            } else {
-                mpvPlayer?.pause()
+        if (isHls) {
+            val mpvPlayer = remember(directUrl) {
+                MpvPlayerWrapper.create(context, listOf("--ao=audiotrack", "--network-caching=1500"))
             }
-            if (mpvPlayer?.isPlaying == true) {
-                currentOnStatusUpdate?.invoke(
-                    when {
-                        !isActive -> "paused"
-                        isMuted -> "playing/muted"
-                        else -> "playing/unmuted"
-                    }
-                )
-            }
-        }
+            var mpvStarted by remember(directUrl) { mutableStateOf(false) }
 
-        DisposableEffect(mpvPlayer) {
-            val mp = mpvPlayer
-            mp?.onEvent = { event ->
-                when (event.type) {
-                    "Playing" -> {
-                        AppLogger.trailer("Direct trailer PLAYING muted=$isMuted")
-                        currentOnStatusUpdate?.invoke(if (isMuted) "playing/muted" else "playing/unmuted")
-                    }
-                    "EndReached" -> {
-                        AppLogger.trailer("Direct trailer ENDED")
-                        currentOnStatusUpdate?.invoke("ended")
-                        currentOnEnded()
-                    }
-                    "Error" -> {
-                        AppLogger.trailerError("Direct trailer MPV error", null)
-                        currentOnErrorCode?.invoke(-1, "mpv_error")
+            LaunchedEffect(mpvPlayer, isMuted, isActive) {
+                AppLogger.trailer("Direct HLS trailer state muted=$isMuted active=$isActive host=${AppLogger.maskUrl(directUrl)}")
+                runCatching { mpvPlayer?.volume = if (isMuted) 0 else 100 }
+                if (isActive) {
+                    if (mpvPlayer?.isPlaying != true) mpvPlayer?.play()
+                } else {
+                    mpvPlayer?.pause()
+                }
+                if (mpvPlayer?.isPlaying == true) {
+                    currentOnStatusUpdate?.invoke(
+                        when {
+                            !isActive -> "paused"
+                            isMuted -> "playing/muted"
+                            else -> "playing/unmuted"
+                        }
+                    )
+                }
+            }
+
+            DisposableEffect(mpvPlayer, directUrl, directHeaders) {
+                val mp = mpvPlayer
+                if (mp == null) {
+                    currentOnErrorCode?.invoke(-1, "mpv_null")
+                    currentOnFailed()
+                    return@DisposableEffect onDispose {}
+                }
+                var disposed = false
+                val watchdog = Runnable {
+                    if (!disposed && !mpvStarted) {
+                        AppLogger.trailerError("Direct HLS trailer timeout (>8.5s)", null)
+                        currentOnErrorCode?.invoke(-1, "mpv_timeout")
                         currentOnFailed()
                     }
                 }
-            }
-            // Force single-shot playback: MPV defaults to keep-open=yes on the shared
-            // singleton core, which stalls at EOF instead of firing EndReached.
-            runCatching {
-                mp?.setProperty("keep-open", "no")
-                mp?.setProperty("loop-file", "no")
-                mp?.volume = if (isMuted) 0 else 100
-                mp?.load(Uri.parse(directUrl))
-            }
-                .onFailure {
-                    AppLogger.trailerError("Direct trailer load failed", it)
+                mainHandler.postDelayed(watchdog, 8_500L)
+
+                mp.onEvent = { event ->
+                    when (event.type) {
+                        "Playing" -> {
+                            mpvStarted = true
+                            mainHandler.removeCallbacks(watchdog)
+                            AppLogger.trailer("Direct HLS trailer PLAYING muted=$currentMuted")
+                            currentOnStatusUpdate?.invoke(if (currentMuted) "playing/muted" else "playing/unmuted")
+                        }
+                        "EndReached" -> {
+                            mainHandler.removeCallbacks(watchdog)
+                            AppLogger.trailer("Direct HLS trailer ENDED")
+                            currentOnStatusUpdate?.invoke("ended")
+                            currentOnEnded()
+                        }
+                        "Error" -> {
+                            mainHandler.removeCallbacks(watchdog)
+                            AppLogger.trailerError("Direct HLS trailer MPV error", null)
+                            currentOnErrorCode?.invoke(-1, "mpv_error")
+                            currentOnFailed()
+                        }
+                    }
+                }
+                runCatching {
+                    mp.setProperty("keep-open", "no")
+                    mp.setProperty("loop-file", "no")
+                    mp.volume = if (currentMuted) 0 else 100
+                    mp.load(Uri.parse(directUrl), directHeaders)
+                }.onFailure {
+                    mainHandler.removeCallbacks(watchdog)
+                    AppLogger.trailerError("Direct HLS trailer load failed", it)
                     currentOnErrorCode?.invoke(-1, "mpv_load_failed")
                     currentOnFailed()
                 }
-            if (isActive) mp?.play()
-            onDispose {
-                mp?.onEvent = null
-                runCatching { mp?.stop() }
-                // detachViews() before release(): release() may destroy the
-                // singleton MPV core, after which native calls crash.
-                // release() itself detaches first, so this is belt-and-braces.
-                runCatching { mp?.detachViews() }
-                runCatching { mp?.release() }
-            }
-        }
+                if (currentActive) mp.play()
 
-        AndroidView(
-            factory = { ctx ->
-                val surface = android.view.SurfaceView(ctx)
-                surface.layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                mpvPlayer?.setVideoSurface(surface)
-                surface
-            },
-            update = { layout ->
-                mpvPlayer?.setVideoSurface(layout)
-            },
-            modifier = modifier,
-        )
+                onDispose {
+                    disposed = true
+                    mainHandler.removeCallbacks(watchdog)
+                    mp.onEvent = null
+                    runCatching { mp.stop() }
+                    runCatching { mp.detachViews() }
+                    runCatching { mp.release() }
+                }
+            }
+
+            AndroidView(
+                factory = { ctx ->
+                    android.view.SurfaceView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        setZOrderMediaOverlay(true)
+                        mpvPlayer?.setVideoSurface(this)
+                    }
+                },
+                update = { surface ->
+                    mpvPlayer?.setVideoSurface(surface)
+                },
+                modifier = modifier,
+            )
+        } else {
+            val mediaPlayer = remember(directUrl) { MediaPlayer() }
+            var isPrepared by remember(directUrl) { mutableStateOf(false) }
+            var isDisposed by remember(directUrl) { mutableStateOf(false) }
+            var activeSurface by remember(directUrl) { mutableStateOf<Surface?>(null) }
+            var videoSize by remember(directUrl) { mutableStateOf(0 to 0) }
+            var textureViewRef by remember(directUrl) { mutableStateOf<TextureView?>(null) }
+
+            LaunchedEffect(mediaPlayer, isPrepared, isMuted, isActive) {
+                if (isDisposed) return@LaunchedEffect
+                val vol = if (isMuted) 0f else 1f
+                runCatching { mediaPlayer.setVolume(vol, vol) }
+                if (isPrepared) {
+                    runCatching {
+                        if (isActive) {
+                            if (!mediaPlayer.isPlaying) mediaPlayer.start()
+                            currentOnStatusUpdate?.invoke(if (isMuted) "playing/muted" else "playing/unmuted")
+                        } else {
+                            if (mediaPlayer.isPlaying) mediaPlayer.pause()
+                            currentOnStatusUpdate?.invoke("paused")
+                        }
+                    }
+                }
+            }
+
+            DisposableEffect(mediaPlayer, directUrl, directHeaders) {
+                isDisposed = false
+                isPrepared = false
+                var reportedTerminal = false
+                val watchdog = Runnable {
+                    if (!isDisposed && !isPrepared && !reportedTerminal) {
+                        reportedTerminal = true
+                        AppLogger.trailerError("Direct MP4 MediaPlayer timeout (>8.5s)", null)
+                        currentOnErrorCode?.invoke(-1, "mp_timeout")
+                        currentOnFailed()
+                    }
+                }
+                mainHandler.postDelayed(watchdog, 8_500L)
+
+                runCatching {
+                    mediaPlayer.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                            .build()
+                    )
+                    mediaPlayer.isLooping = false
+                    mediaPlayer.setOnVideoSizeChangedListener { _, w, h ->
+                        if (w > 0 && h > 0) {
+                            videoSize = w to h
+                            textureViewRef?.let { tv -> applyCenterCropMatrix(tv, w, h) }
+                        }
+                    }
+                    mediaPlayer.setOnPreparedListener { mp ->
+                        if (isDisposed || reportedTerminal) return@setOnPreparedListener
+                        mainHandler.removeCallbacks(watchdog)
+                        isPrepared = true
+                        val vol = if (currentMuted) 0f else 1f
+                        runCatching { mp.setVolume(vol, vol) }
+                        activeSurface?.let { s ->
+                            if (s.isValid) runCatching { mp.setSurface(s) }
+                        }
+                        if (currentActive) {
+                            runCatching { mp.start() }
+                            AppLogger.trailer("Direct MP4 MediaPlayer PLAYING muted=$currentMuted")
+                            currentOnStatusUpdate?.invoke(if (currentMuted) "playing/muted" else "playing/unmuted")
+                        } else {
+                            currentOnStatusUpdate?.invoke("paused")
+                        }
+                    }
+                    mediaPlayer.setOnCompletionListener {
+                        if (isDisposed || reportedTerminal) return@setOnCompletionListener
+                        reportedTerminal = true
+                        mainHandler.removeCallbacks(watchdog)
+                        AppLogger.trailer("Direct MP4 MediaPlayer ENDED")
+                        currentOnStatusUpdate?.invoke("ended")
+                        currentOnEnded()
+                    }
+                    mediaPlayer.setOnErrorListener { _, what, extra ->
+                        mainHandler.removeCallbacks(watchdog)
+                        if (!isDisposed && !reportedTerminal) {
+                            reportedTerminal = true
+                            AppLogger.trailer("Direct MP4 MediaPlayer error what=$what extra=$extra")
+                            currentOnErrorCode?.invoke(extra, "mp_err_${what}_$extra")
+                            currentOnFailed()
+                        }
+                        true
+                    }
+                    mediaPlayer.setDataSource(context, Uri.parse(directUrl), directHeaders)
+                    activeSurface?.let { s ->
+                        if (s.isValid) mediaPlayer.setSurface(s)
+                    }
+                    mediaPlayer.prepareAsync()
+                }.onFailure { err ->
+                    mainHandler.removeCallbacks(watchdog)
+                    if (!isDisposed && !reportedTerminal) {
+                        reportedTerminal = true
+                        AppLogger.trailerError("Direct MP4 MediaPlayer setup failed", err)
+                        currentOnErrorCode?.invoke(-1, "mp_setup_failed")
+                        currentOnFailed()
+                    }
+                }
+
+                onDispose {
+                    isDisposed = true
+                    mainHandler.removeCallbacks(watchdog)
+                    runCatching { mediaPlayer.setSurface(null) }
+                    runCatching {
+                        if (mediaPlayer.isPlaying) mediaPlayer.stop()
+                    }
+                    runCatching { mediaPlayer.reset() }
+                    runCatching { mediaPlayer.release() }
+                    runCatching { activeSurface?.release() }
+                    activeSurface = null
+                    textureViewRef = null
+                }
+            }
+
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        textureViewRef = this
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        isOpaque = false
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                if (isDisposed) return
+                                runCatching { activeSurface?.release() }
+                                val surf = Surface(st)
+                                activeSurface = surf
+                                runCatching { mediaPlayer.setSurface(surf) }
+                                val (vw, vh) = videoSize
+                                if (vw > 0 && vh > 0) applyCenterCropMatrix(this@apply, vw, vh)
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                                val (vw, vh) = videoSize
+                                if (vw > 0 && vh > 0) applyCenterCropMatrix(this@apply, vw, vh)
+                            }
+
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                runCatching { mediaPlayer.setSurface(null) }
+                                runCatching { activeSurface?.release() }
+                                activeSurface = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                        if (isAvailable && surfaceTexture != null && activeSurface == null) {
+                            val surf = Surface(surfaceTexture)
+                            activeSurface = surf
+                            runCatching { mediaPlayer.setSurface(surf) }
+                        }
+                    }
+                },
+                update = { tv ->
+                    textureViewRef = tv
+                    val (vw, vh) = videoSize
+                    if (vw > 0 && vh > 0) applyCenterCropMatrix(tv, vw, vh)
+                },
+                modifier = modifier,
+            )
+        }
     } else if (!ytId.isNullOrBlank()) {
         val html = remember(ytId) { buildYouTubeEmbedHtml(videoId = ytId, startMuted = isMuted) }
         val webViewHolder = remember(ytId) { arrayOfNulls<WebView>(1) }
@@ -170,13 +375,20 @@ fun YouTubeTrailerBackdrop(
                     isHorizontalScrollBarEnabled = false
                     setOnTouchListener { _, _ -> true } // backdrop-only non-interactive touch
 
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(this, true)
+                    }
+
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.userAgentString =
-                        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    runCatching {
+                        settings.userAgentString = WebSettings.getDefaultUserAgent(ctx)
+                    }
 
                     addJavascriptInterface(
                         object {
@@ -227,7 +439,10 @@ fun YouTubeTrailerBackdrop(
                                 host.endsWith("youtube-nocookie.com") ||
                                 host.endsWith("youtu.be") ||
                                 host.endsWith("googlevideo.com") ||
-                                host.endsWith("ytimg.com")
+                                host.endsWith("ytimg.com") ||
+                                host.endsWith("google.com") ||
+                                host.endsWith("gstatic.com") ||
+                                host == "com.sakib.mymoviehouse"
                             return !allowed
                         }
 
@@ -248,7 +463,13 @@ fun YouTubeTrailerBackdrop(
                         }
                     }
 
-                    loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null)
+                    loadDataWithBaseURL(
+                        "https://com.sakib.mymoviehouse/",
+                        html,
+                        "text/html",
+                        "UTF-8",
+                        null,
+                    )
                 }
             },
             update = { wv ->
@@ -284,6 +505,27 @@ fun YouTubeTrailerBackdrop(
     }
 }
 
+private fun applyCenterCropMatrix(textureView: TextureView, videoWidth: Int, videoHeight: Int) {
+    val viewWidth = textureView.width.toFloat()
+    val viewHeight = textureView.height.toFloat()
+    if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0 || videoHeight <= 0) return
+
+    val viewRatio = viewWidth / viewHeight
+    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+
+    var scaleX = 1f
+    var scaleY = 1f
+    if (videoRatio > viewRatio) {
+        scaleX = videoRatio / viewRatio
+    } else {
+        scaleY = viewRatio / videoRatio
+    }
+
+    val matrix = Matrix()
+    matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
+    textureView.setTransform(matrix)
+}
+
 internal fun isFatalYouTubeEmbedError(code: Int): Boolean =
     code in setOf(100, 101, 150, 152, 153)
 
@@ -306,7 +548,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
-          <meta name="referrer" content="strict-origin-when-cross-origin"/>
+          <meta name="referrer" content="origin"/>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
@@ -323,6 +565,7 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
             var hasStartedPlaying = false;
             var cuedPlayTriggered = false;
             var fallbackUsed = false;
+            var failureReported = false;
             var lastErrorCode = null;
             var startMuted = $muteFlag;
             window.desiredMuted = startMuted === 1;
@@ -370,6 +613,8 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
             };
 
             function triggerTrailerFailure(reason, code) {
+              if (failureReported) return;
+              failureReported = true;
               if (window.TrailerBridge) {
                 if (typeof code === 'number') {
                   window.TrailerBridge.onTrailerErrorCode(code, reason);
@@ -402,20 +647,30 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               var iframe = document.createElement('iframe');
               iframe.id = 'fallbackFrame';
               iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
-              iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-              iframe.src = 'https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com';
+              iframe.setAttribute('referrerpolicy', 'origin');
+              iframe.src = 'https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&mute=' + mFlag + '&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&enablejsapi=1&origin=https%3A%2F%2Fcom.sakib.mymoviehouse';
               var fallbackTimer = setTimeout(function() {
                 if (!hasStartedPlaying) { triggerTrailerFailure('fallbackTimeout', lastErrorCode); }
               }, 8500);
+              var pingInterval = null;
+              var pingCount = 0;
               var onMsg = function(ev) {
                 try {
                   if (typeof ev.data !== 'string') return;
                   var payload = JSON.parse(ev.data);
+                  if (payload && payload.event === 'onError') {
+                    var errCode = (typeof payload.info === 'number') ? payload.info : lastErrorCode;
+                    clearTimeout(fallbackTimer);
+                    if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+                    triggerTrailerFailure('fallbackErr_' + errCode, errCode);
+                    return;
+                  }
                   if (payload && payload.info && typeof payload.info.playerState === 'number') {
                     var st = payload.info.playerState;
                     if (st === 1 || st === 3) {
                       hasStartedPlaying = true;
                       clearTimeout(fallbackTimer);
+                      if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
                       if (playbackWatchdog) { clearTimeout(playbackWatchdog); playbackWatchdog = null; }
                       reportPlayState();
                     } else if (st === 0 && window.TrailerBridge) {
@@ -427,12 +682,27 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               window.addEventListener('message', onMsg);
               iframe.onload = function() {
                 if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('fallbackLoaded'); }
-                try {
-                  iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
-                } catch (err) {}
+                var sendListen = function() {
+                  try {
+                    if (iframe.contentWindow) {
+                      iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
+                    }
+                  } catch (err) {}
+                };
+                sendListen();
+                pingInterval = setInterval(function() {
+                  pingCount++;
+                  if (hasStartedPlaying || pingCount >= 8) {
+                    clearInterval(pingInterval);
+                    pingInterval = null;
+                    return;
+                  }
+                  sendListen();
+                }, 400);
               };
               iframe.onerror = function() {
                 clearTimeout(fallbackTimer);
+                if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
                 triggerTrailerFailure('fallbackIframeError', lastErrorCode);
               };
               fallbackIframe = iframe;
@@ -443,13 +713,17 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
               if (!isPlayerReady && !fallbackUsed) {
                 launchFallbackEmbed('readyTimeout', null);
               }
-            }, 8500);
+            }, 6500);
 
             var playbackWatchdog = setTimeout(function() {
               if (!hasStartedPlaying) {
-                triggerTrailerFailure('playbackWatchdog', lastErrorCode);
+                if (!fallbackUsed) {
+                  launchFallbackEmbed('playbackWatchdog', lastErrorCode);
+                } else {
+                  triggerTrailerFailure('playbackWatchdog', lastErrorCode);
+                }
               }
-            }, 13500);
+            }, 11500);
 
             function onYouTubeIframeAPIReady() {
               if (window.TrailerBridge) { window.TrailerBridge.onTrailerEvent('apiReady'); }
@@ -466,8 +740,8 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                   playsinline: 1,
                   rel: 0,
                   mute: startMuted,
-                  origin: 'https://www.youtube.com',
-                  widget_referrer: 'https://www.youtube.com'
+                  origin: 'https://com.sakib.mymoviehouse',
+                  widget_referrer: 'https://com.sakib.mymoviehouse'
                 },
                 events: {
                   onReady: function(e) {
@@ -523,11 +797,8 @@ internal fun buildYouTubeEmbedHtml(videoId: String, startMuted: Boolean): String
                       window.TrailerBridge.onTrailerEvent('error=' + code);
                       window.TrailerBridge.onTrailerErrorCode(code, 'yt_onError');
                     }
-                    // 100=not found/private, 101/150/152=embed blocked, 153=config/referrer restricted, 2=invalid param, 5=HTML5
-                    if (code === 100 || code === 101 || code === 150) {
-                      triggerTrailerFailure('embedBlocked_' + code, code);
-                    } else if (code === 152 || code === 153 || code === 5 || code === 2) {
-                      launchFallbackEmbed('ytErr_' + code, code);
+                    if (code === 100) {
+                      triggerTrailerFailure('notFound_' + code, code);
                     } else {
                       launchFallbackEmbed('ytErr_' + code, code);
                     }

@@ -32,6 +32,7 @@ object OfflinePlayer {
     fun open(
         context: Context,
         item: DownloadItemEntity,
+        forceAllowVideo: Boolean = false,
         navigate: (String) -> Unit,
     ): FileReport? {
         val source = sourceFor(context, item)
@@ -48,10 +49,14 @@ object OfflinePlayer {
         }
         if (report.playableHint == PlayableHint.BLOCKED) {
             val reason = report.problems.firstOrNull { it.blocking }?.message ?: "Not a playable video file"
-            DownloadManager.emitSnackbar("$reason (Detected: ${report.kind.formatLabel}). Open File info for details.")
-            return report
-        }
-        if (report.playableHint == PlayableHint.PARTIAL_OK) {
+            val canAttemptForced = forceAllowVideo && !report.kind.isErrorPage && report.kind.isPlayableMedia && report.sizeBytes > 0L
+            if (canAttemptForced) {
+                DownloadManager.emitSnackbar("Attempting playback despite warning: $reason")
+            } else {
+                DownloadManager.emitSnackbar("$reason (Detected: ${report.kind.formatLabel}). Open File info for details.")
+                return report
+            }
+        } else if (report.playableHint == PlayableHint.PARTIAL_OK) {
             DownloadManager.emitSnackbar(partialFileBanner(report))
         }
 

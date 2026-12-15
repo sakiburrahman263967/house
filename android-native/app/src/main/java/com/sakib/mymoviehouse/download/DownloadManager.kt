@@ -651,11 +651,25 @@ object DownloadManager {
             val currentItem = dao.getDownloadById(item.id) ?: item
             val failedFormat = currentItem.containerFormat.uppercase(Locale.US)
             val errLower = currentItem.errorMessage.orEmpty().lowercase(Locale.US)
-            val shouldResetPart = failedFormat in setOf("HTML", "JSON", "TEXT", "HLS", "DASH", "UNKNOWN") ||
-                errLower.contains("not a valid video") ||
-                errLower.contains("page, not a video")
+            val isMoveOnlyFailure = errLower.contains("move to chosen folder failed")
+            val shouldResetPart = !isMoveOnlyFailure && (
+                !currentItem.mediaValidated ||
+                    failedFormat in setOf("HTML", "JSON", "TEXT", "HLS", "DASH", "UNKNOWN") ||
+                    errLower.contains("not a valid video") ||
+                    errLower.contains("page, not a video") ||
+                    errLower.contains("mdat missing") ||
+                    errLower.contains("moov missing") ||
+                    errLower.contains("corrupt") ||
+                    errLower.contains("zeroed") ||
+                    errLower.contains("0s duration") ||
+                    errLower.contains("incomplete")
+                )
 
             if (shouldResetPart) {
+                runCatching {
+                    val target = File(currentItem.targetFilePath)
+                    if (target.exists()) target.delete()
+                }
                 runCatching {
                     val part = File(currentItem.partFilePath)
                     if (part.exists()) {
@@ -775,6 +789,7 @@ object DownloadManager {
         title: String? = null,
         referer: String? = null,
         isHls: Boolean = false,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): Result<DownloadItemEntity> {
         val cleanUrl = rawUrl.trim()
         if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
@@ -784,10 +799,13 @@ object DownloadManager {
         }
         val effectiveHls = isHls || cleanUrl.contains(".m3u8", ignoreCase = true)
         val cleanReferer = referer?.trim()?.takeIf { it.isNotBlank() }
-        val headersMap = if (cleanReferer != null) {
-            mapOf("Referer" to cleanReferer)
-        } else {
-            emptyMap()
+        val headersMap = buildMap {
+            extraHeaders.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+            }
+            if (cleanReferer != null && keys.none { it.equals("Referer", ignoreCase = true) }) {
+                put("Referer", cleanReferer)
+            }
         }
         val fallbackName = runCatching {
             android.net.Uri.parse(cleanUrl).lastPathSegment

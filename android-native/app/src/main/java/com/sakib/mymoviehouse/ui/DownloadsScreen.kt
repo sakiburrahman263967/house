@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
@@ -142,6 +143,7 @@ fun DownloadsScreen(
     onOpenImageGallery: (DownloadItemEntity) -> Unit = {},
     onPlayLocalUri: ((Uri, String) -> Unit)? = null,
     onPlayDirectUrl: ((url: String, title: String, referer: String, isHls: Boolean) -> Unit)? = null,
+    onOpenBrowser: (initialUrl: String?) -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -384,7 +386,7 @@ fun DownloadsScreen(
             }
         }
 
-        // Quick Tools Strip: Open Local Video, Stream/Download URL, Multi-Select Bulk Delete
+        // Quick Tools Strip: Built-in XBrowser, Open Local Video, Stream/Download URL, Multi-Select Bulk Delete
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -392,6 +394,19 @@ fun DownloadsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            AccentPillButton(
+                onClick = { onOpenBrowser(null) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Filled.Public, null, tint = GlassColors.Black, modifier = Modifier.size(14.dp))
+                    Text("Browser", color = GlassColors.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
             GlassPillButton(
                 onClick = { openLocalVideoLauncher.launch(arrayOf("video/*")) },
             ) {
@@ -1138,7 +1153,7 @@ fun DownloadsScreen(
                             }) {
                                 Text("Copy report", color = GlassColors.AccentCyan, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
                             }
-                            if (report.playableHint != PlayableHint.BLOCKED) {
+                            if (!report.kind.isErrorPage && report.kind.isPlayableMedia && report.sizeBytes > 0L) {
                                 GlassPillButton(onClick = {
                                     OfflinePlayer.openWithAnotherApp(context, source, report)?.let { message ->
                                         DownloadManager.emitSnackbar(message)

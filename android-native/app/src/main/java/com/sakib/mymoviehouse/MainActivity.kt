@@ -61,6 +61,7 @@ import com.sakib.mymoviehouse.ui.LiveTvScreen
 import com.sakib.mymoviehouse.ui.SearchScreen
 import com.sakib.mymoviehouse.ui.SettingsScreen
 import com.sakib.mymoviehouse.ui.VideoPlayerScreen
+import com.sakib.mymoviehouse.ui.browser.InAppBrowserScreen
 import com.sakib.mymoviehouse.ui.isImageDownloadItem
 import com.sakib.mymoviehouse.ui.components.AppNavTab
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
@@ -241,6 +242,10 @@ class MainActivity : ComponentActivity() {
                                 DownloadsScreen(
                                     onOpenSettings = { navigateToTab(AppNavTab.SETTINGS) },
                                     onOpenImageGallery = openImageGallery,
+                                    onOpenBrowser = { initialUrl ->
+                                        val encoded = Uri.encode(initialUrl.orEmpty())
+                                        navController.navigate("browser?url=$encoded")
+                                    },
                                     onPlayLocalUri = { uri, displayName ->
                                         runCatching {
                                             this@MainActivity.contentResolver.takePersistableUriPermission(
@@ -283,7 +288,11 @@ class MainActivity : ComponentActivity() {
                                             openImageGallery(item)
                                         } else {
                                             appNavScope.launch(Dispatchers.IO) {
-                                                com.sakib.mymoviehouse.player.offline.OfflinePlayer.open(this@MainActivity, item) { route ->
+                                                com.sakib.mymoviehouse.player.offline.OfflinePlayer.open(
+                                                    context = this@MainActivity,
+                                                    item = item,
+                                                    forceAllowVideo = (item.status == com.sakib.mymoviehouse.download.db.DownloadStatus.FAILED),
+                                                ) { route ->
                                                     launch(Dispatchers.Main) { navController.navigate(route) }
                                                 }
                                             }
@@ -479,6 +488,40 @@ class MainActivity : ComponentActivity() {
                                     onBack = { navController.popBackStack() },
                                 )
                             }
+
+                            composable(
+                                route = "browser?url={url}",
+                                arguments = listOf(
+                                    navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                                ),
+                            ) { entry ->
+                                val initialBrowserUrl = Uri.decode(entry.arguments?.getString("url") ?: "").ifBlank { null }
+                                InAppBrowserScreen(
+                                    initialUrl = initialBrowserUrl,
+                                    onBack = { navController.popBackStack() },
+                                    onPlayMedia = { mediaUrl, mediaTitle, headersMap, preferMpv ->
+                                        livePipSession = null
+                                        currentPlayerSubtitles = emptyList()
+                                        currentPlayerStreams = emptyList()
+                                        val cleanHeadersJson = if (headersMap.isNotEmpty()) {
+                                            Gson().toJson(headersMap)
+                                        } else ""
+                                        val route = buildString {
+                                            append("player?url=").append(Uri.encode(mediaUrl.trim()))
+                                            append("&rawUrl=").append(Uri.encode(mediaUrl.trim()))
+                                            append("&headers=").append(Uri.encode(cleanHeadersJson))
+                                            append("&title=").append(Uri.encode(mediaTitle.ifBlank { "Browser Media" }))
+                                            append("&preferMpv=").append(preferMpv)
+                                            append("&live=false")
+                                            append("&mediaType=movie")
+                                            append("&resumeMs=0")
+                                        }
+                                        navController.navigate(route)
+                                    },
+                                    onOpenDownloads = { navigateToTab(AppNavTab.DOWNLOADS) },
+                                    onOpenAddons = { navigateToTab(AppNavTab.ADDONS) },
+                                )
+                            }
                         }
 
                         if (showBottomBar && livePipSession?.isExpanded != true) {
@@ -489,7 +532,9 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        val isPlayerRoute = currentRoute?.startsWith("player") == true || currentRoute?.startsWith("embed") == true
+                        val isPlayerRoute = currentRoute?.startsWith("player") == true ||
+                            currentRoute?.startsWith("embed") == true ||
+                            currentRoute?.startsWith("browser") == true
                         val activePip = livePipSession
                         if (activePip != null && !isPlayerRoute) {
                             LiveTvPipOverlay(

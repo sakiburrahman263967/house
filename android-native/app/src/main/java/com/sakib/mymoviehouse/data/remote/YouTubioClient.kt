@@ -48,6 +48,12 @@ data class ResolvedTrailer(
     val ytId: String,
     val title: String,
     val streamUrl: String? = null,
+    val streamHeaders: Map<String, String> = emptyMap(),
+)
+
+data class DirectTrailerStream(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class TrailerResolveDiagnostics(
@@ -64,19 +70,17 @@ data class TrailerResolveOutcome(
 )
 
 /**
- * On-Device Client for YouTubio Addon:
- * - Manifest: https://youtubio.elfhosted.com/%7B%7D/manifest.json
- * - Catalog: yt_id::ytsearch
- * - Stream: /{config}/stream/YouTube/<id>.json
- * - Caches resolved trailer candidates in Room `http_cache` (24h default TTL, 2m cap when empty)
- * - Strict 8-second outer timeout, fails silently without dialogs
+ * On-Device Client for Trailer Search & Resolution:
+ * - Fast YouTubio addon catalog check (bounded 2.2s timeout)
+ * - Direct YouTube HTML search fallback (with consent cookie + ytInitialData parser)
+ * - Direct stream extraction via YouTube Innertube (with matching X-YouTube-Client headers & User-Agent)
+ *   supporting muxed MP4 (`formats`) and `hlsManifestUrl`, plus Invidious/Piped fallback
+ * - Caches resolved trailer metadata in Room `http_cache` & PrefsStore
  */
 object YouTubioClient {
 
     private const val DEFAULT_BASE_URL = "https://youtubio.elfhosted.com/%7B%7D"
-
-    @Volatile
-    private var lastManifestCheckOk: Boolean? = null
+    private const val YT_CONSENT_COOKIE = "SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9zZGEaAmVuIAEaBgiA_LyaBg"
 
     private fun resolveBaseUrl(): String? {
         val addons = LocalSourcesStore.getAddons()
@@ -105,12 +109,14 @@ object YouTubioClient {
         title: String,
         year: String? = null,
         seasonNumber: Int? = null,
-    ): ResolvedTrailer? = resolveTrailerWithDiagnostics(title, year, seasonNumber).trailer
+        forceRefresh: Boolean = false,
+    ): ResolvedTrailer? = resolveTrailerWithDiagnostics(title, year, seasonNumber, forceRefresh).trailer
 
     suspend fun resolveTrailerWithDiagnostics(
         title: String,
         year: String? = null,
         seasonNumber: Int? = null,
+        forceRefresh: Boolean = false,
     ): TrailerResolveOutcome = withContext(Dispatchers.IO) {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
@@ -119,111 +125,118 @@ object YouTubioClient {
             )
         }
 
-        val baseUrl = resolveBaseUrl() ?: return@withContext TrailerResolveOutcome(
-            diagnostics = TrailerResolveDiagnostics(manifestStatus = "disabled"),
-        )
-        val maskedHost = AppLogger.maskUrl(baseUrl)
-
+        val baseUrl = resolveBaseUrl()
+        val maskedHost = baseUrl?.let { AppLogger.maskUrl(it) } ?: "youtube-direct"
         val cacheKey = buildCacheKey(cleanTitle, year, seasonNumber)
-        val cachedRoom = HttpCacheRepository.getCachedTyped<ResolvedTrailer>(
-            key = "youtubio|trailer_v2|$cacheKey",
-            kind = CacheKind.OTHER,
-            allowStale = true,
-            addonId = "youtubio",
-        )
-        if (cachedRoom != null) {
-            val baseTr = cachedRoom.value
-            val nonExpiringUrl = baseTr.streamUrl?.takeIf { !it.contains("googlevideo.com", ignoreCase = true) }
-            val freshDirectUrl = nonExpiringUrl ?: resolveDirectTrailerUrl(baseTr.ytId)
-            val tr = baseTr.copy(streamUrl = freshDirectUrl)
-            val streamInfo = if (tr.streamUrl != null) "cached+direct" else "cached(yt)"
-            AppLogger.trailer("manifest=ok(cached) ytId=${tr.ytId} stream=$streamInfo host=$maskedHost")
-            return@withContext TrailerResolveOutcome(
-                trailer = tr,
-                diagnostics = TrailerResolveDiagnostics(
-                    manifestStatus = "ok(cached)",
-                    searchItemCount = 1,
-                    chosenYtId = tr.ytId,
-                    streamRequestResult = streamInfo,
-                ),
+
+        if (!forceRefresh) {
+            val cachedRoom = HttpCacheRepository.getCachedTyped<ResolvedTrailer>(
+                key = "youtubio|trailer_v2|$cacheKey",
+                kind = CacheKind.OTHER,
+                allowStale = true,
+                addonId = "youtubio",
             )
-        }
-        val cached = PrefsStore.getTrailerCache(cacheKey)
-        if (cached != null && cached != "NONE") {
-            val parts = cached.split("|||")
-            val ytId = parts.firstOrNull()?.trim()
-            val trailerTitle = parts.getOrNull(1)?.trim() ?: "$cleanTitle Trailer"
-            val cachedUrl = parts.getOrNull(2)?.trim()?.takeIf {
-                it.startsWith("http") && !it.contains("googlevideo.com", ignoreCase = true)
-            }
-            if (!ytId.isNullOrBlank()) {
-                val freshDirectUrl = cachedUrl ?: resolveDirectTrailerUrl(ytId)
-                val streamInfo = if (freshDirectUrl != null) "cached+direct" else "cached(yt)"
-                AppLogger.trailer("manifest=ok(cached) ytId=$ytId stream=$streamInfo host=$maskedHost")
+            if (cachedRoom != null) {
+                val baseTr = cachedRoom.value
+                val nonExpiringUrl = baseTr.streamUrl?.takeIf { !it.contains("googlevideo.com", ignoreCase = true) }
+                val resolvedDirect = if (nonExpiringUrl != null) {
+                    DirectTrailerStream(nonExpiringUrl, baseTr.streamHeaders)
+                } else {
+                    resolveDirectTrailerStream(baseTr.ytId)
+                }
+                val tr = baseTr.copy(
+                    streamUrl = resolvedDirect?.url,
+                    streamHeaders = resolvedDirect?.headers.orEmpty(),
+                )
+                val streamInfo = if (tr.streamUrl != null) "cached+direct" else "cached(yt)"
+                AppLogger.trailer("manifest=ok(cached) ytId=${tr.ytId} stream=$streamInfo host=$maskedHost")
                 return@withContext TrailerResolveOutcome(
-                    trailer = ResolvedTrailer(
-                        ytId = ytId,
-                        title = trailerTitle,
-                        streamUrl = freshDirectUrl,
-                    ),
+                    trailer = tr,
                     diagnostics = TrailerResolveDiagnostics(
                         manifestStatus = "ok(cached)",
                         searchItemCount = 1,
-                        chosenYtId = ytId,
+                        chosenYtId = tr.ytId,
                         streamRequestResult = streamInfo,
                     ),
                 )
             }
+            val cached = PrefsStore.getTrailerCache(cacheKey)
+            if (cached != null && cached != "NONE") {
+                val parts = cached.split("|||")
+                val ytId = parts.firstOrNull()?.trim()
+                val trailerTitle = parts.getOrNull(1)?.trim() ?: "$cleanTitle Trailer"
+                val cachedUrl = parts.getOrNull(2)?.trim()?.takeIf {
+                    it.startsWith("http") && !it.contains("googlevideo.com", ignoreCase = true)
+                }
+                if (!ytId.isNullOrBlank()) {
+                    val resolvedDirect = if (cachedUrl != null) {
+                        DirectTrailerStream(cachedUrl)
+                    } else {
+                        resolveDirectTrailerStream(ytId)
+                    }
+                    val streamInfo = if (resolvedDirect?.url != null) "cached+direct" else "cached(yt)"
+                    AppLogger.trailer("manifest=ok(cached) ytId=$ytId stream=$streamInfo host=$maskedHost")
+                    return@withContext TrailerResolveOutcome(
+                        trailer = ResolvedTrailer(
+                            ytId = ytId,
+                            title = trailerTitle,
+                            streamUrl = resolvedDirect?.url,
+                            streamHeaders = resolvedDirect?.headers.orEmpty(),
+                        ),
+                        diagnostics = TrailerResolveDiagnostics(
+                            manifestStatus = "ok(cached)",
+                            searchItemCount = 1,
+                            chosenYtId = ytId,
+                            streamRequestResult = streamInfo,
+                        ),
+                    )
+                }
+            }
         }
 
-        var manifestStatus = if (lastManifestCheckOk == true) "ok" else "checking"
+        var manifestStatus = if (baseUrl == null) "yt_html" else "checking"
         var searchItemCount = 0
         var chosenYtId: String? = null
         var streamRequestResult = "not_run"
 
         try {
-            withTimeout(8_000L) {
-                if (lastManifestCheckOk != true) {
-                    val manifestUrl = "$baseUrl/manifest.json"
-                    val mResult = withTimeoutOrNull(1_500L) {
-                        val (mOk, mMs, mBody) = HttpClients.timedGetString(manifestUrl)
-                        val validManifest = mOk && !mBody.isNullOrBlank() && mBody.contains("youtubio", ignoreCase = true) ||
-                            (mOk && !mBody.isNullOrBlank() && mBody.contains("catalogs", ignoreCase = true))
-                        AppLogger.trailer("manifest=${if (validManifest) "ok" else "failed"} host=${AppLogger.maskUrl(manifestUrl)} (${mMs}ms)")
-                        validManifest
-                    }
-                    val verified = mResult == true
-                    lastManifestCheckOk = verified
-                    manifestStatus = if (verified) "ok" else "failed"
-                }
-
+            withTimeout(12_000L) {
                 var catSucceeded = false
                 var totalCatMs = 0L
                 val primaryQuery = buildQuery(cleanTitle, year, seasonNumber)
                 var bestMeta: YouTubioMetaItem? = null
 
-                val (ok1, ms1, metas1) = fetchCatalogCandidates(baseUrl, primaryQuery)
-                totalCatMs += ms1
-                searchItemCount += metas1.size
-                if (ok1) {
-                    catSucceeded = true
-                    if (manifestStatus == "failed") manifestStatus = "ok"
-                    bestMeta = pickBestTrailerMatch(metas1, cleanTitle, year, isSeriesSeasonQuery = (seasonNumber != null && seasonNumber > 0))
-                }
-
-                // Fallback to general official trailer if season-specific search yielded no match
-                if (bestMeta == null && seasonNumber != null && seasonNumber > 0) {
-                    val fallbackQuery = buildQuery(cleanTitle, year, null)
-                    val (ok2, ms2, metas2) = fetchCatalogCandidates(baseUrl, fallbackQuery)
-                    totalCatMs += ms2
-                    searchItemCount += metas2.size
-                    if (ok2) {
+                // Tier 1: YouTubio addon catalog (strictly capped to 2.2s so failures don't starve search fallback)
+                if (baseUrl != null) {
+                    val (ok1, ms1, metas1) = fetchCatalogCandidates(baseUrl, primaryQuery)
+                    totalCatMs += ms1
+                    searchItemCount += metas1.size
+                    if (ok1) {
                         catSucceeded = true
-                        bestMeta = pickBestTrailerMatch(metas2, cleanTitle, year, isSeriesSeasonQuery = false)
+                        manifestStatus = "ok"
+                        bestMeta = pickBestTrailerMatch(
+                            metas1,
+                            cleanTitle,
+                            year,
+                            isSeriesSeasonQuery = (seasonNumber != null && seasonNumber > 0),
+                        )
+                    } else {
+                        manifestStatus = "addon_timeout"
+                    }
+
+                    if (bestMeta == null && ok1 && seasonNumber != null && seasonNumber > 0) {
+                        val fallbackQuery = buildQuery(cleanTitle, year, null)
+                        val (ok2, ms2, metas2) = fetchCatalogCandidates(baseUrl, fallbackQuery)
+                        totalCatMs += ms2
+                        searchItemCount += metas2.size
+                        if (ok2) {
+                            catSucceeded = true
+                            bestMeta = pickBestTrailerMatch(metas2, cleanTitle, year, isSeriesSeasonQuery = false)
+                        }
                     }
                 }
 
-                // Direct YouTube HTML search fallback if YouTubio addon failed or had no match
+                // Tier 2: Direct YouTube HTML search fallback (fast, no addon dependency)
                 if (bestMeta == null) {
                     val ytHtmlMetas = searchYouTubeHtmlFallback(primaryQuery)
                     searchItemCount += ytHtmlMetas.size
@@ -238,6 +251,17 @@ object YouTubioClient {
                         )
                         if (bestMeta == null && seasonNumber != null && seasonNumber > 0) {
                             bestMeta = pickBestTrailerMatch(ytHtmlMetas, cleanTitle, year, isSeriesSeasonQuery = false)
+                        }
+                    }
+                    // If season-specific HTML query had no match, try general movie/series official trailer query
+                    if (bestMeta == null && seasonNumber != null && seasonNumber > 0) {
+                        val genQuery = buildQuery(cleanTitle, year, null)
+                        val genMetas = searchYouTubeHtmlFallback(genQuery)
+                        searchItemCount += genMetas.size
+                        if (genMetas.isNotEmpty()) {
+                            catSucceeded = true
+                            manifestStatus = "yt_html"
+                            bestMeta = pickBestTrailerMatch(genMetas, cleanTitle, year, isSeriesSeasonQuery = false)
                         }
                     }
                 }
@@ -266,31 +290,35 @@ object YouTubioClient {
                     else -> null
                 }
 
-                val encodedId = URLEncoder.encode(matchedId, StandardCharsets.UTF_8.name()).replace("+", "%20")
-                val streamUrl = "$baseUrl/stream/YouTube/$encodedId.json"
-
                 var stMs = 0L
                 var streams: List<YouTubioStreamItem> = emptyList()
-                val streamResult = withTimeoutOrNull(2_000L) {
-                    val (stOk, elapsed, stBody) = HttpClients.timedGetString(streamUrl)
-                    stMs = elapsed
-                    if (!stOk || stBody.isNullOrBlank()) {
-                        streamRequestResult = "failed"
-                        AppLogger.trailer("stream=failed host=${AppLogger.maskUrl(streamUrl)} (${elapsed}ms)")
-                        emptyList()
-                    } else {
-                        val parsed = runCatching {
-                            HttpClients.gson.fromJson(stBody, YouTubioStreamsResponse::class.java)
-                        }.getOrNull()?.streams.orEmpty()
-                        streamRequestResult = "ok(${parsed.size})"
-                        parsed
+                // Skip slow addon stream endpoint if we already resolved ytId directly from yt_html
+                if (baseUrl != null && manifestStatus != "yt_html") {
+                    val encodedId = URLEncoder.encode(matchedId, StandardCharsets.UTF_8.name()).replace("+", "%20")
+                    val streamUrl = "$baseUrl/stream/YouTube/$encodedId.json"
+                    val streamResult = withTimeoutOrNull(1_800L) {
+                        val (stOk, elapsed, stBody) = HttpClients.timedGetString(streamUrl, useFastLan = true)
+                        stMs = elapsed
+                        if (!stOk || stBody.isNullOrBlank()) {
+                            streamRequestResult = "failed"
+                            AppLogger.trailer("stream=failed host=${AppLogger.maskUrl(streamUrl)} (${elapsed}ms)")
+                            emptyList()
+                        } else {
+                            val parsed = runCatching {
+                                HttpClients.gson.fromJson(stBody, YouTubioStreamsResponse::class.java)
+                            }.getOrNull()?.streams.orEmpty()
+                            streamRequestResult = "ok(${parsed.size})"
+                            parsed
+                        }
                     }
-                }
-                if (streamResult != null) {
-                    streams = streamResult
+                    if (streamResult != null) {
+                        streams = streamResult
+                    } else {
+                        streamRequestResult = "timeout"
+                        AppLogger.trailer("stream=timeout host=${AppLogger.maskUrl(streamUrl)}; using catalogYtId fallback")
+                    }
                 } else {
-                    streamRequestResult = "timeout"
-                    AppLogger.trailer("stream=timeout host=${AppLogger.maskUrl(streamUrl)}; using catalogYtId fallback")
+                    streamRequestResult = "yt_direct"
                 }
 
                 var ytId = streams.firstNotNullOfOrNull { it.ytId?.takeIf { id -> id.isNotBlank() } }
@@ -323,7 +351,11 @@ object YouTubioClient {
 
                 val resolvedTitle = currentBestMeta.name ?: "$cleanTitle Official Trailer"
                 val addonStreamUrl = streams.firstNotNullOfOrNull { it.url?.takeIf { u -> u.startsWith("http") } }
-                val directStreamUrl = addonStreamUrl ?: resolveDirectTrailerUrl(ytId)
+                val resolvedDirect = if (addonStreamUrl != null) {
+                    DirectTrailerStream(addonStreamUrl)
+                } else {
+                    resolveDirectTrailerStream(ytId)
+                }
 
                 val cachedStableUrl = addonStreamUrl?.takeIf { !it.contains("googlevideo.com", ignoreCase = true) }
                 val cacheableResolved = ResolvedTrailer(
@@ -334,7 +366,8 @@ object YouTubioClient {
                 val resolved = ResolvedTrailer(
                     ytId = ytId,
                     title = resolvedTitle,
-                    streamUrl = directStreamUrl,
+                    streamUrl = resolvedDirect?.url,
+                    streamHeaders = resolvedDirect?.headers.orEmpty(),
                 )
                 HttpCacheRepository.putCachedObject(
                     key = "youtubio|trailer_v2|$cacheKey",
@@ -351,7 +384,7 @@ object YouTubioClient {
                     listOfNotNull(ytId, resolvedTitle, cachedStableUrl).joinToString("|||"),
                 )
                 AppLogger.trailer(
-                    "manifest=$manifestStatus items=$searchItemCount ytId=$ytId stream=$streamRequestResult directHost=${AppLogger.maskUrl(directStreamUrl)} host=$maskedHost (${totalCatMs + stMs}ms)"
+                    "manifest=$manifestStatus items=$searchItemCount ytId=$ytId stream=$streamRequestResult directHost=${AppLogger.maskUrl(resolvedDirect?.url)} host=$maskedHost (${totalCatMs + stMs}ms)"
                 )
                 TrailerResolveOutcome(
                     trailer = resolved,
@@ -375,7 +408,6 @@ object YouTubioClient {
                 ),
             )
         } catch (e: Exception) {
-            // Fail silently as required: no error dialogs, keep static backdrop
             AppLogger.trailerError("YouTubio error host=$maskedHost", e)
             TrailerResolveOutcome(
                 trailer = null,
@@ -395,7 +427,16 @@ object YouTubioClient {
     ): Triple<Boolean, Long, List<YouTubioMetaItem>> {
         val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val catalogUrl = "$baseUrl/catalog/YouTube/yt_id::ytsearch/search=$encodedQuery.json"
-        val (catOk, catMs, catBody) = HttpClients.timedGetString(catalogUrl)
+        val started = System.currentTimeMillis()
+        val result = withTimeoutOrNull(2_200L) {
+            HttpClients.timedGetString(catalogUrl, useFastLan = true)
+        }
+        val elapsed = System.currentTimeMillis() - started
+        if (result == null) {
+            AppLogger.trailer("YouTubio catalog timed out (>2200ms) host=${AppLogger.maskUrl(catalogUrl)}")
+            return Triple(false, elapsed, emptyList())
+        }
+        val (catOk, catMs, catBody) = result
         if (!catOk || catBody.isNullOrBlank()) {
             AppLogger.trailer("YouTubio catalog failed host=${AppLogger.maskUrl(catalogUrl)} err=${AppLogger.maskText(catBody)} (${catMs}ms)")
             return Triple(false, catMs, emptyList())
@@ -410,49 +451,162 @@ object YouTubioClient {
     private suspend fun searchYouTubeHtmlFallback(query: String): List<YouTubioMetaItem> {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val searchUrl = "https://www.youtube.com/results?search_query=$encoded&hl=en&gl=US"
-        val html = withTimeoutOrNull(3_000L) {
+        val html = withTimeoutOrNull(3_500L) {
             HttpClients.getString(
                 url = searchUrl,
+                useFastLan = true,
                 headers = mapOf(
                     "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                     "Accept-Language" to "en-US,en;q=0.9",
+                    "Cookie" to YT_CONSENT_COOKIE,
                 ),
             )
         }.orEmpty()
         if (html.isBlank()) return emptyList()
 
-        val regex = Regex(
-            """(?s)"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)+)"\}\]""",
-        )
         val out = mutableListOf<YouTubioMetaItem>()
         val seen = HashSet<String>()
-        for (match in regex.findAll(html)) {
-            val vid = match.groupValues[1]
-            if (!seen.add(vid)) continue
-            val rawTitle = match.groupValues[2]
+
+        fun addCandidate(vid: String?, rawTitle: String?, desc: String? = null) {
+            val cleanVid = vid?.trim().orEmpty()
+            if (!cleanVid.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) return
+            if (!seen.add(cleanVid)) return
+            val cleanName = rawTitle.orEmpty()
                 .replace("\\u0026", "&")
                 .replace("\\\"", "\"")
                 .replace("\\/", "/")
                 .trim()
-            if (rawTitle.isNotBlank()) {
-                out.add(YouTubioMetaItem(id = "yt_id:$vid", type = "YouTube", name = rawTitle))
+            if (cleanName.isNotBlank()) {
+                out.add(YouTubioMetaItem(id = "yt_id:$cleanVid", type = "YouTube", name = cleanName, description = desc))
             }
-            if (out.size >= 18) break
         }
+
+        // Primary: parse ytInitialData JSON safely so titles never bleed across adjacent results
+        val initialDataJson = extractJsonObjectAfterMarker(html, "var ytInitialData = ")
+            ?: extractJsonObjectAfterMarker(html, "window[\"ytInitialData\"] = ")
+        if (!initialDataJson.isNullOrBlank()) {
+            runCatching {
+                val root = JsonParser.parseString(initialDataJson)
+                collectYouTubeJsonRenderers(root, outLimit = 20) { vid, titleText, lengthText ->
+                    addCandidate(vid, titleText, lengthText)
+                }
+            }
+        }
+
+        // Secondary: bounded regex fallback in case YouTube alters wrapper script name
+        if (out.isEmpty()) {
+            val regex = Regex(
+                """"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,900}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)+)"\}\]""",
+            )
+            for (match in regex.findAll(html)) {
+                addCandidate(match.groupValues[1], match.groupValues[2])
+                if (out.size >= 18) break
+            }
+        }
+
         AppLogger.trailer("yt_html fallback query='$query' candidates=${out.size}")
         return out
     }
 
+    private fun extractJsonObjectAfterMarker(html: String, marker: String): String? {
+        val markerIdx = html.indexOf(marker)
+        if (markerIdx < 0) return null
+        val start = html.indexOf('{', markerIdx + marker.length)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escape = false
+        val maxEnd = minOf(html.length, start + 1_500_000)
+        for (i in start until maxEnd) {
+            val c = html[i]
+            if (escape) {
+                escape = false
+                continue
+            }
+            if (c == '\\' && inString) {
+                escape = true
+                continue
+            }
+            if (c == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (c == '{') depth++
+                else if (c == '}') {
+                    depth--
+                    if (depth == 0) {
+                        return html.substring(start, i + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun collectYouTubeJsonRenderers(
+        node: com.google.gson.JsonElement?,
+        outLimit: Int,
+        foundCount: IntArray = intArrayOf(0),
+        onFound: (vid: String, title: String, lengthText: String?) -> Unit,
+    ) {
+        if (node == null || foundCount[0] >= outLimit) return
+        if (node.isJsonObject) {
+            val obj = node.asJsonObject
+            if (obj.has("videoRenderer")) {
+                val vr = obj.getAsJsonObject("videoRenderer")
+                val vid = vr?.get("videoId")?.asString
+                val title = vr?.getAsJsonObject("title")?.let { t ->
+                    t.get("simpleText")?.asString
+                        ?: t.getAsJsonArray("runs")?.firstOrNull()?.asJsonObject?.get("text")?.asString
+                }
+                val length = vr?.getAsJsonObject("lengthText")?.get("simpleText")?.asString
+                if (!vid.isNullOrBlank() && !title.isNullOrBlank()) {
+                    foundCount[0]++
+                    onFound(vid, title, length)
+                }
+            } else if (obj.has("lockupViewModel")) {
+                val lvm = obj.getAsJsonObject("lockupViewModel")
+                val vid = lvm?.get("contentId")?.asString
+                val title = lvm?.getAsJsonObject("metadata")
+                    ?.getAsJsonObject("lockupMetadataViewModel")
+                    ?.getAsJsonObject("title")
+                    ?.get("content")
+                    ?.asString
+                if (!vid.isNullOrBlank() && !title.isNullOrBlank()) {
+                    foundCount[0]++
+                    onFound(vid, title, null)
+                }
+            }
+            for ((_, value) in obj.entrySet()) {
+                if (foundCount[0] >= outLimit) return
+                collectYouTubeJsonRenderers(value, outLimit, foundCount, onFound)
+            }
+        } else if (node.isJsonArray) {
+            for (el in node.asJsonArray) {
+                if (foundCount[0] >= outLimit) return
+                collectYouTubeJsonRenderers(el, outLimit, foundCount, onFound)
+            }
+        }
+    }
+
     /**
-     * Resolve a direct muxed MP4 playback URL for [ytId] via YouTube Innertube player API
-     * so MPV can play the trailer natively without WebView embed blocks (Error 150/152/153).
+     * Legacy convenience wrapper returning only the URL string.
      */
-    suspend fun resolveDirectTrailerUrl(ytId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun resolveDirectTrailerUrl(ytId: String): String? =
+        resolveDirectTrailerStream(ytId)?.url
+
+    /**
+     * Resolve a direct playable stream (muxed MP4 or HLS manifest) + required HTTP headers
+     * for [ytId] via YouTube Innertube API (with Invidious/Piped fallback).
+     */
+    suspend fun resolveDirectTrailerStream(ytId: String): DirectTrailerStream? = withContext(Dispatchers.IO) {
         val cleanId = ytId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "")
         if (cleanId.length !in 6..20) return@withContext null
 
         data class ClientProfile(
             val name: String,
+            val clientHeaderId: String,
             val version: String,
             val userAgent: String,
             val extraContext: String,
@@ -461,82 +615,161 @@ object YouTubioClient {
         val profiles = listOf(
             ClientProfile(
                 name = "ANDROID_VR",
-                version = "1.59.29",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.59.29 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                clientHeaderId = "28",
+                version = "1.60.19",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
                 extraContext = "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\"",
             ),
             ClientProfile(
                 name = "IOS",
+                clientHeaderId = "5",
                 version = "19.45.4",
                 userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
                 extraContext = "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.1.0.22B83\"",
             ),
+            ClientProfile(
+                name = "ANDROID",
+                clientHeaderId = "3",
+                version = "19.44.38",
+                userAgent = "com.google.android.youtube/19.44.38 (Linux; U; Android 14; en_US) gzip",
+                extraContext = "\"androidSdkVersion\":34,\"osName\":\"Android\",\"osVersion\":\"14\"",
+            ),
         )
 
         for (profile in profiles) {
-            val resolved = withTimeoutOrNull(2_500L) {
-                runCatching {
-                    val payload = """
-                        {
-                          "videoId": "$cleanId",
-                          "contentCheckOk": true,
-                          "racyCheckOk": true,
-                          "context": {
-                            "client": {
-                              "clientName": "${profile.name}",
-                              "clientVersion": "${profile.version}",
-                              ${profile.extraContext},
-                              "hl": "en",
-                              "gl": "US"
-                            }
-                          }
-                        }
-                    """.trimIndent()
-                    val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
-                    val req = Request.Builder()
-                        .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                        .post(body)
-                        .header("User-Agent", profile.userAgent)
-                        .header("Accept", "application/json")
-                        .header("Origin", "https://www.youtube.com")
-                        .build()
-
-                    HttpClients.standardClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val jsonStr = resp.body?.string() ?: return@use null
-                        val root = JsonParser.parseString(jsonStr).asJsonObject
-                        val streamingData = root.getAsJsonObject("streamingData") ?: return@use null
-                        val formats = streamingData.getAsJsonArray("formats") ?: return@use null
-                        var bestUrl: String? = null
-                        var bestScore = -1
-                        for (el in formats) {
-                            val obj = el.asJsonObject
-                            val url = obj.get("url")?.asString?.takeIf { it.startsWith("http") } ?: continue
-                            val mime = obj.get("mimeType")?.asString?.lowercase().orEmpty()
-                            if (!mime.contains("mp4")) continue
-                            val height = obj.get("height")?.asInt ?: 0
-                            val itag = obj.get("itag")?.asInt ?: 0
-                            val score = when {
-                                itag == 22 -> 1000
-                                height >= 720 -> 900 + height
-                                itag == 18 -> 500
-                                else -> height
-                            }
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestUrl = url
-                            }
-                        }
-                        bestUrl
+            val payload = """
+                {
+                  "videoId": "$cleanId",
+                  "contentCheckOk": true,
+                  "racyCheckOk": true,
+                  "context": {
+                    "client": {
+                      "clientName": "${profile.name}",
+                      "clientVersion": "${profile.version}",
+                      ${profile.extraContext},
+                      "hl": "en",
+                      "gl": "US"
                     }
-                }.getOrNull()
-            }
-            if (!resolved.isNullOrBlank()) {
-                AppLogger.trailer("Innertube ${profile.name} resolved direct MP4 for ytId=$cleanId")
-                return@withContext resolved
+                  }
+                }
+            """.trimIndent()
+            val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .post(body)
+                .header("User-Agent", profile.userAgent)
+                .header("X-YouTube-Client-Name", profile.clientHeaderId)
+                .header("X-YouTube-Client-Version", profile.version)
+                .header("Accept", "application/json")
+                .header("Origin", "https://www.youtube.com")
+                .build()
+
+            val jsonStr = withTimeoutOrNull(2_400L) {
+                executeCancellablePost(req)
+            } ?: continue
+
+            val resolvedUrl = runCatching {
+                val root = JsonParser.parseString(jsonStr).asJsonObject
+                val streamingData = root.getAsJsonObject("streamingData") ?: return@runCatching null
+                val formats = streamingData.getAsJsonArray("formats")
+                var bestUrl: String? = null
+                var bestScore = -1
+                if (formats != null) {
+                    for (el in formats) {
+                        val obj = el.asJsonObject
+                        val url = obj.get("url")?.asString?.takeIf { it.startsWith("http") } ?: continue
+                        val mime = obj.get("mimeType")?.asString?.lowercase().orEmpty()
+                        if (!mime.contains("mp4")) continue
+                        val height = obj.get("height")?.asInt ?: 0
+                        val itag = obj.get("itag")?.asInt ?: 0
+                        val score = when {
+                            itag == 22 -> 1000
+                            height >= 720 -> 900 + height
+                            itag == 18 -> 500
+                            else -> height
+                        }
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestUrl = url
+                        }
+                    }
+                }
+                bestUrl ?: streamingData.get("hlsManifestUrl")?.asString?.takeIf { it.startsWith("http") }
+            }.getOrNull()
+
+            if (!resolvedUrl.isNullOrBlank()) {
+                AppLogger.trailer("Innertube ${profile.name} resolved direct stream for ytId=$cleanId")
+                return@withContext DirectTrailerStream(
+                    url = resolvedUrl,
+                    headers = mapOf("User-Agent" to profile.userAgent),
+                )
             }
         }
+
+        // Public Piped / Invidious lightweight JSON fallback if Innertube blocks this IP
+        val externalDirect = resolveViaPublicMirror(cleanId)
+        if (externalDirect != null) {
+            return@withContext externalDirect
+        }
         null
+    }
+
+    private suspend fun executeCancellablePost(req: Request): String? =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val call = HttpClients.fastLanClient.newCall(req)
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val text = runCatching {
+                        response.use { resp ->
+                            if (resp.isSuccessful) resp.body?.string() else null
+                        }
+                    }.getOrNull()
+                    if (cont.isActive) cont.resumeWith(Result.success(text))
+                }
+            })
+        }
+
+    private suspend fun resolveViaPublicMirror(cleanId: String): DirectTrailerStream? {
+        val pipedBases = listOf("https://pipedapi.kavin.rocks", "https://pipedapi.adminforge.de")
+        for (base in pipedBases) {
+            val body = withTimeoutOrNull(2_000L) {
+                HttpClients.getString("$base/streams/$cleanId", useFastLan = true)
+            } ?: continue
+            val direct = runCatching {
+                val root = JsonParser.parseString(body).asJsonObject
+                val hls = root.get("hls")?.asString?.takeIf { it.startsWith("http") }
+                val videoStreams = root.getAsJsonArray("videoStreams")
+                var mp4Url: String? = null
+                var bestHeight = -1
+                if (videoStreams != null) {
+                    for (el in videoStreams) {
+                        val obj = el.asJsonObject
+                        val videoOnly = obj.get("videoOnly")?.asBoolean ?: true
+                        if (videoOnly) continue
+                        val url = obj.get("url")?.asString?.takeIf { it.startsWith("http") } ?: continue
+                        val mime = obj.get("mimeType")?.asString?.lowercase().orEmpty()
+                        if (!mime.contains("mp4")) continue
+                        val quality = obj.get("quality")?.asString.orEmpty()
+                        val h = Regex("(\\d{3,4})p").find(quality)?.groupValues?.get(1)?.toIntOrNull() ?: 360
+                        if (h > bestHeight && h <= 1080) {
+                            bestHeight = h
+                            mp4Url = url
+                        }
+                    }
+                }
+                (mp4Url ?: hls)?.let { DirectTrailerStream(url = it) }
+            }.getOrNull()
+            if (direct != null) {
+                AppLogger.trailer("Piped mirror resolved direct stream for ytId=$cleanId")
+                return direct
+            }
+        }
+        return null
     }
 
     private fun buildQuery(title: String, year: String?, seasonNumber: Int?): String {
@@ -550,13 +783,19 @@ object YouTubioClient {
         }
     }
 
+    private fun collapseDottedAcronyms(text: String): String {
+        return text.lowercase().replace(Regex("\\b(?:[a-z0-9]\\.){1,5}[a-z0-9]\\b")) { m ->
+            m.value.replace(".", "")
+        }
+    }
+
     internal fun pickBestTrailerMatch(
         metas: List<YouTubioMetaItem>,
         title: String,
         year: String?,
         isSeriesSeasonQuery: Boolean = false,
     ): YouTubioMetaItem? {
-        val rawTokens = title.lowercase()
+        val rawTokens = collapseDottedAcronyms(title)
             .replace(Regex("[^a-z0-9 ]"), " ")
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
@@ -598,18 +837,13 @@ object YouTubioClient {
             if (rawName.isBlank()) return@filter false
             val name = rawName.lowercase()
 
-            // Skip anything matching negative keywords
             if (negativeKeywords.any { neg -> name.contains(neg) }) return@filter false
-
-            // Skip if duration > 6 minutes (360 seconds) indicated in description or title
             if (hasDurationOverSixMinutes(name, item.description.orEmpty())) return@filter false
 
-            // Must contain trailer or teaser
             val hasTrailerWord = name.contains("trailer") || name.contains("teaser")
             if (!hasTrailerWord) return@filter false
 
-            // Strict whole-word title token match (prevents unrelated videos like a woman in a diner)
-            val candTokens = name
+            val candTokens = collapseDottedAcronyms(name)
                 .replace(Regex("[^a-z0-9 ]"), " ")
                 .split(Regex("\\s+"))
                 .filter { it.isNotBlank() }
@@ -622,14 +856,13 @@ object YouTubioClient {
             }
             if (matchedDistinctive < requiredMatches) return@filter false
 
-            // Also verify contiguous phrase containment for single-word short titles or ambiguous words
             if (distinctiveTokens.size == 1 && rawTokens.size == 1) {
                 val single = distinctiveTokens.first()
-                if (!Regex("\\b${Regex.escape(single)}\\b").containsMatchIn(name)) return@filter false
+                if (!Regex("\\b${Regex.escape(single)}\\b").containsMatchIn(collapseDottedAcronyms(name))) {
+                    return@filter false
+                }
             }
 
-            // If target year is known and candidate title specifies a release year, enforce year proximity
-            // Classic/ongoing series (e.g. The Simpsons 1989 -> Season 36 2024) legitimately have newer season trailers.
             if (targetYearInt != null) {
                 val candYears = yearRegex.findAll(name).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
                 if (candYears.isNotEmpty()) {
@@ -640,7 +873,7 @@ object YouTubioClient {
                     } else {
                         targetYearInt + 2
                     }
-                    val minAllowedYear = targetYearInt - 1
+                    val minAllowedYear = targetYearInt - 2
                     val yearOk = candYears.any { y -> y in minAllowedYear..maxAllowedYear }
                     if (!yearOk) return@filter false
                 }
@@ -649,10 +882,8 @@ object YouTubioClient {
             true
         }
 
-        // Strict guarantee: NEVER fall back to an unrelated video when candidates is empty
         if (candidates.isEmpty()) return null
 
-        // Score candidates: prefer "official trailer", matching year, trailer over teaser
         return candidates.maxByOrNull { item ->
             val name = item.name?.lowercase() ?: ""
             var score = 0
@@ -668,7 +899,6 @@ object YouTubioClient {
 
     private fun hasDurationOverSixMinutes(name: String, desc: String): Boolean {
         val text = "$name $desc".lowercase()
-        // Check for (06:xx, 07:xx, 10:xx, etc.) or "7 minutes" or "10 mins"
         val minRegex = Regex("([6-9]|\\d{2,})\\s*(?:min|minute|m\\b)")
         val timeRegex = Regex("\\b0?([6-9]|\\d{2}):\\d{2}\\b")
         return minRegex.containsMatchIn(text) || timeRegex.containsMatchIn(text)

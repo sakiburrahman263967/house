@@ -339,6 +339,12 @@ fun DetailScreen(
     val seasonsItemIndex = trailerSectionItemIndex +
         (if (!isAzNudeItem && state.isTrailerSectionOpen) 1 else 0)
 
+    LaunchedEffect(state.isTrailerSectionOpen) {
+        if (state.isTrailerSectionOpen && !isAzNudeItem) {
+            listState.animateScrollToItem(trailerSectionItemIndex)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Marble top-area backdrop behind the hero/header (fades to Black below).
         com.sakib.mymoviehouse.ui.theme.MarbleBackground(
@@ -967,8 +973,13 @@ fun DetailScreen(
                                     .background(Color(0xFF050505)),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                val trailerDirectUrl = state.trailerDirectUrl
+                                val hasTrailerSource = !state.trailerYtId.isNullOrBlank() || !trailerDirectUrl.isNullOrBlank()
+                                val usingMpvSurface = !trailerDirectUrl.isNullOrBlank() &&
+                                    (trailerDirectUrl.contains(".m3u8", ignoreCase = true) ||
+                                        trailerDirectUrl.contains("/hls", ignoreCase = true))
                                 val cardBackdrop = meta?.bestBackdrop
-                                if (!cardBackdrop.isNullOrBlank()) {
+                                if (!cardBackdrop.isNullOrBlank() && (!hasTrailerSource || state.hasTrailerEnded || state.isTrailerLoading || !usingMpvSurface)) {
                                     val trailerBackdropReq = remember(context, cardBackdrop) {
                                         ImageRequest.Builder(context)
                                             .data(cardBackdrop)
@@ -988,7 +999,6 @@ fun DetailScreen(
                                     )
                                 }
 
-                                val hasTrailerSource = !state.trailerYtId.isNullOrBlank() || !state.trailerDirectUrl.isNullOrBlank()
                                 if (hasTrailerSource && !state.hasTrailerEnded) {
                                     androidx.compose.runtime.key(state.trailerReloadNonce) {
                                         YouTubeTrailerBackdrop(
@@ -999,6 +1009,7 @@ fun DetailScreen(
                                             onEnded = { viewModel.onTrailerEnded() },
                                             onFailed = { viewModel.onTrailerError() },
                                             modifier = Modifier.fillMaxSize(),
+                                            directHeaders = state.trailerDirectHeaders,
                                             onStatusUpdate = { status -> viewModel.onTrailerStatusUpdate(status) },
                                             onErrorCode = { code, reason -> viewModel.onTrailerErrorCode(code, reason) },
                                         )

@@ -167,16 +167,25 @@ object FileDoctor {
                 val boxes = mp4Override ?: scanMp4Boxes(head, tail, size)
                 details += boxes.boxes.map { "${it.type}: offset=${it.offset} size=${it.size}" }
                 if (boxes.fragmented) details += "fragmented MP4 (moof) - playable"
+                if (boxes.sparseZeroed) {
+                    problems += FileProblem("Corrupted download (zeroed video data) • Tap Retry to re-download", blocking = true)
+                }
                 if (!boxes.hasMoov && !boxes.fragmented) {
                     problems += FileProblem("moov missing (video index missing)", blocking = true)
                 }
-                if (!boxes.hasMdat) problems += FileProblem("mdat missing (video data missing)", blocking = true)
-                structurallyComplete = (boxes.hasMoov || boxes.fragmented) && boxes.hasMdat && !boxes.mdatShort
+                if (!boxes.hasMdat) {
+                    if (!boxes.sparseZeroed && boxes.nonZeroMediaData && (boxes.hasMoov || boxes.fragmented)) {
+                        problems += FileProblem("mdat atom header not aligned (playback may still work)", blocking = false)
+                    } else {
+                        problems += FileProblem("mdat missing (video data missing)", blocking = true)
+                    }
+                }
+                val mdatEffective = boxes.hasMdat || (!boxes.sparseZeroed && boxes.nonZeroMediaData)
+                structurallyComplete = !boxes.sparseZeroed && (boxes.hasMoov || boxes.fragmented) && mdatEffective && !boxes.mdatShort
                 if (boxes.mdatShort) {
                     inferredPartial = true
                     problems += FileProblem("mdat shorter than declared")
                 }
-                if (boxes.hasMdat && (boxes.hasMoov || boxes.fragmented)) structurallyComplete = !boxes.mdatShort
                 if (boxes.moovAfterMdat && boxes.mdatShort) {
                     problems += FileProblem("moov after mdat but file truncated")
                 }
@@ -218,20 +227,34 @@ object FileDoctor {
     }
 
     private data class Mp4Box(val type: String, val offset: Long, val size: Long)
-    private data class Mp4Scan(val boxes: List<Mp4Box>, val hasMoov: Boolean, val hasMdat: Boolean, val fragmented: Boolean, val mdatShort: Boolean, val moovAfterMdat: Boolean)
+    private data class Mp4Scan(
+        val boxes: List<Mp4Box>,
+        val hasMoov: Boolean,
+        val hasMdat: Boolean,
+        val fragmented: Boolean,
+        val mdatShort: Boolean,
+        val moovAfterMdat: Boolean,
+        val sparseZeroed: Boolean = false,
+        val nonZeroMediaData: Boolean = false,
+    )
 
     private fun scanMp4File(file: File): Mp4Scan {
         val boxes = mutableListOf<Mp4Box>()
         var mdatOffset = -1L
         var moovOffset = -1L
+        var afterMoovOffset = -1L
         var mdatShort = false
         var hasMoof = false
+        var sparseZeroed = false
+        var nonZeroMediaData = false
+        val detailTypes = setOf("ftyp", "moov", "mdat", "moof", "free", "meta", "udta", "sidx")
+
         RandomAccessFile(file, "r").use { raf ->
             val actualSize = raf.length()
             var offset = 0L
             val headerBuf = ByteArray(16)
             var boxCount = 0
-            while (offset + 8L <= actualSize && boxCount < 512) {
+            while (offset + 8L <= actualSize && boxCount < 1024) {
                 boxCount++
                 raf.seek(offset)
                 val readHeader = raf.read(headerBuf, 0, minOf(16L, actualSize - offset).toInt())
@@ -245,22 +268,47 @@ object FileDoctor {
                     boxSize = uint64(headerBuf, 8)
                     header = 16L
                 } else if (shortSize == 0L) {
+                    if (type !in detailTypes && offset < actualSize / 2L) break
                     boxSize = actualSize - offset
                 }
                 if (boxSize < header || offset + boxSize > actualSize) {
-                    if (type == "mdat") mdatShort = true
-                    if (type in setOf("ftyp", "moov", "mdat", "moof", "free", "meta", "udta")) {
+                    if (type == "mdat") {
+                        mdatShort = true
+                        if (mdatOffset < 0L) mdatOffset = offset
+                    }
+                    if (type in detailTypes) {
                         boxes += Mp4Box(type, offset, boxSize)
                     }
                     break
                 }
-                if (type in setOf("ftyp", "moov", "mdat", "moof", "free", "meta", "udta")) {
+                if (type in detailTypes) {
                     boxes += Mp4Box(type, offset, boxSize)
                 }
                 if (type == "mdat" && mdatOffset < 0L) mdatOffset = offset
-                if (type == "moov" && moovOffset < 0L) moovOffset = offset
+                if (type == "moov" && moovOffset < 0L) {
+                    moovOffset = offset
+                    afterMoovOffset = offset + boxSize
+                }
                 if (type == "moof") hasMoof = true
                 offset += boxSize
+            }
+
+            if ((moovOffset < 0L && !hasMoof) || mdatOffset < 0L) {
+                val resynced = resyncMp4Atoms(raf, actualSize, offset)
+                resynced.forEach { box ->
+                    if (boxes.none { it.type == box.type && it.offset == box.offset }) {
+                        boxes += box
+                    }
+                    if (box.type == "mdat" && mdatOffset < 0L) mdatOffset = box.offset
+                    if (box.type == "moov" && moovOffset < 0L) moovOffset = box.offset
+                    if (box.type == "moof") hasMoof = true
+                }
+            }
+
+            if (actualSize >= 512L * 1024L) {
+                val density = probeMediaPayloadDensity(raf, actualSize, afterMoovOffset)
+                sparseZeroed = density.first
+                nonZeroMediaData = density.second
             }
         }
         return Mp4Scan(
@@ -270,7 +318,90 @@ object FileDoctor {
             fragmented = hasMoof,
             mdatShort = mdatShort,
             moovAfterMdat = moovOffset > mdatOffset && mdatOffset >= 0L,
+            sparseZeroed = sparseZeroed,
+            nonZeroMediaData = nonZeroMediaData,
         )
+    }
+
+    private fun resyncMp4Atoms(raf: RandomAccessFile, actualSize: Long, stopOffset: Long): List<Mp4Box> {
+        val found = mutableListOf<Mp4Box>()
+        val windows = buildList {
+            if (stopOffset in 0L until actualSize) {
+                add(stopOffset to minOf(actualSize, stopOffset + 2L * 1024L * 1024L))
+            }
+            if (actualSize > 4L * 1024L * 1024L) {
+                val midStart = (actualSize / 2L - 256L * 1024L).coerceAtLeast(0L)
+                add(midStart to minOf(actualSize, midStart + 512L * 1024L))
+            }
+            val tailStart = (actualSize - 2L * 1024L * 1024L).coerceAtLeast(0L)
+            add(tailStart to actualSize)
+        }
+        val targets = listOf("mdat", "moov", "moof").map { it to it.toByteArray(Charsets.US_ASCII) }
+        val buf = ByteArray(256 * 1024)
+        for ((wStart, wEnd) in windows) {
+            if (wEnd - wStart < 8L) continue
+            var pos = wStart
+            while (pos < wEnd) {
+                val toRead = minOf(buf.size.toLong(), wEnd - pos).toInt()
+                raf.seek(pos)
+                val read = raf.read(buf, 0, toRead)
+                if (read < 8) break
+                for ((name, sig) in targets) {
+                    if (found.any { it.type == name }) continue
+                    val idx = indexOf(buf, sig, limit = read)
+                    if (idx >= 4) {
+                        val hitOffset = pos + idx - 4L
+                        val declared = uint32(buf, idx - 4)
+                        val plausible = when (name) {
+                            "mdat" -> declared == 0L || declared == 1L || (declared >= 8L && hitOffset + 16L <= actualSize)
+                            else -> declared in 8L..(64L * 1024L * 1024L) && hitOffset + declared <= actualSize
+                        }
+                        if (plausible) {
+                            val effectiveSize = if (declared == 0L) actualSize - hitOffset else declared
+                            found += Mp4Box(name, hitOffset, effectiveSize)
+                        }
+                    }
+                }
+                if (found.any { it.type == "mdat" } && (found.any { it.type == "moov" } || found.any { it.type == "moof" })) {
+                    return found
+                }
+                pos += (read - 16).coerceAtLeast(1)
+            }
+        }
+        return found
+    }
+
+    private fun probeMediaPayloadDensity(
+        raf: RandomAccessFile,
+        actualSize: Long,
+        afterMoovOffset: Long,
+    ): Pair<Boolean, Boolean> {
+        val windowSize = 4096
+        val buf = ByteArray(windowSize)
+        fun isWindowAllZero(offset: Long): Boolean {
+            if (offset < 0L || offset + windowSize > actualSize) return false
+            raf.seek(offset)
+            val read = raf.read(buf, 0, windowSize)
+            if (read <= 0) return false
+            for (i in 0 until read) {
+                if (buf[i].toInt() != 0) return false
+            }
+            return true
+        }
+
+        val sampleCount = 12
+        var zeroWindows = 0
+        for (i in 0 until sampleCount) {
+            val pct = (i + 1).toDouble() / (sampleCount + 1)
+            val off = (actualSize * pct).toLong().coerceIn(0L, actualSize - windowSize)
+            if (isWindowAllZero(off)) zeroWindows++
+        }
+        val afterMoovZeroed = if (afterMoovOffset in 1L..(actualSize - windowSize)) {
+            isWindowAllZero(afterMoovOffset)
+        } else false
+        val sparseZeroed = zeroWindows >= 3 || (afterMoovZeroed && zeroWindows >= 2)
+        val nonZeroMediaData = !sparseZeroed && zeroWindows == 0
+        return sparseZeroed to nonZeroMediaData
     }
 
     private fun scanMp4Boxes(head: ByteArray, tail: ByteArray, actualSize: Long): Mp4Scan {
@@ -437,9 +568,10 @@ object FileDoctor {
 
     private fun findTypeInTail(bytes: ByteArray, type: String): Int = indexOf(bytes, type.toByteArray(Charsets.US_ASCII))
 
-    private fun indexOf(bytes: ByteArray, pattern: ByteArray): Int {
-        if (pattern.isEmpty() || bytes.size < pattern.size) return -1
-        for (start in 0..bytes.size - pattern.size) {
+    private fun indexOf(bytes: ByteArray, pattern: ByteArray, limit: Int = bytes.size): Int {
+        val effectiveLen = minOf(limit, bytes.size)
+        if (pattern.isEmpty() || effectiveLen < pattern.size) return -1
+        for (start in 0..effectiveLen - pattern.size) {
             var match = true
             for (i in pattern.indices) if (bytes[start + i] != pattern[i]) { match = false; break }
             if (match) return start

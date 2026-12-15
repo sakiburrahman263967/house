@@ -206,12 +206,17 @@ class SegmentDownloader(
             val partFile = File(item.partFilePath)
             targetFile.parentFile?.mkdirs()
 
-            // If a SAF move failed previously, the staged targetFile already has the full bytes -> jump straight to move!
-            if (onFinalizeStage != null && targetFile.exists() && targetFile.length() > 0L &&
+            val latestItem = runCatching { downloadDao.getDownloadById(item.id) }.getOrNull() ?: item
+            // Only resume straight to finalize if the file already passed media validation (e.g., resuming a failed SAF move).
+            if (onFinalizeStage != null && latestItem.mediaValidated && targetFile.exists() && targetFile.length() > 0L &&
                 (item.totalBytes <= 0L || targetFile.length() == item.totalBytes)
             ) {
-                AppLogger.dl("resuming SAF finalize from existing staging file id=${item.id} size=${targetFile.length()}")
-                return@withContext onFinalizeStage.invoke(item, targetFile, targetFile.length())
+                AppLogger.dl("resuming SAF finalize from existing validated staging file id=${item.id} size=${targetFile.length()}")
+                return@withContext onFinalizeStage.invoke(latestItem, targetFile, targetFile.length())
+            }
+            if (!latestItem.mediaValidated && targetFile.exists() && !partFile.exists()) {
+                AppLogger.dlWarn("removing unvalidated targetFile before re-download id=${item.id} file=${targetFile.name}")
+                runCatching { targetFile.delete() }
             }
 
             // Verify entity consistency on resume (ETag / Last-Modified / Content-Length mismatch resets stale segments)
@@ -303,6 +308,7 @@ class SegmentDownloader(
 
             // 4. Segmented multi-connection downloading with work-stealing inside coroutineScope
             val segmentsLock = Mutex()
+            val activeSegmentIndices = mutableSetOf<Int>()
             val mutableSegments = dbSegments.map {
                 DownloadSegment(
                     segmentIndex = it.segmentIndex,
@@ -371,55 +377,66 @@ class SegmentDownloader(
                         while (isActive && !isPaused.get() && !isCancelled.get() && !rangeIgnoredByServer.get() && !fatalHtmlError.get()) {
                             var targetSegment: DownloadSegment? = null
                             segmentsLock.withLock {
-                                targetSegment = mutableSegments.firstOrNull { !it.isCompleted && it.startByte <= it.endByte }
+                                targetSegment = mutableSegments.firstOrNull { seg ->
+                                    seg.segmentIndex !in activeSegmentIndices &&
+                                        synchronized(seg) { !seg.isCompleted && seg.startByte <= seg.endByte }
+                                }
                                 if (targetSegment == null) {
                                     val stolen = DownloadEngine.workStealingSplit(mutableSegments)
                                     if (stolen != null) {
                                         targetSegment = stolen
                                         val updatedEntities = mutableSegments.map { seg ->
-                                            val origStart = (seg.startByte - seg.downloadedBytes).coerceAtLeast(0L)
-                                            DownloadSegmentEntity(
-                                                downloadId = item.id,
-                                                segmentIndex = seg.segmentIndex,
-                                                startByte = origStart,
-                                                endByte = seg.endByte,
-                                                currentDownloadedBytes = seg.downloadedBytes,
-                                                isCompleted = seg.isCompleted,
-                                            )
+                                            synchronized(seg) {
+                                                val origStart = (seg.startByte - seg.downloadedBytes).coerceAtLeast(0L)
+                                                DownloadSegmentEntity(
+                                                    downloadId = item.id,
+                                                    segmentIndex = seg.segmentIndex,
+                                                    startByte = origStart,
+                                                    endByte = seg.endByte,
+                                                    currentDownloadedBytes = seg.downloadedBytes,
+                                                    isCompleted = seg.isCompleted,
+                                                )
+                                            }
                                         }
                                         downloadDao.replaceSegments(item.id, updatedEntities)
                                         dbSegments = downloadDao.getSegmentsForDownload(item.id)
-                                        AppLogger.dl("worker=$workerIdx work-steal seg=${stolen.segmentIndex} range=${stolen.startByte}-${stolen.endByte}")
+                                        val (stolenStart, stolenEnd) = synchronized(stolen) { stolen.startByte to stolen.endByte }
+                                        AppLogger.dl("worker=$workerIdx work-steal seg=${stolen.segmentIndex} range=$stolenStart-$stolenEnd")
                                     }
                                 }
+                                targetSegment?.let { activeSegmentIndices.add(it.segmentIndex) }
                             }
 
                             val seg = targetSegment ?: break
-                            val success = downloadSegmentWithRetry(
-                                urlProvider = { currentUrl },
-                                headersProvider = { headersSnapshot() },
-                                segment = seg,
-                                partFile = partFile,
-                                etag = probe.etag,
-                                lastModified = probe.lastModified,
-                                totalDownloaded = totalDownloaded,
-                                bytesSinceLastTick = bytesSinceLastTick,
-                                wifiBytesSinceTick = wifiBytesSinceTick,
-                                cellBytesSinceTick = cellBytesSinceTick,
-                                lastFailureReason = lastFailureReason,
-                                rangeIgnoredByServer = rangeIgnoredByServer,
-                                fatalHtmlError = fatalHtmlError,
-                                workerIndex = workerIdx,
-                                defaultClient = activeOkHttp,
-                                boundClients = boundClients,
-                                userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
-                                maxRetries = effectiveRetries,
-                                stallTimeoutMs = effectiveStallMs,
-                                rateLimiter = rateLimiter,
-                                on401or403 = {
-                                    tryReResolve("segment_http")
-                                },
-                            )
+                            val success = try {
+                                downloadSegmentWithRetry(
+                                    urlProvider = { currentUrl },
+                                    headersProvider = { headersSnapshot() },
+                                    segment = seg,
+                                    partFile = partFile,
+                                    etag = probe.etag,
+                                    lastModified = probe.lastModified,
+                                    totalDownloaded = totalDownloaded,
+                                    bytesSinceLastTick = bytesSinceLastTick,
+                                    wifiBytesSinceTick = wifiBytesSinceTick,
+                                    cellBytesSinceTick = cellBytesSinceTick,
+                                    lastFailureReason = lastFailureReason,
+                                    rangeIgnoredByServer = rangeIgnoredByServer,
+                                    fatalHtmlError = fatalHtmlError,
+                                    workerIndex = workerIdx,
+                                    defaultClient = activeOkHttp,
+                                    boundClients = boundClients,
+                                    userMarkedWifiHostsProvider = userMarkedWifiHostsProvider,
+                                    maxRetries = effectiveRetries,
+                                    stallTimeoutMs = effectiveStallMs,
+                                    rateLimiter = rateLimiter,
+                                    on401or403 = {
+                                        tryReResolve("segment_http")
+                                    },
+                                )
+                            } finally {
+                                segmentsLock.withLock { activeSegmentIndices.remove(seg.segmentIndex) }
+                            }
 
                             if (!success) {
                                 break
@@ -446,10 +463,10 @@ class SegmentDownloader(
             }
 
             // 5. Targeted missing-bytes recovery before falling back (never wipe complete/near-complete files)
-            var allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+            var allDone = mutableSegments.all { seg -> synchronized(seg) { seg.isCompleted || seg.startByte > seg.endByte } }
             if (!allDone && !fatalHtmlError.get() && !rangeIgnoredByServer.get() && !isPaused.get() && !isCancelled.get()) {
-                val incompleteSegs = mutableSegments.filter { !it.isCompleted && it.startByte <= it.endByte }
-                val missingCount = incompleteSegs.sumOf { (it.endByte - it.startByte + 1L).coerceAtLeast(0L) }
+                val incompleteSegs = mutableSegments.filter { seg -> synchronized(seg) { !seg.isCompleted && seg.startByte <= seg.endByte } }
+                val missingCount = incompleteSegs.sumOf { seg -> synchronized(seg) { (seg.endByte - seg.startByte + 1L).coerceAtLeast(0L) } }
                 AppLogger.dlWarn("recovering ${incompleteSegs.size} incomplete segment(s) ($missingCount missing bytes) id=${item.id}")
                 for (seg in incompleteSegs) {
                     if (isPaused.get() || isCancelled.get() || rangeIgnoredByServer.get() || fatalHtmlError.get()) break
@@ -478,7 +495,7 @@ class SegmentDownloader(
                     )
                 }
                 flushProgress(emitCallback = true)
-                allDone = mutableSegments.all { it.isCompleted || it.startByte > it.endByte }
+                allDone = mutableSegments.all { seg -> synchronized(seg) { seg.isCompleted || seg.startByte > seg.endByte } }
             }
 
             if (allDone && totalSize > 0 && partFile.length() in 1L until totalSize && !isPaused.get() && !isCancelled.get()) {
@@ -717,7 +734,7 @@ class SegmentDownloader(
 
         while (
             retry < maxRetries &&
-            segment.startByte <= segment.endByte &&
+            synchronized(segment) { !segment.isCompleted && segment.startByte <= segment.endByte } &&
             !isPaused.get() &&
             !isCancelled.get() &&
             !rangeIgnoredByServer.get() &&
@@ -782,8 +799,13 @@ class SegmentDownloader(
                     continue
                 }
 
-                if (code == 200 && segment.startByte > 0L) {
-                    lastFailureReason.set("Server ignored Range header (HTTP 200 on offset ${segment.startByte})")
+                val respRangeStart = parseContentRangeStart(response.header("Content-Range"))
+                if ((code == 200 && reqStart > 0L) ||
+                    (code == 206 && reqStart > 0L && respRangeStart != null && respRangeStart != reqStart)
+                ) {
+                    lastFailureReason.set(
+                        "Server ignored Range header (HTTP $code on offset $reqStart vs ${respRangeStart ?: 0})"
+                    )
                     if (transportType == NetworkBinder.TRANSPORT_CELLULAR && hasWifiFallback) {
                         NetworkBinder.markHostCellularFailed(currentUrl)
                         retry++
@@ -832,11 +854,11 @@ class SegmentDownloader(
 
                 body.byteStream().use { stream ->
                     RandomAccessFile(partFile, "rw").use { raf ->
-                        raf.seek(segment.startByte)
+                        raf.seek(reqStart)
                         val buffer = ByteArray(64 * 1024)
                         var bytesRead: Int
                         var lastByteTime = System.currentTimeMillis()
-                        var checkedHeadBytes = segment.startByte > 0L
+                        var checkedHeadBytes = reqStart > 0L
 
                         while (stream.read(buffer).also { bytesRead = it } != -1) {
                             if (isPaused.get() || isCancelled.get() || rangeIgnoredByServer.get()) break
@@ -905,8 +927,13 @@ class SegmentDownloader(
                 }
                 response.close()
 
-                if (segment.startByte > segment.endByte) {
-                    segment.isCompleted = true
+                val completedNow = synchronized(segment) {
+                    if (segment.startByte > segment.endByte) {
+                        segment.isCompleted = true
+                        true
+                    } else false
+                }
+                if (completedNow) {
                     return true
                 }
                 // Stream ended cleanly before reaching endByte -> retry ONLY remainder (segment.startByte..segment.endByte)
@@ -921,7 +948,13 @@ class SegmentDownloader(
                 delay((400L shl retry.coerceAtMost(4)) + Random.nextLong(50, 200))
             }
         }
-        return segment.isCompleted
+        return synchronized(segment) { segment.isCompleted }
+    }
+
+    private fun parseContentRangeStart(contentRange: String?): Long? {
+        if (contentRange.isNullOrBlank()) return null
+        val match = Regex("bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE).find(contentRange) ?: return null
+        return match.groupValues.getOrNull(1)?.toLongOrNull()
     }
 
     private suspend fun downloadSingleConnection(
