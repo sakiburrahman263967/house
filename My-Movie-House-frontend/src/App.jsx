@@ -4,6 +4,7 @@ import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
 import Home from './pages/Home.jsx';
 import AndroidAppPreview from './android-preview/AndroidAppPreview.jsx';
+import { ThemeProvider } from './context/ThemeContext.jsx';
 
 const Search   = lazy(() => import('./pages/Search.jsx'));
 const Detail   = lazy(() => import('./pages/Detail.jsx'));
@@ -76,15 +77,29 @@ function SplashScreen({ visible }) {
         pointerEvents: visible ? 'all' : 'none',
       }}
     >
-      <div style={{ marginBottom: 28, textAlign: 'center' }}>
+      <div style={{ marginBottom: 20, textAlign: 'center' }}>
         <div style={{
-          fontSize: 28,
+          width: 64,
+          height: 64,
+          margin: '0 auto 12px auto',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+          <img
+            src="https://media.giphy.com/media/3o7aCSPqXE5C6T8tBY/giphy.gif"
+            alt="Mr Naughty Browser"
+            style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 12 }}
+          />
+        </div>
+        <div style={{
+          fontSize: 24,
           fontWeight: 900,
           letterSpacing: '-0.5px',
           color: '#fff',
           lineHeight: 1.1,
         }}>
-          My-Movie-House
+          Mr Naughty Browser
         </div>
         <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginTop: 4 }}>
           by Sakibur Rahman
@@ -167,20 +182,23 @@ export default function App() {
 
   if (viewMode === 'app') {
     return (
-      <>
-        <SplashScreen visible={splashVisible} />
-        <ErrorBoundary>
-          <AndroidAppPreview onSwitchToWebsite={() => switchViewMode('web')} />
-        </ErrorBoundary>
-      </>
+      <ThemeProvider>
+        <>
+          <SplashScreen visible={splashVisible} />
+          <ErrorBoundary>
+            <AndroidAppPreview onSwitchToWebsite={() => switchViewMode('web')} />
+          </ErrorBoundary>
+        </>
+      </ThemeProvider>
     );
   }
 
   return (
-    <>
-      <SplashScreen visible={splashVisible} />
+    <ThemeProvider>
+      <>
+        <SplashScreen visible={splashVisible} />
 
-      <div className="relative min-h-screen text-white select-none selection:bg-blue-500/30">
+        <div className="relative min-h-screen text-white select-none selection:bg-blue-500/30">
         <div className="spatial-room" aria-hidden="true" />
 
         <div className="relative z-10 flex min-h-screen flex-col items-center justify-between p-2 sm:p-4 md:p-5 lg:p-6">
@@ -221,6 +239,7 @@ export default function App() {
           </div>
         </div>
       </div>
-    </>
+      </>
+    </ThemeProvider>
   );
 }

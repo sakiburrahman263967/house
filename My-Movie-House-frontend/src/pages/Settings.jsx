@@ -800,8 +800,8 @@ export default function Settings() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="rounded-full bg-blue-600/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-300 border border-blue-400/40">
-              My-Movie-House
-            </span>
+                          Mr Naughty Browser
+                        </span>
             <span className="chip rounded-full px-2 py-0.5 text-[10px] text-white/70 font-semibold">
               Engineered by Sakibur Rahman
             </span>

@@ -65,6 +65,26 @@ export default function MovieCard({ item, progressPercent }) {
         {title}
       </p>
       {item.releaseInfo && <p className="text-[11px] text-slate-400 font-medium">{item.releaseInfo}</p>}
+      {/* Download button - immediate response */}
+      <button
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const poster = item.poster;
+          if (!poster) return;
+          const a = document.createElement('a');
+          a.href = poster;
+          a.download = `${title || 'movie'}.jpg`;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }}
+        className="mt-2 w-full rounded-xl bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 px-3 py-1.5 text-[10px] font-bold text-emerald-300 hover:text-white transition-all group-hover:border-emerald-400"
+      >
+        <span>⬇ Download</span>
+      </button>
     </Link>
   );
 }

@@ -4,7 +4,7 @@ export default function Footer() {
       <div className="spatial-card mx-auto flex flex-col items-center justify-between gap-4 rounded-2xl p-5 text-xs text-slate-300 md:flex-row border border-white/10">
         <div className="flex flex-col items-center gap-1 sm:items-start">
           <div className="flex items-center gap-2">
-            <span className="font-extrabold text-white tracking-tight text-sm">My-Movie-House</span>
+            <span className="font-extrabold text-white tracking-tight text-sm">Mr Naughty Browser</span>
             <span className="rounded-full bg-blue-600/30 px-2 py-0.5 text-[10px] text-blue-300 font-bold border border-blue-400/30">
               Spatial UI v1.0
             </span>
@@ -22,7 +22,7 @@ export default function Footer() {
             </span>
           </div>
           <p className="text-[11px] text-slate-500">
-            © {new Date().getFullYear()} My-Movie-House. All rights reserved.
+            © {new Date().getFullYear()} Mr Naughty Browser. All rights reserved.
           </p>
         </div>
       </div>

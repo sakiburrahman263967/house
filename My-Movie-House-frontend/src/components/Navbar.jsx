@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { useTheme } from '../context/ThemeContext.jsx';
+import { Sun, Moon } from 'lucide-react';
 
 export default function Navbar() {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+  const { theme, toggleTheme } = useTheme();
 
   const submit = (event) => {
     event.preventDefault();
@@ -39,23 +42,41 @@ export default function Navbar() {
         <Link to="/" className="group flex shrink-0 items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 p-0.5 shadow-lg shadow-blue-600/30">
             <div className="grid h-full w-full place-items-center rounded-[14px] bg-[#0c101c]">
-              <svg className="h-5 w-5 text-blue-400 transition group-hover:scale-110" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v3h3V6H4zm5 0v3h6V6H9zm8 0v3h3V6h-3zM4 11v3h3v-3H4zm5 0v3h6v-3H9zm8 0v3h3v-3h-3zM4 16v2h3v-2H4zm5 0v2h6v-2H9zm8 0v2h3v-2h-3z"/>
-              </svg>
+              <img
+                src="https://media.giphy.com/media/3o7aCSPqXE5C6T8tBY/giphy.gif"
+                alt="Mr Naughty Browser"
+                className="h-6 w-6 rounded-[10px] object-cover animate-pulse group-hover:animate-none"
+              />
             </div>
           </div>
           <div className="flex flex-col">
             <span className="text-lg font-black tracking-tight text-white sm:text-xl">
               <span className="bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
-                My-Movie
+                Mr Naughty
               </span>
-              -House
+              Browser
             </span>
             <span className="text-[10px] font-semibold tracking-wide text-slate-400">
               by <strong className="font-bold text-blue-400">Sakibur Rahman</strong>
             </span>
           </div>
         </Link>
+
+        {/* Theme Toggle (Dark / White) */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={`Switch to ${theme === 'dark' ? 'White' : 'Dark'} theme`}
+          className="rounded-lg px-3 py-1.5 text-xs font-bold border transition-all flex items-center gap-2 shrink-0"
+          style={{
+            borderColor: theme === 'dark' ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)',
+            background: theme === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+            color: theme === 'dark' ? '#ffffff' : '#000000',
+          }}
+        >
+          {theme === 'dark' ? <Sun className="h-4 w-4 text-yellow-400" /> : <Moon className="h-4 w-4 text-indigo-600" />}
+          <span>{theme === 'dark' ? '🌙 Dark' : '☀️ White'}</span>
+        </button>
 
         {/* VisionOS Navigation Pills */}
         <nav className="hidden items-center gap-1.5 rounded-full bg-white/5 p-1 border border-white/10 backdrop-blur-md sm:flex">

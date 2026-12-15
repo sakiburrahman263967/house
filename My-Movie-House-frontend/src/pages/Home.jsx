@@ -45,6 +45,20 @@ export default function Home() {
   const [selectedSiteForSeeMore, setSelectedSiteForSeeMore] = useState(null);
   const [selectedSiteCategoryTab, setSelectedSiteCategoryTab] = useState('all');
 
+  // YouTube Premium state
+  const [ytSearch, setYtSearch] = useState('');
+  const [ytVideos, setYtVideos] = useState([]);
+  const [ytSyncToast, setYtSyncToast] = useState(null);
+
+  const filteredYtVideos = ytVideos.filter((v) =>
+    !ytSearch || v.title.toLowerCase().includes(ytSearch.toLowerCase()) || v.channel.toLowerCase().includes(ytSearch.toLowerCase())
+  );
+
+  const showYtSyncToast = (account) => {
+    setYtSyncToast(account);
+    setTimeout(() => setYtSyncToast(null), 4000);
+  };
+
   // See More Interactive Explorer State (Film1k, AzNude, etc.)
   const [explorerPage, setExplorerPage] = useState(1);
   const [explorerSearch, setExplorerSearch] = useState('');
@@ -341,6 +355,18 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-7xl pb-10">
+      {/* YouTube Sync Toast */}
+      {ytSyncToast && (
+        <div className="fixed top-4 right-4 z-50 rounded-xl bg-emerald-950/90 p-4 border border-emerald-500/40 shadow-2xl animate-fadeIn">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-xs font-bold text-emerald-200">YouTube Premium Synced</span>
+          </div>
+          <p className="mt-1 text-[10px] text-emerald-300/80">
+            Account: {ytSyncToast} — synced with Mr Naughty Browser
+          </p>
+        </div>
+      )}
       {/* Hero Section: VisionOS Spatial Auto-Slider with Drag-to-Slide Support */}
       {currentHero ? (
         <section
@@ -483,13 +509,13 @@ export default function Home() {
       ) : loading ? (
         <section className="spatial-card mb-8 flex min-h-[300px] flex-col items-center justify-center rounded-2xl p-6 border border-white/10">
           <div className="mb-2.5 h-7 w-7 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
-          <p className="text-xs font-medium text-white/70">Loading My-Movie-House...</p>
+          <p className="text-xs font-medium text-white/70">Loading Mr Naughty Browser...</p>
         </section>
       ) : (
         <section className="spatial-card mb-8 flex min-h-[260px] flex-col justify-center rounded-2xl p-6 sm:p-8 border border-white/15">
           <div className="flex items-center gap-2 mb-1.5">
             <span className="rounded-full bg-blue-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-blue-300 border border-blue-400/30">
-              My-Movie-House
+              Mr Naughty Browser
             </span>
             <span className="chip rounded-full px-2 py-0.5 text-[11px] text-white/70">
               by Sakibur Rahman
@@ -516,6 +542,127 @@ export default function Home() {
 
       {/* Streaming Platforms Category Shelf (TMDB Landscape & Animated Logos) */}
       <StreamingPlatforms />
+
+      {/* ─── YouTube Premium Section with Login Sync & Search ─── */}
+      <section className="mb-10 rounded-3xl border border-white/20 bg-gradient-to-br from-red-950/20 via-slate-900/40 to-red-950/40 shadow-2xl overflow-hidden">
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-red-600 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-red-600/50">
+                ▶
+              </div>
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                  YouTube Premium
+                </h2>
+                <p className="text-xs text-white/60">
+                  Full YouTube with Premium login sync & search
+                </p>
+              </div>
+            </div>
+
+            {/* YouTube Premium Login / Sync Button */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  const account = prompt('Enter your YouTube/Google account email to sync with Mr Naughty Browser:');
+                  if (account) {
+                    try { localStorage.setItem('mmh_yt_premium_account', account); } catch {}
+                    showYtSyncToast(account);
+                  }
+                }}
+                className="rounded-xl bg-white text-red-600 hover:bg-red-50 px-4 py-2 text-xs font-bold text-red-700 shadow-md transition-all flex items-center gap-2"
+              >
+                <span>🔐</span>
+                <span>Login & Sync</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Search Bar */}
+          <div className="relative mb-4">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 text-xs">🔍</span>
+            <input
+              type="text"
+              value={ytSearch}
+              onChange={(e) => setYtSearch(e.target.value)}
+              onSubmit={(e) => e.preventDefault()}
+              placeholder="Search YouTube videos, channels, playlists..."
+              className="w-full spatial-input rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm text-white placeholder-white/35"
+            />
+            {ytSearch && (
+              <button
+                onClick={() => setYtSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/50 hover:text-white text-xs"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* YouTube Content Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+            {filteredYtVideos.length === 0 ? (
+              <div className="py-16 text-center text-xs text-white/50">
+                <p>No YouTube videos found. Try searching or browse trending content below.</p>
+                <button
+                  onClick={() => {
+                    setYtSearch('');
+                    setYtVideos([
+                      { id: '1', title: 'Trending Music Video 2024', channel: 'Music Channel', views: '1.2M', thumbnail: 'https://images.unsplash.com/photo-1470225620787-dba8d8df983d?w=400&h=300&fit=crop' },
+                      { id: '2', title: 'Tech Review: Latest Smartphone', channel: 'Tech Guru', views: '850K', thumbnail: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=400&h=300&fit=crop' },
+                      { id: '3', title: 'Cooking Tutorial: Bengali Sweets', channel: 'Foodie BD', views: '420K', thumbnail: 'https://images.unsplash.com/photo-1556228578-0d85b5f0b969?w=400&h=300&fit=crop' },
+                      { id: '4', title: 'Travel Vlog: Cox\'s Bazar Beach', channel: 'Wanderlust', views: '2.1M', thumbnail: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&h=300&fit=crop' },
+                      { id: '5', title: 'Gaming Live Stream', channel: 'ProGamer', views: '3.5M', thumbnail: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=400&h=300&fit=crop' },
+                      { id: '6', title: 'Movie Trailer 2024', channel: 'Cinema HD', views: '5.8M', thumbnail: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&h=300&fit=crop' },
+                    ]);
+                  }}
+                  className="btn-spatial-blue mt-4 rounded-xl px-5 py-2 text-xs font-bold"
+                >
+                  Load Trending YouTube Videos
+                </button>
+              </div>
+            ) : (
+              filteredYtVideos.map((video) => (
+                <div
+                  key={video.id}
+                  className="group relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/10 bg-black/40 transition-all duration-300 hover:border-red-500/50 hover:scale-102 hover:shadow-xl"
+                >
+                  <img
+                    src={video.thumbnail}
+                    alt={video.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                  <div className="absolute left-2 top-2 flex items-center gap-1">
+                    <span className="chip rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase text-red-300">
+                      YouTube
+                    </span>
+                    <span className="rounded-md bg-amber-500/30 px-1 py-0.5 text-[8px] font-bold text-amber-300 border border-amber-400/40">
+                      ⚡ Premium
+                    </span>
+                  </div>
+                  <div className="absolute inset-0 grid place-items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="grid h-9 w-9 place-items-center rounded-full bg-red-600 text-white shadow-lg">
+                      ▶
+                    </div>
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 p-2">
+                    <p className="truncate text-xs font-bold text-white group-hover:text-red-300 transition-colors">
+                      {video.title}
+                    </p>
+                    <div className="flex items-center justify-between text-[10px] text-white/50 mt-0.5">
+                      <span>{video.channel}</span>
+                      <span>{video.views} views</span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* ─── Live TV Quick Bar ─── */}
       <section className="spatial-card mb-8 rounded-2xl p-4 sm:p-5 border border-red-500/25 bg-gradient-to-r from-red-950/20 via-slate-900/40 to-slate-950/40 shadow-lg">
