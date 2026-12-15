@@ -824,10 +824,10 @@ export default function VideoPlayer({
       stallTimerRef.current = setTimeout(() => {
         const v = videoRef.current;
         if (v && !v.paused && (v.currentTime === 0 || v.readyState < 2)) {
-          showOsd('⚠️ Playback stalled (8s without progress). Auto-switching server...');
+          showOsd('⚠️ Playback stalled (5s without progress). Auto-switching server...');
           handleVideoError();
         }
-      }, 8000);
+      }, 5000);
     }
 
     if (isHls && Hls.isSupported()) {
@@ -996,13 +996,13 @@ export default function VideoPlayer({
       video.addEventListener('timeupdate', onDirectTimeUpdate);
       video.addEventListener('error', onDirectError, { once: true });
 
-      // Wait 7s for canplay or playing event
+      // Wait 3s for canplay or playing event (faster fallback for unsupported formats)
       directPlayTimerRef.current = setTimeout(() => {
         if (!directPlaySuccessRef.current && (video.paused || video.currentTime === 0)) {
-          console.warn('[PLAYER] Direct play failed (reason): No playback within 7s timeout');
+          console.warn('[PLAYER] Direct play failed (reason): No playback within 3s timeout');
           requestHlsTranscode(streamUrl, 0);
         }
-      }, 7000);
+      }, 3000);
 
       // Proactively probe stream via server-side ffprobe for duration and audio tracks
       if (!streamUrl.includes('/transcode/hls/') && !streamUrl.includes('/api/transcode/hls/') && !streamUrl.includes('/api/transcode/stream')) {
@@ -1721,6 +1721,28 @@ export default function VideoPlayer({
     const potUrl = `potplayer://${encodeURIComponent(target)}`;
     window.location.href = potUrl;
     showOsd('Opening in Desktop PotPlayer...');
+  };
+
+  // Download video immediately when clicked
+  const handleDownloadVideo = () => {
+    const target = resolvedDirectUrl || directUrl || stream?.url || effectiveUrl;
+    if (!target) {
+      showOsd('❌ No stream URL to download');
+      return;
+    }
+    const fullUrl = target.startsWith('/') ? `${API_BASE}${target}` : target;
+    const fileName = `${title || 'video'}.mp4`;
+    showOsd('⬇️ Starting download...');
+    // Immediate response: trigger download right away
+    const a = document.createElement('a');
+    a.href = fullUrl;
+    a.download = fileName;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showOsd('⬇️ Download started immediately');
   };
 
   // Global drag listener to ensure seekbar drag never gets stuck
@@ -2700,6 +2722,15 @@ export default function VideoPlayer({
               className="hidden sm:grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/80 hover:bg-white/20 hover:text-white transition text-xs font-mono"
             >
               |▶
+            </button>
+
+            {/* Download Button (Immediate Response) */}
+            <button
+              onClick={handleDownloadVideo}
+              title="Download Video (Immediate)"
+              className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-md"
+            >
+              <span>⬇</span>
             </button>
 
             {/* Volume Control (Pure Native Sound) */}

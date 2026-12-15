@@ -2092,28 +2092,16 @@ fun VideoPlayerScreen(
 
                             Spacer(modifier = Modifier.width(12.dp))
 
-                            // Right 6 icon circles + 120 fps pill
+                            // Right icon circles + 120 fps pill
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PlayerGlassCircleButton(
-                                    icon = Icons.Filled.PhotoCamera,
-                                    contentDescription = "Screenshot",
-                                    tone = PlayerGlassTone.BOTTOM_FROST,
-                                ) { captureScreenshot() }
-
-                                PlayerGlassCircleButton(
                                     icon = Icons.Filled.ContentCut,
                                     contentDescription = "Crop",
                                     tone = PlayerGlassTone.BOTTOM_FROST,
                                 ) { overlayPopup = PlayerOverlayPopup.CROP }
-
-                                PlayerGlassCircleButton(
-                                    icon = Icons.Filled.ZoomIn,
-                                    contentDescription = "Zoom",
-                                    tone = PlayerGlassTone.BOTTOM_FROST,
-                                ) { overlayPopup = PlayerOverlayPopup.ZOOM }
 
                                 PlayerGlassCircleButton(
                                     icon = Icons.Filled.PictureInPictureAlt,

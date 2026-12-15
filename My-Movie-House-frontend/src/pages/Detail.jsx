@@ -360,7 +360,7 @@ export default function Detail() {
           <div className="spatial-card flex-1 rounded-3xl p-6 sm:p-8 border border-white/20 bg-[#121828]/85 backdrop-blur-2xl shadow-2xl">
             <div className="flex flex-wrap items-center gap-2 mb-2.5">
               <span className="rounded-full bg-blue-600/30 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-blue-300 border border-blue-400/40">
-                My-Movie-House
+                Mr Naughty Browser
               </span>
               {(meta.releaseInfo || meta.year) && (
                 <span className="chip rounded-full px-2.5 py-0.5 text-xs font-semibold text-white/80">
@@ -430,7 +430,13 @@ export default function Detail() {
                 }
               }
 
-              if (actors.length === 0) return null;
+              if (actors.length === 0) {
+                return (
+                  <div className="mt-5 rounded-xl bg-white/[0.02] border border-white/10 p-4 text-center">
+                    <p className="text-xs text-white/50">No cast information available for this title.</p>
+                  </div>
+                );
+              }
 
               return (
                 <div className="mt-5">
@@ -769,6 +775,30 @@ export default function Detail() {
                 <span>▶</span> Stream Now {activeEpisode ? `(S${activeEpisode.season}E${activeEpisode.episode})` : ''}
               </button>
               <button
+                onClick={() => {
+                  if (!selectedStream && availableStreams.length > 0) {
+                    setSelectedStream(availableStreams[0]);
+                  }
+                  const target = selectedStream?.url;
+                  if (!target) {
+                    alert('No stream selected to download');
+                    return;
+                  }
+                  const fullUrl = target.startsWith('/') ? `${import.meta.env.VITE_API_BASE_URL || ''}${target}` : target;
+                  const a = document.createElement('a');
+                  a.href = fullUrl;
+                  a.download = `${title || 'video'}.mp4`;
+                  a.target = '_blank';
+                  a.rel = 'noopener noreferrer';
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                }}
+                className="btn-glass flex items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm font-bold text-emerald-300 hover:text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/10"
+              >
+                <span>⬇</span> Download
+              </button>
+              <button
                 onClick={toggleLibrary}
                 className="btn-glass flex items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm font-bold text-white/90"
               >
@@ -778,7 +808,7 @@ export default function Detail() {
 
             <div className="mt-6 pt-3.5 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
               <span className="font-medium">Curated by Sakibur Rahman</span>
-              <span>My-Movie-House HD Player</span>
+              <span>Mr Naughty Browser HD Player</span>
             </div>
           </div>
         </div>

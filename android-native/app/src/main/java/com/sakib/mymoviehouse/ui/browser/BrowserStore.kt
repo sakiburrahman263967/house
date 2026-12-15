@@ -122,7 +122,7 @@ object BrowserStore {
 
     private val defaultBookmarks = listOf(
         BrowserBookmark("bm_google", "Google", "https://www.google.com"),
-        BrowserBookmark("bm_youtube", "YouTube", "https://m.youtube.com"),
+        BrowserBookmark("bm_youtube", "YouTube", "https://www.youtube.com"),
         BrowserBookmark("bm_stremio", "Stremio Addons", "https://stremio-addons.net"),
         BrowserBookmark("bm_archive", "Internet Archive", "https://archive.org"),
         BrowserBookmark("bm_github", "GitHub", "https://github.com"),
