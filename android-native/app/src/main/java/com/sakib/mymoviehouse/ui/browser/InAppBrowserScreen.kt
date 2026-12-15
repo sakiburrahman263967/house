@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -190,6 +191,7 @@ fun InAppBrowserScreen(
     onPlayMedia: (url: String, title: String, headers: Map<String, String>, preferMpv: Boolean) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenAddons: () -> Unit,
+    onOpenAppHome: () -> Unit = onBack,
 ) {
     val context = LocalContext.current
     remember(context) {
@@ -346,6 +348,14 @@ fun InAppBrowserScreen(
             ws.javaScriptCanOpenWindowsAutomatically = !s.popupGuardEnabled
             ws.userAgentString = BrowserStore.resolveUserAgent(s, tab.isDesktopMode, defaultWebViewUa)
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ws.isAlgorithmicDarkeningAllowed = s.forceDarkMode
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                ws.forceDark = if (s.forceDarkMode) WebSettings.FORCE_DARK_ON else WebSettings.FORCE_DARK_OFF
+            }
+            wv.setBackgroundColor(if (s.forceDarkMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(wv, true)
@@ -440,7 +450,7 @@ fun InAppBrowserScreen(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(if (latestSettings.forceDarkMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
         }
         applyWebSettingsTo(wv, tab, latestSettings)
 
@@ -517,8 +527,10 @@ fun InAppBrowserScreen(
                 val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
 
                 if (scheme == "http" || scheme == "https") {
-                    if (latestSettings.popupGuardEnabled &&
-                        BrowserAdBlocker.isAdHost(uri.host)
+                    val pageHost = tabUrlMap[tab.id]?.takeIf { it != ABOUT_HOME }
+                        ?.let { runCatching { Uri.parse(it).host }.getOrNull() }
+                    if ((latestSettings.popupGuardEnabled || latestSettings.adBlockEnabled) &&
+                        BrowserAdBlocker.shouldBlockNavigation(reqUrl, pageHost, latestSettings.customAdBlockRules)
                     ) {
                         updateTab(tab.id) { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
                         return true
@@ -587,6 +599,7 @@ fun InAppBrowserScreen(
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val targetUrl = url ?: return
+                tabUrlMap[tab.id] = targetUrl
                 updateTab(tab.id) {
                     it.copy(
                         url = targetUrl,
@@ -595,6 +608,12 @@ fun InAppBrowserScreen(
                         canGoBack = view?.canGoBack() == true,
                         canGoForward = view?.canGoForward() == true,
                     )
+                }
+                if (view != null && latestSettings.javaScriptEnabled) {
+                    if (latestSettings.adBlockEnabled) {
+                        view.evaluateJavascript(BrowserAdBlocker.COSMETIC_ADBLOCK_JS, null)
+                    }
+                    view.evaluateJavascript(BrowserAdBlocker.nightModeScript(latestSettings.forceDarkMode), null)
                 }
                 BrowserMediaSniffer.classifyUrl(targetUrl)?.let { kind ->
                     recordSniffedMedia(tab.id, targetUrl, kind)
@@ -725,6 +744,7 @@ fun InAppBrowserScreen(
             return
         }
         val tab = tabs.firstOrNull { it.id == tabId } ?: return
+        tabUrlMap[tabId] = resolved
         updateTab(tabId) { it.copy(url = resolved, title = resolved, isLoading = true, progress = 10) }
         val wv = getOrCreateWebView(tab.copy(url = resolved))
         wv.loadUrl(resolved)
@@ -884,6 +904,7 @@ fun InAppBrowserScreen(
                     it.copy(url = ABOUT_HOME, title = if (it.isIncognito) "Incognito" else "Home", isLoading = false, progress = 0)
                 }
             },
+            onOpenAppHome = onOpenAppHome,
             onOpenMediaSheet = { activeModal = BrowserModalSheet.MEDIA },
             onOpenTabsSheet = { activeModal = BrowserModalSheet.TABS },
             onOpenMenuSheet = { activeModal = BrowserModalSheet.MENU },
@@ -1035,7 +1056,7 @@ fun InAppBrowserScreen(
                             factory = { ctx ->
                                 (tabWebView.parent as? ViewGroup)?.removeView(tabWebView)
                                 FrameLayout(ctx).apply {
-                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    setBackgroundColor(if (settings.forceDarkMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
                                     addView(
                                         tabWebView,
                                         FrameLayout.LayoutParams(
@@ -1568,6 +1589,7 @@ private fun BrowserToolbarBar(
     onGoBack: () -> Unit,
     onGoForward: () -> Unit,
     onGoHome: () -> Unit,
+    onOpenAppHome: () -> Unit,
     onOpenMediaSheet: () -> Unit,
     onOpenTabsSheet: () -> Unit,
     onOpenMenuSheet: () -> Unit,
@@ -1756,10 +1778,20 @@ private fun BrowserToolbarBar(
                 )
                 NavIconButton(
                     icon = Icons.Filled.Home,
-                    contentDesc = "Home",
+                    contentDesc = "Browser Home",
                     enabled = true,
                     onClick = onGoHome,
                 )
+                GlassPillButton(onClick = onOpenAppHome) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Filled.Home, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(13.dp))
+                        Text("App Home", color = GlassColors.TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 // Sniffed Media pill button
                 val mediaCount = tab.sniffedMedia.size

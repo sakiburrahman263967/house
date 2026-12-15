@@ -114,6 +114,32 @@ object BrowserAdBlocker {
         "usrpubtrk.com",
         "pushance.com",
         "pushwhy.com",
+        "highperformanceformat.com",
+        "effectivegatecpm.com",
+        "profitablegatecpm.com",
+        "topcreativeformat.com",
+        "magsrv.com",
+        "adskeeper.com",
+        "adskeeper.co.uk",
+        "vdo.ai",
+        "aniview.com",
+        "connatix.com",
+        "primis.tech",
+        "2mdn.net",
+        "google-analytics.com",
+        "googletagmanager.com",
+        "connect.facebook.net",
+        "acscdn.com",
+        "dtscout.com",
+        "bnmla.com",
+        "bngpt.com",
+        "ad-maven.com",
+        "adexchangeclear.com",
+        "adnium.com",
+        "adspyglass.com",
+        "juicyads.net",
+        "ero-advertising.com",
+        "plugrush.com",
     )
 
     private val blockedPathTokens = listOf(
@@ -124,6 +150,26 @@ object BrowserAdBlocker {
         "adblock_detect",
         "/ads/vast",
         "preroll_ad",
+        "/advert",
+        "/ad_banner",
+        "/pop.js",
+        "/popup.js",
+        "vast.xml",
+    )
+
+    private val essentialThirdPartyHosts = listOf(
+        "gstatic.com",
+        "googleapis.com",
+        "youtube.com",
+        "ytimg.com",
+        "googlevideo.com",
+        "jsdelivr.net",
+        "cdnjs.cloudflare.com",
+        "unpkg.com",
+        "github.githubassets.com",
+        "challenges.cloudflare.com",
+        "hcaptcha.com",
+        "recaptcha.net",
     )
 
     fun isAdHost(host: String?): Boolean {
@@ -147,7 +193,7 @@ object BrowserAdBlocker {
             }
         }
 
-        // Custom block rules (||domain^ or substring)
+        // Custom block rules
         for (raw in customRules) {
             val rule = raw.trim()
             if (rule.isBlank() || rule.startsWith("!") || rule.startsWith("@@")) continue
@@ -160,15 +206,49 @@ object BrowserAdBlocker {
             }
         }
 
-        // Never block top-level direct navigation matching the active page host itself unless path is explicitly ad script
         if (isAdHost(host)) return true
+        if (blockedPathTokens.any { lower.contains(it) }) return true
 
         val isSameOrigin = !pageHost.isNullOrBlank() &&
             (host == pageHost.lowercase(Locale.ROOT) || host.endsWith(".${pageHost.lowercase(Locale.ROOT)}"))
-        if (!isSameOrigin || lower.endsWith(".js")) {
-            if (blockedPathTokens.any { lower.contains(it) }) return true
+
+        if (!isSameOrigin) {
+            val isEssentialHost = essentialThirdPartyHosts.any { safe ->
+                host == safe || host.endsWith(".$safe")
+            }
+            if (!isEssentialHost) {
+                val isScriptOrAd = lower.substringBefore('?').endsWith(".js") ||
+                    lower.contains("/ads/") ||
+                    lower.contains("/ad/") ||
+                    lower.contains("banner") ||
+                    lower.contains("tracker") ||
+                    lower.contains("analytics") ||
+                    lower.contains("popunder") ||
+                    lower.contains("telemetry") ||
+                    lower.contains("pixel")
+                if (isScriptOrAd) return true
+            }
         }
         return false
+    }
+
+    fun shouldBlockNavigation(url: String, pageHost: String?, customRules: List<String>): Boolean {
+        val lower = url.lowercase(Locale.ROOT)
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        if (isAdHost(host)) return true
+        if (blockedPathTokens.any { lower.contains(it) }) return true
+        for (raw in customRules) {
+            val rule = raw.trim()
+            if (rule.isBlank() || rule.startsWith("!") || rule.startsWith("@@")) continue
+            if (rule.startsWith("||")) {
+                val domain = rule.removePrefix("||").substringBefore('^').substringBefore('/').lowercase(Locale.ROOT)
+                if (domain.isNotBlank() && (host == domain || host.endsWith(".$domain"))) return true
+            }
+        }
+        val isSameOrigin = !pageHost.isNullOrBlank() &&
+            (host == pageHost.lowercase(Locale.ROOT) || host.endsWith(".${pageHost.lowercase(Locale.ROOT)}"))
+        return !isSameOrigin && (lower.contains("popunder") || lower.contains("/adserver/"))
     }
 
     fun emptyWebResourceResponse(): WebResourceResponse =
@@ -176,31 +256,52 @@ object BrowserAdBlocker {
 
     const val COSMETIC_ADBLOCK_JS = """
         (function(){
-          if (document.getElementById('__mmh_ad_cosmetic')) return;
-          var st = document.createElement('style');
-          st.id = '__mmh_ad_cosmetic';
-          st.textContent = [
-            'ins.adsbygoogle',
-            '[id^="google_ads"]',
-            '[id^="div-gpt-ad"]',
-            '[class*="ad-banner"]',
-            '[class*="popup-ad"]',
-            '[id*="popunder"]',
-            '.exo-ipp-container',
-            'a[href*="doubleclick.net"]'
-          ].join(',') + '{ display: none !important; visibility: hidden !important; pointer-events: none !important; }';
-          (document.head || document.documentElement).appendChild(st);
+          if (!document.getElementById('__mmh_ad_cosmetic')) {
+            var st = document.createElement('style');
+            st.id = '__mmh_ad_cosmetic';
+            st.textContent = [
+              'ins.adsbygoogle',
+              '[id^="google_ads"]',
+              '[id^="div-gpt-ad"]',
+              '[class*="ad-banner"]',
+              '[class*="popup-ad"]',
+              '[class*="adsbox"]',
+              '[id*="popunder"]',
+              '.exo-ipp-container',
+              'iframe[src*="doubleclick"]',
+              'iframe[src*="googlesyndication"]',
+              'iframe[src*="exoclick"]',
+              'iframe[src*="popads"]',
+              'iframe[src*="adsterra"]',
+              'a[href*="doubleclick.net"]'
+            ].join(',') + '{ display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
+            (document.head || document.documentElement).appendChild(st);
+          }
+          if (!window.__mmhPopupPatched) {
+            window.__mmhPopupPatched = true;
+            var origOpen = window.open;
+            window.open = function(u) {
+              if (!u) return null;
+              var s = String(u).toLowerCase();
+              if (s.indexOf('pop') !== -1 || s.indexOf('ad') !== -1 || s.indexOf('track') !== -1 || s.indexOf('click') !== -1) {
+                return null;
+              }
+              return origOpen ? origOpen.apply(window, arguments) : null;
+            };
+          }
         })();
     """
 
     fun nightModeScript(enabled: Boolean): String = if (enabled) {
         """
         (function(){
+          var st2 = document.getElementById('__mmh_light_mode');
+          if (st2 && st2.parentNode) st2.parentNode.removeChild(st2);
           var st = document.getElementById('__mmh_night_mode');
           if (!st) {
             st = document.createElement('style');
             st.id = '__mmh_night_mode';
-            st.textContent = 'html{filter:invert(0.92) hue-rotate(180deg) !important;background:#111 !important;}' +
+            st.textContent = 'html{color-scheme:dark !important;filter:invert(0.92) hue-rotate(180deg) !important;background:#111 !important;}' +
               'img,video,canvas,svg,picture,iframe,[style*="background-image"]{filter:invert(1) hue-rotate(180deg) !important;}';
             (document.head || document.documentElement).appendChild(st);
           }
@@ -211,6 +312,14 @@ object BrowserAdBlocker {
         (function(){
           var st = document.getElementById('__mmh_night_mode');
           if (st && st.parentNode) st.parentNode.removeChild(st);
+          var st2 = document.getElementById('__mmh_light_mode');
+          if (!st2) {
+            st2 = document.createElement('style');
+            st2.id = '__mmh_light_mode';
+            st2.textContent = 'html{color-scheme:light !important;filter:none !important;background-color:#ffffff !important;}' +
+              'body{background-color:#ffffff;color:#111111;}';
+            (document.head || document.documentElement).appendChild(st2);
+          }
         })();
         """.trimIndent()
     }

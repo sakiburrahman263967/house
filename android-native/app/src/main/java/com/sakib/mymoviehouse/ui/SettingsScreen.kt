@@ -251,7 +251,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header + Collapse All / Expand All + Reload
+        // Header + Collapse All + Reload
         item(key = "settings_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -291,6 +291,37 @@ fun SettingsScreen(
                             modifier = Modifier.padding(9.dp).size(18.dp),
                         )
                     }
+                }
+            }
+        }
+
+        // Telegram-style Slide Theme Toggle (Neomorphism White <-> Mixed Marble Dark)
+        item(key = "telegram_theme_switcher") {
+            val isLightTheme by com.sakib.mymoviehouse.ui.theme.ThemeStore.isLight.collectAsStateWithLifecycle()
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = 14.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = if (isLightTheme) "Neomorphism White Theme" else "Mixed Marble Dark Theme",
+                            color = GlassColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "Slide or tap switch to change app theme",
+                            color = GlassColors.TextTertiary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    com.sakib.mymoviehouse.ui.theme.TelegramThemeSwitch()
                 }
             }
         }

@@ -11,6 +11,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -20,12 +22,9 @@ import androidx.compose.ui.unit.dp
 val PillShape = RoundedCornerShape(50.dp)
 
 /**
- * Frosted dark-glass card: Graphite at 85% alpha with a 1dp Silver@30%
- * border, rounded corners, no blur, no shadow.
- *
- * The [blur] and [fillBrush] parameters are kept only so existing call
- * sites keep compiling; they are intentionally ignored. [borderColor]
- * defaults to Silver@30% and is honoured when a caller passes one.
+ * Dual-mode card:
+ * - Dark mode: Frosted dark-glass card (Graphite + Silver@30% outline).
+ * - Light mode: Neomorphism White UI card (soft elevation + top-left white highlight + soft bottom-right shadow rim).
  */
 @Composable
 fun GlassCard(
@@ -38,26 +37,57 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val baseModifier = modifier
-        .clip(shape)
-        .background(GlassColors.CardFill, shape)
-        .border(1.dp, borderColor, shape)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    val isLight = ThemeStore.isLightCompose
+    val effectiveModifier = if (isLight) {
+        modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
+                spotColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
+            )
+            .clip(shape)
+            .background(GlassColors.CardFill, shape)
+            .border(
+                width = 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White,
+                        borderColor,
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                ),
+                shape = shape,
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    } else {
+        modifier
+            .clip(shape)
+            .background(GlassColors.CardFill, shape)
+            .border(1.dp, borderColor, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    }
 
     Box(
-        modifier = baseModifier,
+        modifier = effectiveModifier,
         content = {
-            // Subtle top highlight for a frosted-glass sheen (static brush,
-            // no per-frame cost).
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                GlassColors.White.copy(alpha = 0.06f),
-                                Color.Transparent,
-                            )
+                            colors = if (isLight) {
+                                listOf(
+                                    Color.White.copy(alpha = 0.65f),
+                                    Color(0xFFE2E8F0).copy(alpha = 0.25f),
+                                )
+                            } else {
+                                listOf(
+                                    GlassColors.White.copy(alpha = 0.06f),
+                                    Color.Transparent,
+                                )
+                            }
                         ),
                         shape,
                     )
@@ -71,8 +101,7 @@ fun GlassCard(
 }
 
 /**
- * Secondary pill button: frosted Graphite fill with a Silver@30% outline.
- * Callers may override [containerColor]/[borderColor] (e.g. semantic tints).
+ * Secondary pill button: frosted Graphite in dark mode, soft raised Neomorphism pill in light mode.
  */
 @Composable
 fun GlassPillButton(
@@ -83,12 +112,17 @@ fun GlassPillButton(
     borderColor: Color = GlassColors.GlassBorder,
     content: @Composable () -> Unit,
 ) {
+    val isLight = ThemeStore.isLightCompose
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = PillShape,
         color = containerColor,
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+        shadowElevation = if (isLight) 4.dp else 0.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (isLight && borderColor == GlassColors.GlassBorder) Color.White.copy(alpha = 0.9f) else borderColor,
+        ),
         modifier = modifier,
     ) { content() }
 }

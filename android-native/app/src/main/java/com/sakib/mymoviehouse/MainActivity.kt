@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -70,6 +72,7 @@ import com.sakib.mymoviehouse.ui.components.LiveTvPipOverlay
 import com.sakib.mymoviehouse.ui.theme.BlurEffectLifecycle
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassBackground
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassTheme
+import com.sakib.mymoviehouse.ui.theme.ThemeStore
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.viewmodel.AddonsTab
 import com.sakib.mymoviehouse.viewmodel.HomeViewModel
@@ -79,10 +82,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         AppStartupCoordinator.startCoreStorageInit(applicationContext)
+        ThemeStore.init(applicationContext)
 
         enableEdgeToEdge()
         enableHighRefreshRate120Hz()
         setContent {
+            val isLightTheme by ThemeStore.isLight.collectAsStateWithLifecycle()
+            LaunchedEffect(isLightTheme) {
+                if (isLightTheme) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                        navigationBarStyle = SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    )
+                }
+            }
             LiquidGlassTheme {
                 BlurEffectLifecycle()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -499,6 +523,7 @@ class MainActivity : ComponentActivity() {
                                 InAppBrowserScreen(
                                     initialUrl = initialBrowserUrl,
                                     onBack = { navController.popBackStack() },
+                                    onOpenAppHome = { navigateToTab(AppNavTab.HOME) },
                                     onPlayMedia = { mediaUrl, mediaTitle, headersMap, preferMpv ->
                                         livePipSession = null
                                         currentPlayerSubtitles = emptyList()
