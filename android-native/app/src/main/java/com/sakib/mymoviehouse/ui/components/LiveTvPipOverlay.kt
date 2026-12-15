@@ -745,14 +745,14 @@ private fun ExpandedLiveInlineOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF101012))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                .background(GlassColors.Surface)
+                .border(1.dp, GlassColors.GlassBorder, RoundedCornerShape(18.dp))
                 .padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = "Related Channels (${relatedItems.size}) — Tap to zap",
-                color = Color.White,
+                color = GlassColors.TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -783,7 +783,7 @@ private fun ExpandedLiveInlineOverlay(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.55f)),
+                                .background(GlassColors.GlassFillStrong),
                             contentAlignment = Alignment.Center,
                         ) {
                             val logoUrl = ch.logo
@@ -812,7 +812,7 @@ private fun ExpandedLiveInlineOverlay(
                         Column(modifier = Modifier.width(112.dp)) {
                             Text(
                                 text = ch.name,
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -820,7 +820,7 @@ private fun ExpandedLiveInlineOverlay(
                             )
                             Text(
                                 text = detectLiveCategory(ch),
-                                color = if (isCurrent) Color.White else GlassColors.TextTertiary,
+                                color = if (isCurrent) GlassColors.TextPrimary else GlassColors.TextTertiary,
                                 fontSize = 9.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

@@ -112,12 +112,12 @@ fun PosterGlassCard(
                         .align(Alignment.TopStart)
                         .padding(7.dp)
                         .clip(PillShape)
-                        .background(Color.Black)
+                        .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (meta.type == "series" || meta.type == "tv") "TV" else "FILM",
-                        color = GlassColors.AccentCyan,
+                        color = Color.White,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -131,7 +131,7 @@ fun PosterGlassCard(
                             .align(Alignment.TopEnd)
                             .padding(7.dp)
                             .clip(PillShape)
-                            .background(Color.Black)
+                            .background(Color.Black.copy(alpha = 0.72f))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(
@@ -324,7 +324,7 @@ fun LandscapePlatformCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(PillShape)
-                        .background(Color.Black)
+                        .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     val badgeText = when {
@@ -332,7 +332,7 @@ fun LandscapePlatformCard(
                         meta.type == "series" || meta.type == "tv" -> "SERIES"
                         else -> "MOVIE"
                     }
-                    Text(badgeText, color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(badgeText, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                 }
 
                 val rating = meta.displayRating
@@ -342,7 +342,7 @@ fun LandscapePlatformCard(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .clip(PillShape)
-                            .background(Color.Black)
+                            .background(Color.Black.copy(alpha = 0.72f))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(

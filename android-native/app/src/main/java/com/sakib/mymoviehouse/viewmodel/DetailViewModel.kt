@@ -334,6 +334,8 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             poster = resolvedPoster ?: normIncoming.poster,
             background = resolvedBackdrop ?: normIncoming.background,
             description = normIncoming.description?.takeIf { it.isNotBlank() } ?: normPreview.description,
+            cast = normIncoming.safeCast.ifEmpty { normPreview.safeCast },
+            director = normIncoming.safeDirector.ifEmpty { normPreview.safeDirector },
             genres = normIncoming.safeGenres.ifEmpty { normPreview.safeGenres },
         )
     }
@@ -967,11 +969,15 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
     fun downloadAzNudeClip(context: Context, clip: AzNudeVideoClip) {
         if (clip.pageUrl.isBlank()) return
         val clipKey = clip.id.ifBlank { clip.pageUrl }
+        val label = clip.title.ifBlank { clip.movieTitle ?: "Clip" }
+        android.widget.Toast.makeText(context, "Preparing download: $label", android.widget.Toast.LENGTH_SHORT).show()
         _uiState.value = _uiState.value.copy(resolvingClipId = clipKey, azClipError = null)
         viewModelScope.launch {
             val plan = resolveAzNudeClipForDownload(clip)
             val chosen = plan.chosenStream
             if (!plan.isDownloadable || chosen == null) {
+                val errMsg = plan.statusNote ?: "No downloadable link found"
+                android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_LONG).show()
                 _uiState.value = _uiState.value.copy(
                     resolvingClipId = null,
                     azClipError = plan.statusNote,
@@ -988,6 +994,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 originalPageUrl = clip.pageUrl,
             )
             DownloadManager.enqueueDownload(context, item)
+            android.widget.Toast.makeText(context, "Download started: ${item.title}", android.widget.Toast.LENGTH_SHORT).show()
             _uiState.value = _uiState.value.copy(resolvingClipId = null, azClipError = null)
         }
     }

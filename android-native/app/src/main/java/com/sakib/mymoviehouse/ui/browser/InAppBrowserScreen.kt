@@ -27,9 +27,17 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,8 +130,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -491,6 +501,19 @@ fun InAppBrowserScreen(
                         }
                     }
                 }
+
+                @JavascriptInterface
+                fun onBlobDownloaded(dataUrl: String, suggestedName: String, mimeType: String) {
+                    mainHandler.post {
+                        DownloadManager.saveDataUrlDownload(
+                            context = context,
+                            dataUrl = dataUrl,
+                            title = suggestedName,
+                            mimeType = mimeType,
+                            pageUrl = tabUrlMap[tab.id]?.takeIf { it != ABOUT_HOME },
+                        )
+                    }
+                }
             },
             "MMHBrowser",
         )
@@ -503,22 +526,60 @@ fun InAppBrowserScreen(
         }
 
         wv.setDownloadListener { dlUrl, userAgent, contentDisposition, mimetype, _ ->
+            runCatching { CookieManager.getInstance().flush() }
             val currentTab = tabs.firstOrNull { it.id == tab.id } ?: tab
             val pageUrl = wv.url ?: currentTab.url
-            val headers = BrowserMediaSniffer.captureHeaders(dlUrl, pageUrl, userAgent)
             val guessed = BrowserMediaSniffer.guessTitle(
                 url = dlUrl,
                 pageTitle = currentTab.title,
                 contentDisposition = contentDisposition,
                 mimeType = mimetype,
             )
-            pendingDownload = PendingBrowserDownload(
-                url = dlUrl,
-                suggestedTitle = guessed,
-                mimeType = mimetype.orEmpty(),
-                pageUrl = pageUrl,
-                headers = headers,
-            )
+            when {
+                dlUrl.startsWith("blob:", ignoreCase = true) -> {
+                    Toast.makeText(context, "Saving browser file: $guessed...", Toast.LENGTH_SHORT).show()
+                    val safeUrlJs = org.json.JSONObject.quote(dlUrl)
+                    val safeNameJs = org.json.JSONObject.quote(guessed)
+                    val safeMimeJs = org.json.JSONObject.quote(mimetype.orEmpty())
+                    wv.evaluateJavascript(
+                        """
+                        (function(){
+                          fetch($safeUrlJs).then(function(r){ return r.blob(); }).then(function(b){
+                            var rd = new FileReader();
+                            rd.onloadend = function(){
+                              if (window.MMHBrowser && rd.result) {
+                                window.MMHBrowser.onBlobDownloaded(rd.result, $safeNameJs, b.type || $safeMimeJs);
+                              }
+                            };
+                            rd.readAsDataURL(b);
+                          }).catch(function(){});
+                        })();
+                        """.trimIndent(),
+                        null,
+                    )
+                }
+                dlUrl.startsWith("data:", ignoreCase = true) -> {
+                    Toast.makeText(context, "Saving browser file: $guessed...", Toast.LENGTH_SHORT).show()
+                    DownloadManager.saveDataUrlDownload(
+                        context = context,
+                        dataUrl = dlUrl,
+                        title = guessed,
+                        mimeType = mimetype.orEmpty(),
+                        pageUrl = pageUrl,
+                    )
+                }
+                else -> {
+                    val headers = BrowserMediaSniffer.captureHeaders(dlUrl, pageUrl, userAgent)
+                    Toast.makeText(context, "Download ready: $guessed", Toast.LENGTH_SHORT).show()
+                    pendingDownload = PendingBrowserDownload(
+                        url = dlUrl,
+                        suggestedTitle = guessed,
+                        mimeType = mimetype.orEmpty(),
+                        pageUrl = pageUrl,
+                        headers = headers,
+                    )
+                }
+            }
         }
 
         wv.webViewClient = object : WebViewClient() {
@@ -641,6 +702,7 @@ fun InAppBrowserScreen(
                 if (view != null) {
                     injectPageEnhancements(view, tab.id, targetUrl)
                 }
+                runCatching { CookieManager.getInstance().flush() }
             }
         }
 
@@ -1086,7 +1148,7 @@ fun InAppBrowserScreen(
                 }
             }
 
-            // Default XBrowser Bottom Toolbar mode
+            // Default Mr Naughty Browser Bottom Toolbar mode
             if (settings.bottomToolbar) {
                 barContent()
             }
@@ -1213,21 +1275,32 @@ fun InAppBrowserScreen(
 
                     AccentPillButton(
                         onClick = {
+                            runCatching { CookieManager.getInstance().flush() }
                             val cleanTitle = customFilename.trim().ifBlank { dlReq.suggestedTitle }
                             val isHls = kind == BrowserMediaKind.HLS || dlReq.url.contains(".m3u8", ignoreCase = true)
+                            val freshHeaders = BrowserMediaSniffer.captureHeaders(
+                                url = dlReq.url,
+                                pageUrl = dlReq.pageUrl.takeIf { it != ABOUT_HOME },
+                                userAgent = dlReq.headers["User-Agent"]
+                                    ?: BrowserStore.resolveUserAgent(latestSettings, activeTab.isDesktopMode, defaultWebViewUa),
+                            )
+                            val mergedHeaders = freshHeaders + dlReq.headers
                             val res = DownloadManager.startManualStreamDownload(
                                 context = context,
                                 rawUrl = dlReq.url,
                                 title = cleanTitle,
-                                referer = dlReq.pageUrl,
+                                referer = dlReq.pageUrl.takeIf { it != ABOUT_HOME },
                                 isHls = isHls,
-                                extraHeaders = dlReq.headers,
+                                extraHeaders = mergedHeaders,
                             )
                             pendingDownload = null
                             if (res.isSuccess) {
+                                Toast.makeText(context, "Download started: $cleanTitle", Toast.LENGTH_SHORT).show()
                                 DownloadManager.emitSnackbar("Download queued: $cleanTitle")
                             } else {
-                                DownloadManager.emitSnackbar(res.exceptionOrNull()?.message ?: "Download failed")
+                                val err = res.exceptionOrNull()?.message ?: "Download failed"
+                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                DownloadManager.emitSnackbar(err)
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -1345,19 +1418,30 @@ fun InAppBrowserScreen(
                     )
                 },
                 onDownload = { item ->
+                    runCatching { CookieManager.getInstance().flush() }
                     val isHls = item.kind == BrowserMediaKind.HLS || item.url.contains(".m3u8", ignoreCase = true)
+                    val freshHeaders = BrowserMediaSniffer.captureHeaders(
+                        url = item.url,
+                        pageUrl = activeTab.url.takeIf { it != ABOUT_HOME },
+                        userAgent = item.headers["User-Agent"]
+                            ?: BrowserStore.resolveUserAgent(latestSettings, activeTab.isDesktopMode, defaultWebViewUa),
+                    )
                     val res = DownloadManager.startManualStreamDownload(
                         context = context,
                         rawUrl = item.url,
                         title = item.title,
                         referer = activeTab.url.takeIf { it != ABOUT_HOME },
                         isHls = isHls,
-                        extraHeaders = item.headers,
+                        extraHeaders = freshHeaders + item.headers,
                     )
                     if (res.isSuccess) {
+                        activeModal = BrowserModalSheet.NONE
+                        Toast.makeText(context, "Download started: ${item.title}", Toast.LENGTH_SHORT).show()
                         DownloadManager.emitSnackbar("Downloading: ${item.title}")
                     } else {
-                        DownloadManager.emitSnackbar(res.exceptionOrNull()?.message ?: "Download failed")
+                        val err = res.exceptionOrNull()?.message ?: "Download failed"
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                        DownloadManager.emitSnackbar(err)
                     }
                 },
                 onInstallAddon = { item ->
@@ -1757,7 +1841,7 @@ private fun BrowserToolbarBar(
                 }
             }
 
-            // Navigation & Quick XBrowser Action Row
+            // Navigation & Quick Mr Naughty Browser Action Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1952,30 +2036,91 @@ private fun BrowserSpeedDialHome(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val gifMotion = rememberInfiniteTransition(label = "naughty_gif_emblem")
+                    val spinDeg by gifMotion.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(2400, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "spin",
+                    )
+                    val bounceScale by gifMotion.animateFloat(
+                        initialValue = 0.88f,
+                        targetValue = 1.14f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(650, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "bounce",
+                    )
+                    val bar1 by gifMotion.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "b1",
+                    )
+                    val bar2 by gifMotion.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 0.35f,
+                        animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "b2",
+                    )
                     Text(
                         text = if (tab.isIncognito) "Mr Naughty Browser • Incognito" else "Mr Naughty Browser",
                         color = GlassColors.TextPrimary,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "anim_gif")
-                    val pulseAlpha by infiniteTransition.animateFloat(
-                        initialValue = 0.3f,
-                        targetValue = 1f,
-                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                            animation = androidx.compose.animation.core.tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
-                        ),
-                        label = "pulse",
-                    )
+                    // Animated GIF-style motion emblem
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(GlassColors.Emerald.copy(alpha = pulseAlpha))
-                    )
+                            .size(28.dp)
+                            .graphicsLayer {
+                                scaleX = bounceScale
+                                scaleY = bounceScale
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = spinDeg }
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.sweepGradient(
+                                        listOf(
+                                            Color(0xFFFF2A6D),
+                                            Color(0xFFFFB703),
+                                            GlassColors.Emerald,
+                                            Color(0xFF00D2FF),
+                                            Color(0xFFFF2A6D),
+                                        )
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(GlassColors.Charcoal),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.width(2.dp).height((10f * bar1).dp).clip(CircleShape).background(Color(0xFFFF2A6D)))
+                                Box(Modifier.width(2.dp).height((12f * bar2).dp).clip(CircleShape).background(Color(0xFFFFB703)))
+                                Box(Modifier.width(2.dp).height((10f * bar1).dp).clip(CircleShape).background(GlassColors.Emerald))
+                            }
+                        }
+                    }
                     if (adBlockEnabled) {
                         Text(
                             text = "ADBLOCK",
@@ -2544,7 +2689,7 @@ private fun BrowserToolboxMenuSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("XBrowser Toolbox", color = GlassColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Mr Naughty Browser Toolbox", color = GlassColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
 
             // Quick Toggles Grid
             FlowRow(

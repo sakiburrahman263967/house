@@ -222,9 +222,7 @@ class MpvPlayerWrapper private constructor(
                         !k.equals("Referrer", true)
                 }
                 .joinToString(",") { "${it.key}: ${it.value}" }
-            if (extra.isNotBlank()) {
-                MPVLib.setPropertyString("http-header-fields", extra)
-            }
+            MPVLib.setPropertyString("http-header-fields", extra)
             // MPVLib.command is varargs — one token per argument. Passing a
             // single "loadfile \"url\"" string is parsed as one command name
             // and silently does nothing (black screen, no error).
@@ -624,11 +622,6 @@ class MpvPlayerWrapper private constructor(
                     if (!initialized) {
                         MPVLib.create(appCtx)
                         applyDefaultOptions()
-                        // Per-instance options must be set BEFORE init():
-                        // hwdec/ao/vo are init-time options — setting them
-                        // after init() is silently ignored (or worse,
-                        // reinitialises the VO mid-playback). Options
-                        // without '=' (e.g. "--http-reconnect") mean "yes".
                         options.forEach { raw ->
                             val opt = raw.trim().removePrefix("--")
                             val eq = opt.indexOf('=')
@@ -642,6 +635,20 @@ class MpvPlayerWrapper private constructor(
                         }
                         MPVLib.init()
                         initialized = true
+                    } else {
+                        // Reusing singleton core: push mutable properties (e.g. hwdec, network-caching)
+                        // so switching HW -> SW or format parameters takes effect immediately.
+                        options.forEach { raw ->
+                            val opt = raw.trim().removePrefix("--")
+                            val eq = opt.indexOf('=')
+                            if (eq > 0) {
+                                val name = opt.substring(0, eq)
+                                val value = opt.substring(eq + 1)
+                                if (name !in setOf("ao", "vo", "gpu-context")) {
+                                    runCatching { MPVLib.setPropertyString(name, value) }
+                                }
+                            }
+                        }
                     }
                     liveCount++
                 }
@@ -656,8 +663,12 @@ class MpvPlayerWrapper private constructor(
         }
 
         private fun applyDefaultOptions() {
-            // Hardware decoding via MediaCodec (falls back gracefully).
+            // Automatic HW decode via MediaCodec with built-in FFmpeg SW fallback across all containers/codecs.
             runCatching { MPVLib.setOptionString("hwdec", "mediacodec-copy") }
+            runCatching { MPVLib.setOptionString("hwdec-codecs", "all") }
+            runCatching { MPVLib.setOptionString("vd-lavc-threads", "4") }
+            runCatching { MPVLib.setOptionString("ad-lavc-downmix", "yes") }
+            runCatching { MPVLib.setOptionString("audio-channels", "stereo") }
             runCatching { MPVLib.setOptionString("vo", "gpu") }
             runCatching { MPVLib.setOptionString("gpu-context", "android") }
             runCatching { MPVLib.setOptionString("ao", "audiotrack") }
@@ -665,6 +676,8 @@ class MpvPlayerWrapper private constructor(
             runCatching { MPVLib.setOptionString("http-reconnect", "1") }
             runCatching { MPVLib.setOptionString("demuxer-max-bytes", "150MiB") }
             runCatching { MPVLib.setOptionString("demuxer-max-back-bytes", "50MiB") }
+            runCatching { MPVLib.setOptionString("demuxer-lavf-probesize", "10000000") }
+            runCatching { MPVLib.setOptionString("demuxer-lavf-analyzeduration", "10") }
             runCatching { MPVLib.setOptionString("cache", "yes") }
             runCatching { MPVLib.setOptionString("cache-secs", "120") }
             runCatching { MPVLib.setOptionString("tls-verify", "no") }

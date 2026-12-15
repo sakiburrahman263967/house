@@ -1,6 +1,9 @@
 package com.sakib.mymoviehouse.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonDeserializer
+import com.sakib.mymoviehouse.data.model.CastMember
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +42,35 @@ import java.util.concurrent.TimeUnit
  */
 object HttpClients {
 
-    val gson = Gson()
+    private val castMemberDeserializer = JsonDeserializer { json, _, _ ->
+        when {
+            json == null || json.isJsonNull -> CastMember()
+            json.isJsonPrimitive -> CastMember(name = runCatching { json.asString.trim() }.getOrDefault(""))
+            json.isJsonObject -> {
+                val obj = json.asJsonObject
+                fun pickStr(vararg keys: String): String? {
+                    for (k in keys) {
+                        val el = obj.get(k) ?: continue
+                        if (el.isJsonPrimitive) {
+                            val s = runCatching { el.asString.trim() }.getOrNull()
+                            if (!s.isNullOrBlank() && !s.equals("null", ignoreCase = true)) return s
+                        }
+                    }
+                    return null
+                }
+                CastMember(
+                    name = pickStr("name", "actor", "title").orEmpty(),
+                    character = pickStr("character", "role", "characterName"),
+                    photo = pickStr("photo", "profilePath", "profile_path", "image", "avatar", "poster"),
+                )
+            }
+            else -> CastMember()
+        }
+    }
+
+    val gson: Gson = GsonBuilder()
+        .registerTypeAdapter(CastMember::class.java, castMemberDeserializer)
+        .create()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val dedupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightGetRequests = ConcurrentHashMap<String, Deferred<HttpFetchResult>>()

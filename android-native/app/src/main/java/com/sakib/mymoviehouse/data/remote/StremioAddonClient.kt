@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.AddonManifest
 import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.Catalog
 import com.sakib.mymoviehouse.data.model.CatalogResponse
+import com.sakib.mymoviehouse.data.model.CastMember
 import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.model.MetaResponse
 import com.sakib.mymoviehouse.data.model.PlayableStream
@@ -187,6 +188,11 @@ class StremioAddonClient {
     private fun isSubtitleOnlyAddon(addon: AddonConfig): Boolean =
         addon.id.lowercase() in SUBTITLE_ONLY_ADDON_IDS
 
+    private fun isYouTubioAddon(addon: AddonConfig): Boolean =
+        addon.id.equals("youtubio", ignoreCase = true) ||
+            addon.manifestUrl.contains("youtubio", ignoreCase = true) ||
+            addon.name.contains("youtubio", ignoreCase = true)
+
     private fun isLikelyAdultAddon(addon: AddonConfig): Boolean {
         val hay = "${addon.id} ${addon.name}".lowercase()
         return ADULT_ADDON_KEYWORDS.any { hay.contains(it) }
@@ -212,7 +218,7 @@ class StremioAddonClient {
         addons: List<AddonConfig>,
         forceRefresh: Boolean = false,
     ): List<Catalog> = coroutineScope {
-        addons.filter { it.enabled && !isSubtitleOnlyAddon(it) }.map { addon ->
+        addons.filter { it.enabled && !isSubtitleOnlyAddon(it) && !isYouTubioAddon(it) }.map { addon ->
             async {
                 val manifest = withTimeoutOrNull(4_500L) {
                     runCatching { fetchManifest(addon, forceRefresh = forceRefresh) }.getOrNull()
@@ -249,7 +255,7 @@ class StremioAddonClient {
         forceRefresh: Boolean = false,
     ): List<Catalog> = coroutineScope {
         val enabled = addons.filter {
-            it.enabled && !isSubtitleOnlyAddon(it) && !isLikelyAdultAddon(it)
+            it.enabled && !isSubtitleOnlyAddon(it) && !isYouTubioAddon(it) && !isLikelyAdultAddon(it)
         }
         if (enabled.isEmpty()) {
             AppLogger.addon("fetchAddonHomeCatalogs skipped (0 eligible enabled addons)")
@@ -731,6 +737,30 @@ class StremioAddonClient {
         val resolvedImdb = baseParsed.imdbId?.takeIf { it.isNotBlank() }
             ?: firstNonBlankJsonString(obj, "imdb_id", "imdbId")
 
+        val extractedCast = if (baseParsed.safeCast.isNotEmpty()) {
+            baseParsed.safeCast
+        } else {
+            val creditsCast = obj.get("credits")?.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonArray("cast")
+            val altCast = obj.getAsJsonArray("castDetails")
+                ?: creditsCast
+                ?: obj.getAsJsonArray("cast")
+                ?: obj.getAsJsonArray("actors")
+            altCast?.mapNotNull { el ->
+                when {
+                    el.isJsonPrimitive -> el.asString.trim().takeIf { it.isNotBlank() }?.let { CastMember(name = it) }
+                    el.isJsonObject -> {
+                        val cObj = el.asJsonObject
+                        val cName = firstNonBlankJsonString(cObj, "name", "actor", "title") ?: return@mapNotNull null
+                        val cRole = firstNonBlankJsonString(cObj, "character", "role", "characterName")
+                        val cPhoto = firstNonBlankJsonString(cObj, "photo", "profilePath", "profile_path", "image", "avatar", "poster")
+                            ?.let { resolveAddonMediaUrl(it, baseUrl) }
+                        CastMember(name = cName, character = cRole, photo = cPhoto)
+                    }
+                    else -> null
+                }
+            }.orEmpty()
+        }
+
         return baseParsed.copy(
             id = resolvedId,
             imdbId = resolvedImdb,
@@ -746,6 +776,7 @@ class StremioAddonClient {
             background = baseParsed.background?.takeIf { it.isNotBlank() } ?: extractedBackdrop,
             addonId = baseParsed.addonId?.takeIf { it.isNotBlank() } ?: addonId,
             addonName = baseParsed.addonName?.takeIf { it.isNotBlank() } ?: addonName,
+            cast = extractedCast,
             videos = parsedVideos,
         ).withNormalizedFallbackFields()
     }
@@ -799,11 +830,14 @@ class StremioAddonClient {
         forceRefresh: Boolean = false,
         isPrefetch: Boolean = false,
         allowAdultAddons: Boolean = false,
+        allowNonAdultAddons: Boolean = true,
     ): List<Stream> = supervisorScope {
         val enabledAddons = addons.filter {
+            val isAdult = isLikelyAdultAddon(it)
             it.enabled &&
                 !it.id.equals("cinemeta", ignoreCase = true) &&
-                (allowAdultAddons || !isLikelyAdultAddon(it))
+                !isYouTubioAddon(it) &&
+                ((isAdult && allowAdultAddons) || (!isAdult && allowNonAdultAddons))
         }
         val encodedId = URLEncoder.encode(streamId, StandardCharsets.UTF_8.name()).replace("%3A", ":")
 

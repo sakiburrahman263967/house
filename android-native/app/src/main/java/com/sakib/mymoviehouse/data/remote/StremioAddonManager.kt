@@ -410,6 +410,7 @@ object StremioAddonManager {
         forceRefresh: Boolean = false,
         isPrefetch: Boolean = false,
         allowAdultAddons: Boolean = false,
+        allowNonAdultAddons: Boolean = true,
     ): List<Stream> = client.fetchRawStreamsWithStatus(
         addons = LocalSourcesStore.getAddons(),
         type = type,
@@ -419,6 +420,7 @@ object StremioAddonManager {
         forceRefresh = forceRefresh,
         isPrefetch = isPrefetch,
         allowAdultAddons = allowAdultAddons,
+        allowNonAdultAddons = allowNonAdultAddons,
     )
 
     suspend fun fetchStreamsFromSingleAddon(

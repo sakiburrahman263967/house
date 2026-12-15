@@ -1308,8 +1308,14 @@ private fun ResourceStreamRow(
                                 Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
                             }
                             isDownloading || isQueued -> showMenu = true
-                            isPaused -> downloadItem?.let { DownloadManager.resumeDownload(context, it.id) }
-                            isFailed -> downloadItem?.let { DownloadManager.resumeDownload(context, it.id) }
+                            isPaused -> downloadItem?.let {
+                                Toast.makeText(context, "Resuming download: ${it.title}", Toast.LENGTH_SHORT).show()
+                                DownloadManager.resumeDownload(context, it.id)
+                            }
+                            isFailed -> downloadItem?.let {
+                                Toast.makeText(context, "Retrying download: ${it.title}", Toast.LENGTH_SHORT).show()
+                                DownloadManager.retryDownloadItem(context, it)
+                            }
                             isDone -> if (stream.isPlayable) onClick()
                             else -> onDownload()
                         }

@@ -115,7 +115,7 @@ object PlayerDesignTokens {
         AmberTint = Color(0xFF111827).copy(alpha = 0.10f),
         AmberTintStrong = Color(0xFF111827).copy(alpha = 0.18f),
         BlueTint = Color(0xFF1E293B).copy(alpha = 0.12f),
-        DangerTint = Color(0xFFE11D48).copy(alpha = 0.12f),
+        DangerTint = Color(0xFFFEF2F2),
         TrackInactive = Color(0xFFE2E8F0),
     )
 

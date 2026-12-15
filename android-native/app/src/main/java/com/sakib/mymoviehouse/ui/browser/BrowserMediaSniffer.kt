@@ -256,26 +256,45 @@ object BrowserAdBlocker {
 
     const val COSMETIC_ADBLOCK_JS = """
         (function(){
-          if (!document.getElementById('__mmh_ad_cosmetic')) {
-            var st = document.createElement('style');
-            st.id = '__mmh_ad_cosmetic';
-            st.textContent = [
-              'ins.adsbygoogle',
-              '[id^="google_ads"]',
-              '[id^="div-gpt-ad"]',
-              '[class*="ad-banner"]',
-              '[class*="popup-ad"]',
-              '[class*="adsbox"]',
-              '[id*="popunder"]',
-              '.exo-ipp-container',
-              'iframe[src*="doubleclick"]',
-              'iframe[src*="googlesyndication"]',
-              'iframe[src*="exoclick"]',
-              'iframe[src*="popads"]',
-              'iframe[src*="adsterra"]',
-              'a[href*="doubleclick.net"]'
-            ].join(',') + '{ display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
-            (document.head || document.documentElement).appendChild(st);
+          function injectStyle() {
+            if (!document.getElementById('__mmh_ad_cosmetic')) {
+              var st = document.createElement('style');
+              st.id = '__mmh_ad_cosmetic';
+              st.textContent = [
+                'ins.adsbygoogle',
+                '[id^="google_ads"]',
+                '[id^="div-gpt-ad"]',
+                '[class*="ad-banner"]',
+                '[class*="popup-ad"]',
+                '[class*="adsbox"]',
+                '[class*="ad-overlay"]',
+                '[class*="popunder"]',
+                '[id*="popunder"]',
+                '[id*="ad_overlay"]',
+                '.exo-ipp-container',
+                '.ad-container',
+                '.ads-wrapper',
+                'ytd-ad-slot-renderer',
+                'ytd-banner-promo-renderer',
+                'ytm-promoted-sparkles-web-renderer',
+                'iframe[src*="doubleclick"]',
+                'iframe[src*="googlesyndication"]',
+                'iframe[src*="exoclick"]',
+                'iframe[src*="popads"]',
+                'iframe[src*="adsterra"]',
+                'iframe[src*="magsrv"]',
+                'iframe[src*="realsrv"]',
+                'a[href*="doubleclick.net"]',
+                'a[href*="adsterra"]',
+                'a[href*="exoclick"]'
+              ].join(',') + '{ display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; height: 0 !important; }';
+              (document.head || document.documentElement).appendChild(st);
+            }
+          }
+          injectStyle();
+          if (!window.__mmhAdObserver && document.documentElement && window.MutationObserver) {
+            window.__mmhAdObserver = new MutationObserver(function(){ injectStyle(); });
+            window.__mmhAdObserver.observe(document.documentElement, { childList: true, subtree: true });
           }
           if (!window.__mmhPopupPatched) {
             window.__mmhPopupPatched = true;
@@ -283,7 +302,7 @@ object BrowserAdBlocker {
             window.open = function(u) {
               if (!u) return null;
               var s = String(u).toLowerCase();
-              if (s.indexOf('pop') !== -1 || s.indexOf('ad') !== -1 || s.indexOf('track') !== -1 || s.indexOf('click') !== -1) {
+              if (s.indexOf('pop') !== -1 || s.indexOf('ad') !== -1 || s.indexOf('track') !== -1 || s.indexOf('click') !== -1 || s.indexOf('banner') !== -1) {
                 return null;
               }
               return origOpen ? origOpen.apply(window, arguments) : null;
