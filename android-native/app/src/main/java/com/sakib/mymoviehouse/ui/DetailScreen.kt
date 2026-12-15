@@ -865,7 +865,7 @@ fun DetailScreen(
             }
 
             // Cast Row (tap an actor to see their filmography & bio)
-            val displayCast = remember(meta) {
+            val displayCast = run {
                 val real = meta?.safeCast.orEmpty()
                 if (real.isNotEmpty()) real
                 else listOf(
