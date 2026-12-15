@@ -402,7 +402,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         )
         trailerJob = viewModelScope.launch {
             val freshDirect = withTimeoutOrNull(4_500L) {
-                runCatching { YouTubioClient.resolveDirectTrailerStream(existingYtId) }.getOrNull()
+                try {
+                    YouTubioClient.resolveDirectTrailerStream(existingYtId)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    null
+                }
             }
             val now = _uiState.value
             val shouldPlay = now.isTrailerSectionOpen && now.userRequestedTrailerPlay
@@ -521,14 +527,18 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     withTimeoutOrNull(12_500L) {
                         // Priority 2: YouTubio addon search (title + "official trailer")
                         // Priority 3: YouTube search fallback for titles without IMDb ID
-                        val ytOutcome = runCatching {
+                        val ytOutcome = try {
                             YouTubioClient.resolveTrailerWithDiagnostics(
                                 title = cleanTitle,
                                 year = year,
                                 seasonNumber = seasonNumber,
                                 forceRefresh = forceRefresh,
                             )
-                        }.getOrNull()
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            null
+                        }
                         metaCandidates to ytOutcome
                     }
                 }
@@ -542,16 +552,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     .distinctBy { it.ytId.ifBlank { it.streamUrl.orEmpty() } }
 
                 val rawResolved = allCandidates.firstOrNull()
+                // Publish the resolved trailer immediately. Upgrading to a
+                // direct mp4 URL needs a network call and must not block
+                // playback state; it is resolved in the background below.
                 val resolvedDirectStream = rawResolved?.let { cand ->
-                    val existingUrl = cand.streamUrl?.takeIf { it.startsWith("http") }
-                    if (existingUrl != null) {
+                    cand.streamUrl?.takeIf { it.startsWith("http") }?.let { existingUrl ->
                         com.sakib.mymoviehouse.data.remote.DirectTrailerStream(existingUrl, cand.streamHeaders)
-                    } else {
-                        cand.ytId.takeIf { it.isNotBlank() }?.let { yt ->
-                            withTimeoutOrNull(4_500L) {
-                                runCatching { YouTubioClient.resolveDirectTrailerStream(yt) }.getOrNull()
-                            }
-                        }
                     }
                 }
                 val resolved = rawResolved?.copy(
@@ -595,6 +601,27 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                     trailerFallbackUrl = extUrl,
                 )
                 completedUpdate = true
+                val ytToUpgrade = resolved?.ytId?.takeIf { it.isNotBlank() && resolvedDirectStream == null }
+                if (ytToUpgrade != null) {
+                    launch {
+                        val freshDirect = withTimeoutOrNull(4_500L) {
+                            try {
+                                YouTubioClient.resolveDirectTrailerStream(ytToUpgrade)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                null
+                            }
+                        }
+                        if (freshDirect != null && _uiState.value.trailerYtId == ytToUpgrade) {
+                            _uiState.value = _uiState.value.copy(
+                                trailerDirectUrl = freshDirect.url,
+                                trailerDirectHeaders = freshDirect.headers,
+                                trailerStreamResult = "direct_mp4",
+                            )
+                        }
+                    }
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -773,14 +800,18 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             )
             trailerJob = viewModelScope.launch {
                 val ytOutcome = withTimeoutOrNull(12_500L) {
-                    runCatching {
+                    try {
                         YouTubioClient.resolveTrailerWithDiagnostics(
                             title = cleanTitle,
                             year = current.meta?.displayYear,
                             seasonNumber = seasonNum,
                             forceRefresh = true,
                         )
-                    }.getOrNull()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        null
+                    }
                 }
                 val candidate = ytOutcome?.trailer?.takeIf { it.ytId !in failedTrailerYtIds }
                 val extUrl = candidate?.ytId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
