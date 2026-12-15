@@ -1,5 +1,6 @@
 package com.sakib.mymoviehouse.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,15 +29,20 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -47,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,9 +71,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,11 +94,14 @@ import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.LandscapePlatformCard
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
+import com.sakib.mymoviehouse.ui.components.YouTubePremiumModal
+import com.sakib.mymoviehouse.ui.components.isYouTubeGoogleAccountSynced
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
+import com.sakib.mymoviehouse.ui.theme.ThemeStore
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.viewmodel.CatalogExplorerState
 import com.sakib.mymoviehouse.viewmodel.HomeCategoryFilter
@@ -187,6 +200,10 @@ fun HomeScreen(
     val explorerState by viewModel.explorerState.collectAsStateWithLifecycle()
     val repoGroupModal by viewModel.repoGroupModal.collectAsStateWithLifecycle()
     val appContext = LocalContext.current.applicationContext
+    var showYouTubePremiumModal by remember { mutableStateOf(false) }
+    var youtubeInitialQuery by remember { mutableStateOf("") }
+    var youtubeInitialUrl by remember { mutableStateOf("https://m.youtube.com") }
+    var isYouTubeSynced by remember { mutableStateOf(isYouTubeGoogleAccountSynced()) }
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -342,11 +359,17 @@ fun HomeScreen(
                         StreamingPlatformsSection(
                             state = platformState,
                             allPlatforms = allPlatforms,
+                            isYouTubeSynced = isYouTubeSynced,
                             onSelectCategory = { viewModel.selectPlatformCategory(it) },
                             onSelectPlatform = { viewModel.selectPlatform(it) },
                             onRemoveCustom = { viewModel.removeCustomPlatform(it) },
                             onOpenAddModal = { viewModel.openAddPlatformDialog() },
                             onOpenFullModal = { viewModel.openPlatformModal() },
+                            onOpenYouTube = { query, url ->
+                                youtubeInitialQuery = query
+                                youtubeInitialUrl = url
+                                showYouTubePremiumModal = true
+                            },
                             onMovieClick = onMovieClick,
                         )
                     }
@@ -672,6 +695,18 @@ fun HomeScreen(
             },
         )
     }
+
+    if (showYouTubePremiumModal) {
+        YouTubePremiumModal(
+            initialQuery = youtubeInitialQuery,
+            initialUrl = youtubeInitialUrl,
+            onSyncStateChanged = { isYouTubeSynced = it },
+            onDismiss = {
+                isYouTubeSynced = isYouTubeGoogleAccountSynced()
+                showYouTubePremiumModal = false
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -811,10 +846,24 @@ private fun HeroSlideCard(
                 )
             }
 
+            val isLight = ThemeStore.isLightCompose
+            val heroScrim = remember(isLight) {
+                if (isLight) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            GlassColors.Surface.copy(alpha = 0.58f),
+                            GlassColors.Surface.copy(alpha = 0.96f),
+                        )
+                    )
+                } else {
+                    HeroScrimBrush
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(HeroScrimBrush)
+                    .background(heroScrim)
             )
 
             Column(
@@ -831,14 +880,17 @@ private fun HeroSlideCard(
                     Box(
                         modifier = Modifier
                             .clip(PillShape)
-                            .background(GlassColors.Accent.copy(alpha = 0.28f))
+                            .background(
+                                if (isLight) Color.Black.copy(alpha = 0.72f)
+                                else GlassColors.Accent.copy(alpha = 0.28f)
+                            )
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         val typeStr = if (meta.type == "series" || meta.type == "tv") "SERIES" else "MOVIE"
                         val yr = meta.displayYear.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                         Text(
                             text = "TRENDING #$rank • $typeStr$yr",
-                            color = GlassColors.AccentCyan,
+                            color = if (isLight) Color.White else GlassColors.AccentCyan,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -848,7 +900,7 @@ private fun HeroSlideCard(
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
-                                .background(Color.Black.copy(alpha = 0.5f))
+                                .background(Color.Black.copy(alpha = 0.72f))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(
@@ -864,7 +916,7 @@ private fun HeroSlideCard(
 
                 Text(
                     text = meta.displayTitle,
-                    color = Color.White,
+                    color = if (isLight) GlassColors.TextPrimary else Color.White,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
@@ -1093,11 +1145,13 @@ private fun ContinueWatchingRow(
 private fun StreamingPlatformsSection(
     state: PlatformShelfState,
     allPlatforms: List<PlatformPreset>,
+    isYouTubeSynced: Boolean,
     onSelectCategory: (String) -> Unit,
     onSelectPlatform: (PlatformPreset) -> Unit,
     onRemoveCustom: (String) -> Unit,
     onOpenAddModal: () -> Unit,
     onOpenFullModal: () -> Unit,
+    onOpenYouTube: (query: String, url: String) -> Unit,
     onMovieClick: (Meta) -> Unit,
 ) {
     val visiblePlatforms by remember(state.category, allPlatforms) {
@@ -1195,7 +1249,14 @@ private fun StreamingPlatformsSection(
                     shape = RoundedCornerShape(18.dp),
                     contentPadding = 12.dp,
                     borderColor = if (active) accent else GlassColors.GlassBorder,
-                    onClick = { onSelectPlatform(platform) },
+                    onClick = {
+                        onSelectPlatform(platform)
+                        if (platform.id.equals("ytpremium", ignoreCase = true) ||
+                            platform.name.contains("youtube", ignoreCase = true)
+                        ) {
+                            onOpenYouTube("", "https://m.youtube.com")
+                        }
+                    },
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1244,6 +1305,170 @@ private fun StreamingPlatformsSection(
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
+        } else if (state.selectedPlatform.id.equals("ytpremium", ignoreCase = true) ||
+            state.selectedPlatform.name.contains("youtube", ignoreCase = true)
+        ) {
+            var ytSearchQuery by remember { mutableStateOf("") }
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                shape = RoundedCornerShape(22.dp),
+                contentPadding = 16.dp,
+                borderColor = Color(0xFFFF0000).copy(alpha = 0.45f),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayCircle,
+                                contentDescription = null,
+                                tint = Color(0xFFFF0000),
+                                modifier = Modifier.size(26.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = "YouTube Premium",
+                                    color = GlassColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    text = if (isYouTubeSynced) {
+                                        "Synced with Mr Naughty Browser Google session"
+                                    } else {
+                                        "Sign in here or in Mr Naughty Browser to sync"
+                                    },
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                        val syncBadgeColor = if (isYouTubeSynced) GlassColors.Emerald else GlassColors.Gold
+                        Surface(
+                            shape = PillShape,
+                            color = syncBadgeColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, syncBadgeColor.copy(alpha = 0.4f)),
+                        ) {
+                            Text(
+                                text = if (isYouTubeSynced) "Account Synced" else "Not Signed In",
+                                color = syncBadgeColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(PillShape)
+                            .background(GlassColors.GlassFillStrong)
+                            .border(1.dp, GlassColors.GlassBorder, PillShape)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = GlassColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        BasicTextField(
+                            value = ytSearchQuery,
+                            onValueChange = { ytSearchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = GlassColors.TextPrimary, fontSize = 13.sp),
+                            cursorBrush = SolidColor(GlassColors.Accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { onOpenYouTube(ytSearchQuery.trim(), "https://m.youtube.com") },
+                            ),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (ytSearchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search YouTube videos, channels...",
+                                        color = GlassColors.TextTertiary,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                        AccentPillButton(
+                            onClick = { onOpenYouTube(ytSearchQuery.trim(), "https://m.youtube.com") },
+                        ) {
+                            Text(
+                                text = "Search",
+                                color = GlassColors.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AccentPillButton(
+                            onClick = { onOpenYouTube("", "https://m.youtube.com") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Open YouTube",
+                                    color = GlassColors.Black,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
+                        }
+                        GlassPillButton(
+                            onClick = {
+                                onOpenYouTube(
+                                    "",
+                                    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com",
+                                )
+                            },
+                            borderColor = GlassColors.AccentCyan.copy(alpha = 0.55f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.AccountCircle, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Sync Account",
+                                    color = GlassColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             // Subheader: Popular on <Platform> • Landscape Cinema Mode + See More →
             Row(

@@ -473,6 +473,9 @@ open class HomeRepository {
     ): List<Meta> = coroutineScope {
         val query = platformName.trim()
         val lowerName = query.lowercase()
+        if (platformId.equals("ytpremium", ignoreCase = true) || lowerName.contains("youtube")) {
+            return@coroutineScope emptyList()
+        }
         val isAdultPlatform = category.equals("adult", ignoreCase = true) ||
             platformId.orEmpty().contains("adult", ignoreCase = true)
         if (isAdultPlatform) {
@@ -526,20 +529,10 @@ open class HomeRepository {
                         t.contains("download app")
                 }
 
-                // 1. Try Film1K / Cinemeta / Stremio non-YouTube matches for exact OTT brand (especially Vivamax / Ullu / ALTBalaji)
+                // 1. Dedicated 18+ scrapers only (never query Cinemeta for Ullu/18+, which returns random mainstream/YouTube titles)
                 val film1kBrandDeferred = async {
                     if (primaryQuery.isBlank() || pKey.contains("faphouse") || pKey.contains("adulttime")) emptyList()
                     else runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, searchQuery = primaryQuery) }.getOrDefault(emptyList())
-                }
-                val cinemetaBrandDeferred = async {
-                    if (isIndianOtt || isAsianOtt) {
-                        val q = brandQueries.firstOrNull().orEmpty()
-                        if (q.isNotBlank()) {
-                            runCatching { StremioAddonManager.searchCinemeta(q) }.getOrDefault(emptyList())
-                                .filterNot(isYoutubeSpam)
-                                .filter { !it.bestPoster.isNullOrBlank() }
-                        } else emptyList()
-                    } else emptyList()
                 }
                 val adultDirectDeferred = async {
                     val tubeQuery = when {
@@ -550,23 +543,29 @@ open class HomeRepository {
                         else -> primaryQuery.ifBlank { "hd" }
                     }
                     val epornerHits = runCatching { DirectSiteScrapers.scrapeEpornerCatalog(tubeQuery, 1) }.getOrDefault(emptyList())
-                    if (epornerHits.isNotEmpty() || (!isIndianOtt && !isAsianOtt)) epornerHits
-                    else runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, primaryQuery.ifBlank { "indian" }) }.getOrDefault(emptyList())
+                    val xnxxHits = if (epornerHits.size < 6 && (isIndianOtt || isAsianOtt)) {
+                        runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, "${primaryQuery.ifBlank { "indian" }} web series") }.getOrDefault(emptyList())
+                    } else emptyList()
+                    epornerHits + xnxxHits
                 }
 
-                val brandResults = (film1kBrandDeferred.await() + cinemetaBrandDeferred.await() + adultDirectDeferred.await())
+                val brandResults = (film1kBrandDeferred.await() + adultDirectDeferred.await())
                     .filterNot(isYoutubeSpam)
                     .distinctBy { searchMetaKey(it) }
 
-                if (brandResults.size >= 6) {
-                    return@withTimeoutOrNull brandResults.take(24).map {
-                        it.copy(
-                            addonName = it.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
-                        ).withNormalizedFallbackFields()
-                    }
+                val tagAdultPlatform: (Meta) -> Meta = { m ->
+                    val mergedGenres = (m.safeGenres + listOf("Adult", platformName)).distinct()
+                    m.copy(
+                        addonName = m.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
+                        genres = mergedGenres,
+                    ).withNormalizedFallbackFields()
                 }
 
-                // 2. Regional/category fallback (never YouTubio): Film1K country/erotic + regional 18+
+                if (brandResults.size >= 6) {
+                    return@withTimeoutOrNull brandResults.take(24).map(tagAdultPlatform)
+                }
+
+                // 2. Regional/category 18+ fallback (never Cinemeta / YouTubio)
                 val fallbackResults = when {
                     isAsianOtt -> {
                         val ph = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, country = "philippines") }.getOrDefault(emptyList())
@@ -592,11 +591,7 @@ open class HomeRepository {
                     .filterNot(isYoutubeSpam)
                     .distinctBy { searchMetaKey(it) }
                     .take(24)
-                    .map {
-                        it.copy(
-                            addonName = it.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
-                        ).withNormalizedFallbackFields()
-                    }
+                    .map(tagAdultPlatform)
             }.orEmpty()
         }
 
@@ -946,7 +941,7 @@ open class HomeRepository {
         forceRefresh: Boolean = false,
         onPartial: suspend (Meta) -> Unit,
     ): Meta {
-        val metaCacheKey = "merged_meta|$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
+        val metaCacheKey = "merged_meta_v2|$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
         val metaTtl = HttpCacheEngine.FetchTtl(
             freshMs = PrefsStore.getMetaFreshTtlMs(),
             staleMs = PrefsStore.getMetaStaleTtlMs(),
@@ -1073,6 +1068,7 @@ open class HomeRepository {
         val needsTitleEnrichment = postImdb == null ||
             postImdb.validTitleOrNull == null ||
             postImdb.bestPoster == null ||
+            postImdb.safeCast.isEmpty() ||
             (isSeriesType && postImdb.safeVideos.isEmpty())
         val fallbackTitle = postImdb?.validTitleOrNull ?: previewFallback?.validTitleOrNull
         if (needsTitleEnrichment && fallbackTitle != null) {
@@ -1125,7 +1121,7 @@ open class HomeRepository {
 
     open suspend fun prefetchMeta(type: String, id: String) {
         if (id.isBlank() || DirectSiteScrapers.isCustomScrapedId(id)) return
-        val metaCacheKey = "merged_meta|$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
+        val metaCacheKey = "merged_meta_v2|$type|$id|${LocalSourcesStore.computeSourcesSignature()}"
         val freshExisting = HttpCacheRepository.getCachedTyped<Meta>(
             key = metaCacheKey,
             kind = CacheKind.META,
@@ -1650,15 +1646,23 @@ open class HomeRepository {
             else -> id
         }
 
+        val isAdultItem = resolvedMeta?.safeGenres?.any { g ->
+            g.equals("Adult", ignoreCase = true) ||
+                g.equals("18+", ignoreCase = true) ||
+                g.equals("NSFW", ignoreCase = true) ||
+                g.equals("Erotic", ignoreCase = true) ||
+                g.equals("JAV", ignoreCase = true)
+        } == true
+
         val ftpServers = LocalSourcesStore.getFtpServers()
-        val embyServers = if (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_EMBY_SERVERS)) {
+        val embyServers = if (!isAdultItem && LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_EMBY_SERVERS)) {
             LocalSourcesStore.getEmbyServers()
         } else emptyList()
-        val useBdix = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_BDIX_FTP)
-        val useCustomFtp = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_CUSTOM_FTP)
-        val useMovieBox = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX) || id.startsWith("mb:")
-        val useDramachi = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI) || id.startsWith("dr:")
-        val use4kHdHub = LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_4KHDHUB) || id.startsWith("4khd:")
+        val useBdix = !isAdultItem && LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_BDIX_FTP)
+        val useCustomFtp = !isAdultItem && LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_CUSTOM_FTP)
+        val useMovieBox = !isAdultItem && (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_MOVIEBOX) || id.startsWith("mb:"))
+        val useDramachi = !isAdultItem && (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_DRAMACHI) || id.startsWith("dr:"))
+        val use4kHdHub = !isAdultItem && (LocalSourcesStore.isDirectProviderEnabled(LocalSourcesStore.PROVIDER_4KHDHUB) || id.startsWith("4khd:"))
 
         val title = resolvedMeta?.displayTitle?.takeIf { it != "Untitled" }
         val year = resolvedMeta?.displayYear?.takeIf { it.length >= 4 }
@@ -1672,6 +1676,8 @@ open class HomeRepository {
                     onStreamsBatch = onStreamsBatch,
                     forceRefresh = forceRefresh,
                     isPrefetch = isPrefetch,
+                    allowAdultAddons = isAdultItem,
+                    allowNonAdultAddons = !isAdultItem,
                 )
             }.getOrDefault(emptyList())
         }

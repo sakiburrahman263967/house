@@ -837,6 +837,121 @@ object DownloadManager {
         return Result.success(item)
     }
 
+    fun saveDataUrlDownload(
+        context: Context,
+        dataUrl: String,
+        title: String? = null,
+        mimeType: String = "",
+        pageUrl: String? = null,
+    ) {
+        val appCtx = context.applicationContext
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        scope.launch {
+            try {
+                val raw = dataUrl.trim()
+                if (!raw.startsWith("data:", ignoreCase = true)) {
+                    mainHandler.post {
+                        android.widget.Toast.makeText(appCtx, "Unsupported blob/data payload", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+                val commaIdx = raw.indexOf(',')
+                if (commaIdx <= 5) {
+                    mainHandler.post {
+                        android.widget.Toast.makeText(appCtx, "Empty browser file data", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+                val headerMeta = raw.substring(5, commaIdx)
+                val payload = raw.substring(commaIdx + 1)
+                val isBase64 = headerMeta.contains(";base64", ignoreCase = true)
+                val parsedMime = headerMeta.substringBefore(';').trim().ifBlank { mimeType.trim() }
+                val bytes = if (isBase64) {
+                    android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                } else {
+                    java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+                }
+                if (bytes.isEmpty()) {
+                    mainHandler.post {
+                        android.widget.Toast.makeText(appCtx, "Downloaded file was empty", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                val ext = when (parsedMime.lowercase(Locale.US)) {
+                    "video/mp4" -> ".mp4"
+                    "video/x-matroska" -> ".mkv"
+                    "video/webm" -> ".webm"
+                    "video/quicktime" -> ".mov"
+                    "audio/mpeg", "audio/mp3" -> ".mp3"
+                    "audio/mp4", "audio/aac" -> ".m4a"
+                    "application/pdf" -> ".pdf"
+                    "application/vnd.android.package-archive" -> ".apk"
+                    "application/zip" -> ".zip"
+                    "image/png" -> ".png"
+                    "image/jpeg", "image/jpg" -> ".jpg"
+                    "image/webp" -> ".webp"
+                    else -> {
+                        val rawExt = title?.substringAfterLast('.', "")?.trim()?.lowercase(Locale.US).orEmpty()
+                        if (rawExt in setOf("mp4", "mkv", "webm", "mov", "avi", "mp3", "m4a", "pdf", "apk", "zip", "png", "jpg", "jpeg", "webp")) {
+                            ".$rawExt"
+                        } else ".mp4"
+                    }
+                }
+
+                val rawTitle = title?.trim()?.takeIf { it.isNotBlank() } ?: "Browser_Download"
+                val baseName = DownloadEngine.cleanFilename(rawTitle.substringBeforeLast('.')).ifBlank { "Browser_Download" }
+                val dir = getDownloadDir(appCtx)
+                if (!dir.exists()) dir.mkdirs()
+                val shortId = UUID.randomUUID().toString().take(6)
+                var outFile = File(dir, "$baseName$ext")
+                if (outFile.exists()) {
+                    outFile = File(dir, "${baseName}_$shortId$ext")
+                }
+                outFile.writeBytes(bytes)
+
+                val itemId = UUID.randomUUID().toString()
+                val entity = DownloadItemEntity(
+                    id = itemId,
+                    title = rawTitle,
+                    type = "movie",
+                    streamUrl = pageUrl?.takeIf { it.isNotBlank() } ?: "blob://local/$baseName$ext",
+                    originalUrl = pageUrl?.takeIf { it.isNotBlank() } ?: raw.take(200),
+                    quality = "BLOB",
+                    language = "",
+                    targetFilePath = outFile.absolutePath,
+                    partFilePath = "${outFile.absolutePath}.part",
+                    totalBytes = bytes.size.toLong(),
+                    downloadedBytes = bytes.size.toLong(),
+                    acceptRanges = false,
+                    status = DownloadStatus.COMPLETED,
+                    sourceName = "Mr Naughty Browser",
+                    hostName = pageUrl?.let { DownloadEngine.maskHostName(it) } ?: "Browser",
+                    connectionCount = 1,
+                    finalPath = outFile.absolutePath,
+                    containerFormat = ext.removePrefix(".").uppercase(Locale.US),
+                    mediaValidated = !parsedMime.startsWith("text/html", ignoreCase = true),
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+                DownloadDatabase.getInstance(appCtx).downloadDao().insertOrUpdateDownload(entity)
+                runCatching {
+                    android.media.MediaScannerConnection.scanFile(appCtx, arrayOf(outFile.absolutePath), arrayOf(parsedMime.ifBlank { "*/*" }), null)
+                }
+                emitSnackbar("Saved: $rawTitle")
+                mainHandler.post {
+                    android.widget.Toast.makeText(appCtx, "Download saved: $rawTitle", android.widget.Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "Failed to save browser download"
+                AppLogger.dlError("saveDataUrlDownload failed: $msg", e)
+                mainHandler.post {
+                    android.widget.Toast.makeText(appCtx, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     fun pauseAll(context: Context) {
         val appCtx = context.applicationContext
         scope.launch {

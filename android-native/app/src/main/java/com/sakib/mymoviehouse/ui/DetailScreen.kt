@@ -297,6 +297,11 @@ fun DetailScreen(
             ).show()
         }
         if (chosen.isEmbed) {
+            android.widget.Toast.makeText(
+                context,
+                "Resolving download link...",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
             // Stage 15: resolve embed to a direct media URL before enqueueing.
             coroutineScope.launch {
                 val resolved = embedResolveController.resolveForDownload(context, chosen)
@@ -313,6 +318,11 @@ fun DetailScreen(
                 }
             }
         } else if (chosen.fromStaleCache && !chosen.isEmbed) {
+            android.widget.Toast.makeText(
+                context,
+                "Verifying download link...",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
             coroutineScope.launch {
                 val verified = viewModel.verifyStreamBeforeStart(chosen, forDownload = true)
                 if (verified != null) {
@@ -329,12 +339,14 @@ fun DetailScreen(
             enqueueVerified(chosen)
         }
     }
+    val hasDisplayCast = meta != null &&
+        (meta.safeCast.any { it.name.isNotBlank() } || meta.safeDirector.any { it.isNotBlank() })
     val trailerSectionItemIndex = 1 +
         (if (trailerDebugEnabled && !isAzNudeItem) 1 else 0) +
         (if (state.isMetaLoading && meta == null) 1 else 0) +
         (if (!state.metaError.isNullOrBlank()) 1 else 0) +
         1 + // metadata_card
-        (if (meta != null && meta.safeCast.isNotEmpty()) 1 else 0)
+        (if (hasDisplayCast) 1 else 0)
 
     val seasonsItemIndex = trailerSectionItemIndex +
         (if (!isAzNudeItem && state.isTrailerSectionOpen) 1 else 0)
@@ -392,17 +404,24 @@ fun DetailScreen(
                         )
                     }
 
+                    val isLightTheme = com.sakib.mymoviehouse.ui.theme.ThemeStore.isLightCompose
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = 0.45f),
-                                        Color.Black.copy(alpha = 0.65f),
-                                        Color.Black,
+                                if (isLightTheme) {
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Black.copy(alpha = 0.22f),
+                                        0.52f to GlassColors.Background.copy(alpha = 0.80f),
+                                        1.0f to GlassColors.Background,
                                     )
-                                )
+                                } else {
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Black.copy(alpha = 0.45f),
+                                        0.6f to Color.Black.copy(alpha = 0.65f),
+                                        1.0f to GlassColors.Background,
+                                    )
+                                }
                             )
                     )
 
@@ -511,7 +530,7 @@ fun DetailScreen(
                         ) {
                             Text(
                                 text = meta?.displayTitle ?: "Loading...",
-                                color = Color.White,
+                                color = GlassColors.TextPrimary,
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 2,
@@ -865,15 +884,12 @@ fun DetailScreen(
             }
 
             // Cast Row (tap an actor to see their filmography & bio)
-            val displayCast = run {
-                val real = meta?.safeCast.orEmpty()
+            val displayCast = remember(meta) {
+                val real = meta?.safeCast.orEmpty().filter { it.name.isNotBlank() }
                 if (real.isNotEmpty()) real
-                else listOf(
-                    CastMember(name = "Lead Star", character = "Main Character"),
-                    CastMember(name = "Supporting Star", character = "Co-Star"),
-                    CastMember(name = "Guest Actor", character = "Special Appearance"),
-                    CastMember(name = "Director", character = "Filmmaker"),
-                )
+                else meta?.safeDirector.orEmpty()
+                    .filter { it.isNotBlank() }
+                    .map { CastMember(name = it, character = "Director") }
             }
             if (displayCast.isNotEmpty()) {
                 item(key = "cast_section", contentType = "cast_section") {
@@ -1054,7 +1070,7 @@ fun DetailScreen(
                                         ) {
                                             Text(
                                                 text = "Trailer finished",
-                                                color = GlassColors.TextSecondary,
+                                                color = Color.White.copy(alpha = 0.85f),
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                             )
@@ -1074,7 +1090,7 @@ fun DetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black),
+                                            .background(GlassColors.Charcoal),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Column(
@@ -1376,6 +1392,7 @@ fun DetailScreen(
                             startDownloadGuarded(stream, null)
                         },
                         isSeries = isSeriesContent,
+                        lightTheme = com.sakib.mymoviehouse.ui.theme.ThemeStore.isLightCompose,
                         rowResolveStates = embedRowStates,
                         onManualPlay = { stream ->
                             manualResolveForDownload = false
@@ -2017,7 +2034,7 @@ private fun EpisodeGlassCard(
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .clip(PillShape)
-                        .background(if (selected) GlassColors.Accent else Color.Black)
+                        .background(if (selected) GlassColors.Accent else Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text("E${episode.episodeNumber}", color = if (selected) GlassColors.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -2030,14 +2047,14 @@ private fun EpisodeGlassCard(
                             .padding(6.dp)
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color.Black)
+                            .background(Color.Black.copy(alpha = 0.72f))
                             .clickable { onDownload() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.FileDownload,
                             contentDescription = "Download Episode ${episode.episodeNumber}",
-                            tint = GlassColors.AccentHover,
+                            tint = Color.White,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -2433,9 +2450,11 @@ private fun MovieDownloadBottomSheet(
                         return@AccentPillButton
                     }
                     if (spaceError != null) {
+                        android.widget.Toast.makeText(context, spaceError, android.widget.Toast.LENGTH_SHORT).show()
                         DownloadManager.emitSnackbar(spaceError)
                         return@AccentPillButton
                     }
+                    android.widget.Toast.makeText(context, "Starting download...", android.widget.Toast.LENGTH_SHORT).show()
                     onStartDownload(chosen, targetEpisode)
                     onDismiss()
                 },
@@ -3063,6 +3082,11 @@ private fun SeasonBatchDownloadSheet(
                         return@AccentPillButton
                     }
                     if (toDownload.isNotEmpty()) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Queueing ${toDownload.size} episodes for download...",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                         val effectiveMap = streamsByEpisode.toMutableMap()
                         manualOverrides.forEach { (epId, over) ->
                             effectiveMap[epId] = listOf(over) + effectiveMap[epId].orEmpty().filterNot { it.playableUrl == over.playableUrl }

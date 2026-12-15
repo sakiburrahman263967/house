@@ -76,7 +76,6 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Forward10
@@ -104,7 +103,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -307,7 +305,8 @@ fun VideoPlayerScreen(
     var activeSizeBadge by remember(initialStreamObj) { mutableStateOf(initialStreamObj?.sizeBadge) }
     val failedUrls = remember(mediaId, title) { mutableStateListOf<String>() }
     var reloadNonce by remember { mutableIntStateOf(0) }
-    var hwDecoderEnabled by remember(activeStreamUrl, reloadNonce) { mutableStateOf(true) }
+    var hwDecoderEnabled by remember(activeStreamUrl) { mutableStateOf(true) }
+    var hwToSwTriedForUrl by remember(activeStreamUrl) { mutableStateOf(false) }
     var videoFrameRendered by remember(activeStreamUrl, reloadNonce) { mutableStateOf(false) }
     var voutRenderCount by remember(activeStreamUrl, reloadNonce) { mutableIntStateOf(0) }
     var resumeAnchorMs by remember(streamUrl) { mutableLongStateOf(resumePositionMs) }
@@ -504,6 +503,26 @@ fun VideoPlayerScreen(
         val targetTag = if (isOfflineLocal) "offline" else AppLogger.maskUrl(failingUrl)
         if (!activeIsEmbed &&
             !isLiveTv &&
+            hwDecoderEnabled &&
+            !hwToSwTriedForUrl &&
+            failingUrl != DUMMY_VIDEO_URL &&
+            failingUrl.isNotBlank()
+        ) {
+            hwToSwTriedForUrl = true
+            AppLogger.player("engine_failed engine=mpv target=$targetTag reason=$rawErr action=auto_switch_sw")
+            coroutineScope.launch(Dispatchers.Main.immediate) {
+                if (!isLiveTv) {
+                    resumeAnchorMs = captureCurrentPositionMs()
+                }
+                hwDecoderEnabled = false
+                runCatching { mpvPlayer?.hwDecoderEnabled = false }
+                playbackError = null
+                isBuffering = true
+                reloadNonce++
+                showOsd("Using built-in SW decoder...")
+            }
+        } else if (!activeIsEmbed &&
+            !isLiveTv &&
             !autoEngineFallbackTriedForUrl &&
             failingUrl != DUMMY_VIDEO_URL &&
             failingUrl.isNotBlank()
@@ -517,7 +536,7 @@ fun VideoPlayerScreen(
                 playbackError = null
                 isBuffering = true
                 reloadNonce++
-                showOsd("Retrying...")
+                showOsd("Retrying stream...")
             }
         } else {
             coroutineScope.launch {
@@ -1849,7 +1868,13 @@ fun VideoPlayerScreen(
                         modifier = Modifier.height(42.dp),
                         tone = PlayerGlassTone.TOP_FROST,
                         onClick = {
-                            showOsd(if (hwDecoderEnabled) "Native HW decoding ON" else "Software decoding")
+                            val nextHw = !hwDecoderEnabled
+                            val pos = captureCurrentPositionMs()
+                            if (!isLiveTv && pos > 0L) resumeAnchorMs = pos
+                            hwDecoderEnabled = nextHw
+                            runCatching { mpvPlayer?.hwDecoderEnabled = nextHw }
+                            reloadNonce++
+                            showOsd(if (nextHw) "Native HW decoding ON" else "Built-in SW decoding ON")
                         },
                     ) {
                         Text(
@@ -2098,10 +2123,10 @@ fun VideoPlayerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PlayerGlassCircleButton(
-                                    icon = Icons.Filled.ContentCut,
-                                    contentDescription = "Crop",
+                                    icon = Icons.Filled.PhotoCamera,
+                                    contentDescription = "Screenshot",
                                     tone = PlayerGlassTone.BOTTOM_FROST,
-                                ) { overlayPopup = PlayerOverlayPopup.CROP }
+                                ) { captureScreenshot() }
 
                                 PlayerGlassCircleButton(
                                     icon = Icons.Filled.PictureInPictureAlt,
@@ -3036,8 +3061,6 @@ private fun PlayerOverlayPopupContent(
                     text = when (popup) {
                         PlayerOverlayPopup.SPEED -> "Playback Speed"
                         PlayerOverlayPopup.AB_LOOP -> "A-B Loop"
-                        PlayerOverlayPopup.CROP -> "Crop"
-                        PlayerOverlayPopup.ZOOM -> "Zoom"
                         else -> ""
                     },
                     color = Color.White,
@@ -3093,20 +3116,6 @@ private fun PlayerOverlayPopupContent(
                             Text("Clear", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
-                }
-                PlayerOverlayPopup.CROP -> {
-                    Text(
-                        text = "Crop is applied via aspect ratio (Fit button). Use Fit to cycle Fill / 16:9 / 4:3 / Fit Screen / 21:9.",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 12.sp,
-                    )
-                }
-                PlayerOverlayPopup.ZOOM -> {
-                    Text(
-                        text = "Pinch or double-tap edges to zoom. Use Fit to reset aspect.",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 12.sp,
-                    )
                 }
                 else -> {}
             }
@@ -3172,7 +3181,7 @@ private val ASPECT_MODES = listOf("Fill", "16:9", "4:3", "Fit Screen", "21:9")
 private val SPEED_OPTIONS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f, 4.0f)
 
 enum class PlayerOverlayPopup {
-    NONE, SPEED, AB_LOOP, CROP, ZOOM
+    NONE, SPEED, AB_LOOP
 }
 
 private fun formatDuration(ms: Long): String {

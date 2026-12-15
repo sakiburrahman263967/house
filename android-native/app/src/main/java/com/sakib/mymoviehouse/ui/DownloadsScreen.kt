@@ -386,7 +386,7 @@ fun DownloadsScreen(
             }
         }
 
-        // Quick Tools Strip: Built-in XBrowser, Open Local Video, Stream/Download URL, Multi-Select Bulk Delete
+        // Quick Tools Strip: Built-in Mr Naughty Browser, Open Local Video, Stream/Download URL, Multi-Select Bulk Delete
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1416,6 +1416,8 @@ fun DownloadsScreen(
                                     isHls = hlsOverride,
                                 )
                                 if (res.isSuccess) {
+                                    val startedLabel = titleInput.trim().ifBlank { "Manual Stream" }
+                                    android.widget.Toast.makeText(context, "Download started: $startedLabel", android.widget.Toast.LENGTH_SHORT).show()
                                     showManualStreamDialog = false
                                 } else {
                                     modalError = res.exceptionOrNull()?.message ?: "Invalid stream URL"
@@ -1921,7 +1923,7 @@ private fun SegmentBlockMap(segments: List<DownloadSegmentEntity>) {
                         when {
                             seg.isCompleted || segProgress >= 0.999f -> Color(0xFF10B981) // Finished Green
                             segProgress > 0f -> GlassColors.AccentCyan // Downloading Cyan
-                            else -> Color(0xFF2A2A30) // Pending Slate
+                            else -> GlassColors.SecondaryContainer // Pending Slate
                         }
                     )
             )
@@ -2086,7 +2088,7 @@ private fun DeviceStorageBar(
             ) {
                 StorageLegendDot(color = GlassColors.AccentCyan, label = String.format(Locale.US, "App %.2f GB", appUsedGb))
                 StorageLegendDot(color = PlayerDesignTokens.Amber, label = String.format(Locale.US, "Used %.1f GB", otherUsedGb))
-                StorageLegendDot(color = Color(0xFFC9CCD1), label = String.format(Locale.US, "Free %.1f GB", freeGb))
+                StorageLegendDot(color = GlassColors.TextTertiary.copy(alpha = 0.45f), label = String.format(Locale.US, "Free %.1f GB", freeGb))
             }
         }
     }
