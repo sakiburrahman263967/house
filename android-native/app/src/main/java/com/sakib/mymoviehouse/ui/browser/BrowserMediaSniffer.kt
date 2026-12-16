@@ -140,6 +140,16 @@ object BrowserAdBlocker {
         "juicyads.net",
         "ero-advertising.com",
         "plugrush.com",
+        "tsyndicate.com",
+        "adtelligent.com",
+        "vidazoo.com",
+        "serverbid.com",
+        "rubiconproject.com",
+        "yandex.ru",
+        "addthis.com",
+        "sharethis.com",
+        "disqus.com",
+        "histats.com",
     )
 
     private val blockedPathTokens = listOf(

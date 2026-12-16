@@ -13,6 +13,7 @@ import com.sakib.mymoviehouse.data.model.PRESET_STREAMING_PLATFORMS
 import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
+import com.sakib.mymoviehouse.data.remote.DirectSiteScrapers
 import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.AppLogger
@@ -104,8 +105,12 @@ data class CatalogExplorerState(
     val film1kClassic: String = "all",
     val film1kCategory: String = "all",
     // AzNude filters
-    val azSection: String = "recent",
+    val azSection: String = "daily",
     val azLetter: String = "",
+    val azCategory: String = "all",
+    val azDateSlug: String = "",
+    val azCountry: String = "all",
+    val azDailyDates: List<Pair<String, String>> = emptyList(),
 )
 
 class HomeViewModel(private val repository: HomeRepository = HomeRepository()) : ViewModel() {
@@ -498,9 +503,19 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
                     } else emptyList()
                     def.copy(items = items)
                 }
-                // AzNude rows get section titles: 1st = "Videos Added on <today>",
-                // 2nd = "AzNude Trending (18+)". Other rows keep their own name.
-                val title = AdultCatalogPolicy.azNudeRowTitle(hydrated, todayLabel)
+                // AzNude rows get exact website upload date for daily feed and Trending title for trending row.
+                val effectiveDateLabel = if (hydrated.addonId.orEmpty().contains("aznude", true) || hydrated.name.contains("aznude", true)) {
+                    DirectSiteScrapers.latestAzNudeDateLabel
+                        ?: hydrated.safeItems.firstOrNull()?.character
+                            ?.substringBefore(" • AZNude")
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() && !it.equals("Movie", true) && !it.equals("Actress", true) }
+                        ?: runCatching { DirectSiteScrapers.fetchAzNudeDailyPlaylists().firstOrNull()?.dateLabel }.getOrNull()
+                        ?: todayLabel
+                } else {
+                    todayLabel
+                }
+                val title = AdultCatalogPolicy.azNudeRowTitle(hydrated, effectiveDateLabel)
                 if (title != hydrated.name) hydrated.copy(name = title) else hydrated
             }
         }.awaitAll().filter { it.safeItems.isNotEmpty() }
@@ -595,12 +610,34 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
     // ─── Catalog "See More →" Explorer (Pagination + Film1K / AzNude / Search Filters) ───
     fun openCatalogExplorer(catalog: Catalog) {
+        val isAzNude = catalog.addonId?.contains("aznude", true) == true ||
+            catalog.addonName?.contains("aznude", true) == true ||
+            catalog.pluginName?.contains("aznude", true) == true ||
+            catalog.id.contains("aznude", true) ||
+            catalog.name.contains("aznude", true) ||
+            catalog.name.startsWith("Videos Added on", true)
+        val initialAzSection = if (isAzNude && AdultCatalogPolicy.azSectionOf(catalog) == "trending") {
+            "trending"
+        } else {
+            "daily"
+        }
         _explorerState.value = CatalogExplorerState(
             catalog = catalog,
             items = catalog.items,
             isLoading = true,
             page = 1,
+            azSection = initialAzSection,
         )
+        if (isAzNude) {
+            viewModelScope.launch {
+                val refs = runCatching { DirectSiteScrapers.fetchAzNudeDailyPlaylists() }.getOrDefault(emptyList())
+                if (refs.isNotEmpty() && _explorerState.value.catalog?.catalogKey == catalog.catalogKey) {
+                    _explorerState.value = _explorerState.value.copy(
+                        azDailyDates = refs.map { it.slug to it.dateLabel },
+                    )
+                }
+            }
+        }
         fetchExplorerPage(page = 1)
     }
 
@@ -621,6 +658,9 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         film1kCategory: String = _explorerState.value.film1kCategory,
         azSection: String = _explorerState.value.azSection,
         azLetter: String = _explorerState.value.azLetter,
+        azCategory: String = _explorerState.value.azCategory,
+        azDateSlug: String = _explorerState.value.azDateSlug,
+        azCountry: String = _explorerState.value.azCountry,
     ) {
         _explorerState.value = _explorerState.value.copy(
             page = page.coerceAtLeast(1),
@@ -630,19 +670,27 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
             film1kCategory = film1kCategory,
             azSection = azSection,
             azLetter = azLetter,
+            azCategory = azCategory,
+            azDateSlug = azDateSlug,
+            azCountry = azCountry,
         )
         fetchExplorerPage(page.coerceAtLeast(1))
     }
 
     fun resetExplorerFilters() {
+        val cat = _explorerState.value.catalog
+        val defaultAzSection = if (cat != null && AdultCatalogPolicy.azSectionOf(cat) == "trending") "trending" else "daily"
         _explorerState.value = _explorerState.value.copy(
             searchQuery = "",
             film1kCountry = "all",
             film1kYear = "all",
             film1kClassic = "all",
             film1kCategory = "all",
-            azSection = "recent",
+            azSection = defaultAzSection,
             azLetter = "",
+            azCategory = "all",
+            azDateSlug = "",
+            azCountry = "all",
             page = 1,
         )
         fetchExplorerPage(1)
@@ -652,18 +700,30 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
         val st = _explorerState.value
         val catalog = st.catalog ?: return
         val addonId = catalog.addonId ?: return
+        val isAzNude = addonId.contains("aznude", true) ||
+            catalog.addonName?.contains("aznude", true) == true ||
+            catalog.pluginName?.contains("aznude", true) == true ||
+            catalog.id.contains("aznude", true) ||
+            catalog.name.contains("aznude", true) ||
+            catalog.name.startsWith("Videos Added on", true)
         explorerJob?.cancel()
         explorerJob = viewModelScope.launch {
             _explorerState.value = _explorerState.value.copy(isLoading = true)
             val extra = buildMap<String, String> {
                 put("page", page.toString())
                 if (st.searchQuery.isNotBlank()) put("search", st.searchQuery.trim())
-                if (st.film1kCountry != "all") put("country", st.film1kCountry)
-                if (st.film1kYear != "all") put("year", st.film1kYear)
-                if (st.film1kClassic != "all") put("classic", st.film1kClassic)
-                if (st.film1kCategory != "all") put("category", st.film1kCategory)
-                if (st.azSection.isNotBlank()) put("section", st.azSection)
-                if (st.azLetter.isNotBlank()) put("letter", st.azLetter)
+                if (isAzNude) {
+                    if (st.azSection.isNotBlank()) put("section", st.azSection)
+                    if (st.azLetter.isNotBlank()) put("letter", st.azLetter)
+                    if (st.azCategory != "all") put("category", st.azCategory)
+                    if (st.azDateSlug.isNotBlank()) put("dateSlug", st.azDateSlug)
+                    if (st.azCountry != "all") put("country", st.azCountry)
+                } else {
+                    if (st.film1kCountry != "all") put("country", st.film1kCountry)
+                    if (st.film1kYear != "all") put("year", st.film1kYear)
+                    if (st.film1kClassic != "all") put("classic", st.film1kClassic)
+                    if (st.film1kCategory != "all") put("category", st.film1kCategory)
+                }
             }
             val fullItems = runCatching {
                 repository.fetchCatalogItems(addonId, catalog.type, catalog.id, extra)

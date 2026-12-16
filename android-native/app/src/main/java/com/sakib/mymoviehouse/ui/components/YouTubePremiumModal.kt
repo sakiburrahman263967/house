@@ -200,14 +200,14 @@ fun YouTubePremiumModal(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Header Bar
+                    // Header Bar - Cleaned up UI matching app design tokens
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(GlassColors.Surface)
                             .border(1.dp, GlassColors.GlassBorder)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -216,34 +216,51 @@ fun YouTubePremiumModal(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayCircle,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF0000),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = "YouTube Premium",
-                                    color = GlassColors.TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val badgeColor = if (isAccountSynced) GlassColors.Emerald else GlassColors.Gold
-                                Text(
-                                    text = if (isAccountSynced) "Account Synced" else "Guest",
-                                    color = badgeColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(badgeColor.copy(alpha = 0.14f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFFF0000).copy(alpha = 0.15f),
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFF0000),
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "YouTube Premium",
+                                        color = GlassColors.TextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        val badgeColor = if (isAccountSynced) GlassColors.Emerald else GlassColors.Gold
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(badgeColor),
+                                        )
+                                        Text(
+                                            text = if (isAccountSynced) "Google Account Synced" else "Guest Mode (Tap Sync Account)",
+                                            color = badgeColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
                             }
 
                             Row(
@@ -278,15 +295,15 @@ fun YouTubePremiumModal(
                                     borderColor = GlassColors.AccentCyan.copy(alpha = 0.6f),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Icon(Icons.Filled.AccountCircle, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Filled.AccountCircle, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(15.dp))
                                         Text(
                                             text = if (isAccountSynced) "Account" else "Sync Account",
                                             color = GlassColors.TextPrimary,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
