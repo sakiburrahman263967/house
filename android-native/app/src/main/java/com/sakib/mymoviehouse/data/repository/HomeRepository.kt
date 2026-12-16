@@ -401,7 +401,7 @@ open class HomeRepository {
         val page = extra["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         if (addonId.startsWith("cloudstream-", ignoreCase = true) || catalogId.startsWith("cs_")) {
             val extraKey = extra.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
-            val csCacheKey = "cs_catalog|$addonId|$type|$catalogId|$extraKey"
+            val csCacheKey = "cs_catalog_v2|$addonId|$type|$catalogId|$extraKey"
             val ttl = HttpCacheEngine.FetchTtl(
                 freshMs = PrefsStore.getCatalogFreshTtlMs(),
                 staleMs = PrefsStore.getCatalogStaleTtlMs(),
@@ -416,15 +416,20 @@ open class HomeRepository {
                     val targetKey = addonId.removePrefix("cloudstream-").ifBlank {
                         catalogId.removePrefix("cs_").removeSuffix("_series")
                     }
-                    // AzNude Trending row (cs_aznude_trending) must load the trending
-                    // section, not the daily "recent" feed of the 1st AzNude row.
-                    val effectiveExtra = if (
-                        catalogId.equals("cs_aznude_trending", ignoreCase = true) &&
-                        !extra.containsKey("section") && !extra.containsKey("type")
-                    ) {
-                        extra + ("section" to "trending")
-                    } else {
-                        extra
+                    // AzNude Trending row (cs_aznude_trending) loads Trending Movies,
+                    // while default cs_aznude loads the exact date-wise daily playlist feed.
+                    val hasExplicitFilter = extra.containsKey("section") ||
+                        extra.containsKey("type") ||
+                        extra.containsKey("category") ||
+                        extra.containsKey("letter") ||
+                        extra.containsKey("country") ||
+                        extra.containsKey("dateSlug")
+                    val effectiveExtra = when {
+                        catalogId.equals("cs_aznude_trending", ignoreCase = true) && !hasExplicitFilter ->
+                            extra + ("section" to "trending")
+                        catalogId.equals("cs_aznude", ignoreCase = true) && !hasExplicitFilter ->
+                            extra + ("section" to "daily")
+                        else -> extra
                     }
                     val repos = LocalSourcesStore.getCloudStreamRepos()
                     var matchedRepoName = "CloudStream"

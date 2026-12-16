@@ -171,13 +171,104 @@ private val Film1kCategories = listOf(
 )
 
 private val AzSections = listOf(
-    "recent" to "Recent",
-    "movies" to "Movies with Posters",
+    "daily" to "Date-Wise",
+    "recent" to "Recent Videos",
+    "trending_videos" to "Trending Videos",
+    "popular" to "Most Viewed",
+    "longest" to "Longest",
+    "shortest" to "Shortest",
+    "random" to "Random",
+    "movies" to "Recent Movies",
     "trending" to "Trending Movies",
     "celebs" to "Actresses A-Z",
+    "trending_celebs" to "Trending Celebs",
+    "stories" to "Recent Stories",
+    "trending_stories" to "Trending Stories",
+    "playlists" to "Daily Playlists",
+    "images" to "Images",
 )
 
-private val AzLetters = listOf("") + ('A'..'Z').map { it.toString() }
+private val AzCategories = listOf(
+    "all" to "All Categories",
+    // Popular Video Categories
+    "breasts" to "Breasts",
+    "nude" to "Full Nudity",
+    "sexy" to "Sexy",
+    "butt" to "Butt",
+    "underwear" to "Underwear",
+    "bush" to "Bush",
+    "bikini" to "Bikini",
+    "lesbian" to "Lesbian",
+    "thong" to "Thong",
+    "realsex" to "Real Sex",
+    "interracial" to "Interracial",
+    // All Video Tag Categories (A-Z)
+    "anus" to "Anus",
+    "bbw" to "BBW",
+    "black" to "Black",
+    "blowjob" to "Blowjob",
+    "bottomless" to "Bottomless",
+    "bouncingboobs" to "Bouncing Boobs",
+    "breastfondling" to "Breast Fondling",
+    "breastsucking" to "Breast Sucking",
+    "cum" to "Cum",
+    "cunnilingus" to "Cunnilingus",
+    "dildo" to "Dildo",
+    "doggystyle" to "Doggystyle",
+    "fingering" to "Fingering",
+    "groupnudity" to "Group Nudity",
+    "handjob" to "Handjob",
+    "indian" to "Indian",
+    "labia" to "Labia",
+    "latina" to "Latina",
+    "masturbating" to "Masturbating",
+    "milf" to "MILF",
+    "missionary" to "Missionary",
+    "orgasm" to "Orgasm",
+    "orgy" to "Orgy",
+    "outdoornudity" to "Outdoor Nudity",
+    "penetration" to "Penetration",
+    "pokies" to "Pokies",
+    "publicnudity" to "Public Nudity",
+    "reversecowgirl" to "Reverse Cowgirl",
+    "roughsex" to "Rough Sex",
+    "scissoring" to "Scissoring",
+    "shaved" to "Shaved",
+    "shower" to "Shower",
+    "skinnydip" to "Skinny Dip",
+    "spanking" to "Spanking",
+    "strapon" to "Strap-On",
+    "stripper" to "Stripper",
+    "threesome" to "Threesome",
+    "topless" to "Topless",
+    "undressing" to "Undressing",
+    "upskirt" to "Upskirt",
+)
+
+private val AzCountries = listOf(
+    "all" to "All Countries",
+    "us" to "USA",
+    "gb" to "UK",
+    "in" to "India",
+    "fr" to "France",
+    "it" to "Italy",
+    "de" to "Germany",
+    "es" to "Spain",
+    "ca" to "Canada",
+    "au" to "Australia",
+    "br" to "Brazil",
+    "ru" to "Russia",
+    "jp" to "Japan",
+    "kr" to "South Korea",
+    "ph" to "Philippines",
+    "mx" to "Mexico",
+    "pl" to "Poland",
+    "se" to "Sweden",
+    "nl" to "Netherlands",
+    "ar" to "Argentina",
+)
+
+private val AzLetters = listOf("", "0-9") + ('A'..'Z').map { it.toString() }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -677,7 +768,7 @@ fun HomeScreen(
             state = explorerState,
             onDismiss = { viewModel.closeCatalogExplorer() },
             onSearchChanged = { viewModel.updateExplorerSearch(it) },
-            onApplyFilters = { page, country, year, classic, cat, azSec, azLetter ->
+            onApplyFilters = { page, country, year, classic, cat, azSec, azLetter, azCat, azDate, azCountry ->
                 viewModel.submitExplorerFilters(
                     page = page,
                     film1kCountry = country,
@@ -686,6 +777,9 @@ fun HomeScreen(
                     film1kCategory = cat,
                     azSection = azSec,
                     azLetter = azLetter,
+                    azCategory = azCat,
+                    azDateSlug = azDate,
+                    azCountry = azCountry,
                 )
             },
             onResetFilters = { viewModel.resetExplorerFilters() },
@@ -1767,12 +1861,20 @@ private fun CatalogExplorerModalSheet(
         category: String,
         azSec: String,
         azLetter: String,
+        azCat: String,
+        azDate: String,
+        azCountry: String,
     ) -> Unit,
     onResetFilters: () -> Unit,
     onMovieClick: (Meta) -> Unit,
 ) {
     val isFilm1k = catalog.addonId?.contains("film1k", true) == true || catalog.name.contains("film1k", true)
-    val isAzNude = catalog.addonId?.contains("aznude", true) == true || catalog.name.contains("aznude", true)
+    val isAzNude = catalog.addonId?.contains("aznude", true) == true ||
+        catalog.addonName?.contains("aznude", true) == true ||
+        catalog.pluginName?.contains("aznude", true) == true ||
+        catalog.id.contains("aznude", true) ||
+        catalog.name.contains("aznude", true) ||
+        catalog.name.startsWith("Videos Added on", true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1783,9 +1885,9 @@ private fun CatalogExplorerModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(640.dp)
+                .height(680.dp)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1831,6 +1933,9 @@ private fun CatalogExplorerModalSheet(
                             state.film1kCategory,
                             state.azSection,
                             state.azLetter,
+                            state.azCategory,
+                            state.azDateSlug,
+                            state.azCountry,
                         )
                     }
                 ) {
@@ -1849,7 +1954,12 @@ private fun CatalogExplorerModalSheet(
                     ) { (k, lbl) ->
                         val active = state.film1kCountry == k
                         GlassPillButton(
-                            onClick = { onApplyFilters(1, k, state.film1kYear, state.film1kClassic, state.film1kCategory, state.azSection, state.azLetter) },
+                            onClick = {
+                                onApplyFilters(
+                                    1, k, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                    state.azSection, state.azLetter, state.azCategory, state.azDateSlug, state.azCountry,
+                                )
+                            },
                             containerColor = if (active) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
                             borderColor = if (active) GlassColors.Rose else GlassColors.GlassBorder,
                         ) {
@@ -1876,6 +1986,9 @@ private fun CatalogExplorerModalSheet(
                                     state.film1kCategory,
                                     state.azSection,
                                     state.azLetter,
+                                    state.azCategory,
+                                    state.azDateSlug,
+                                    state.azCountry,
                                 )
                             },
                             containerColor = if (active) GlassColors.Accent.copy(alpha = 0.28f) else GlassColors.GlassFill,
@@ -1894,7 +2007,10 @@ private fun CatalogExplorerModalSheet(
                         val active = state.film1kCategory == k
                         GlassPillButton(
                             onClick = {
-                                onApplyFilters(1, state.film1kCountry, state.film1kYear, state.film1kClassic, k, state.azSection, state.azLetter)
+                                onApplyFilters(
+                                    1, state.film1kCountry, state.film1kYear, state.film1kClassic, k,
+                                    state.azSection, state.azLetter, state.azCategory, state.azDateSlug, state.azCountry,
+                                )
                             },
                             containerColor = if (active) Color(0xFFFFB703).copy(alpha = 0.28f) else GlassColors.GlassFill,
                             borderColor = if (active) Color(0xFFFFB703) else GlassColors.GlassBorder,
@@ -1905,39 +2021,135 @@ private fun CatalogExplorerModalSheet(
                 }
             }
 
-            // AzNude Specific Filter Bar (Section + A-Z Letter)
+            // AzNude Full Category Explorer (15 Browse Sections + Date-Wise Picker + 51 Video Categories + A-Z/0-9 + Countries)
             if (isAzNude) {
+                // 1. Browse Sections
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(
                         items = AzSections,
                         key = { "azs_${it.first}" },
                         contentType = { "filter_chip" },
                     ) { (k, lbl) ->
-                        val active = state.azSection == k && state.azLetter.isBlank()
+                        val active = state.azSection == k &&
+                            state.azLetter.isBlank() &&
+                            state.azCategory == "all" &&
+                            state.azCountry == "all"
                         GlassPillButton(
                             onClick = {
-                                onApplyFilters(1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory, k, "")
+                                onApplyFilters(
+                                    1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                    k, "", "all", if (k == "daily") state.azDateSlug else "", "all",
+                                )
                             },
                             containerColor = if (active) GlassColors.Rose.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                            borderColor = if (active) GlassColors.Rose else GlassColors.GlassBorder,
                         ) {
                             Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
+                // 2. Date-Wise Archive Chips (exact daily upload dates from AzNude)
+                if (state.azSection == "daily" && state.azDailyDates.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item(key = "azdate_latest", contentType = "filter_chip") {
+                            val active = state.azDateSlug.isBlank() && state.azCategory == "all" && state.azCountry == "all" && state.azLetter.isBlank()
+                            GlassPillButton(
+                                onClick = {
+                                    onApplyFilters(
+                                        1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                        "daily", "", "all", "", "all",
+                                    )
+                                },
+                                containerColor = if (active) GlassColors.AccentCyan.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                                borderColor = if (active) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                            ) {
+                                Text("Latest Date", color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        }
+                        items(
+                            items = state.azDailyDates,
+                            key = { "azd_${it.first}" },
+                            contentType = { "filter_chip" },
+                        ) { (slug, dateLabel) ->
+                            val active = state.azDateSlug.equals(slug, true) && state.azCategory == "all"
+                            GlassPillButton(
+                                onClick = {
+                                    onApplyFilters(
+                                        1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                        "daily", "", "all", slug, "all",
+                                    )
+                                },
+                                containerColor = if (active) GlassColors.AccentCyan.copy(alpha = 0.28f) else GlassColors.GlassFill,
+                                borderColor = if (active) GlassColors.AccentCyan else GlassColors.GlassBorder,
+                            ) {
+                                Text(dateLabel, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        }
+                    }
+                }
+                // 3. All 51 Video Categories
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(
+                        items = AzCategories,
+                        key = { "azcat_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (slug, lbl) ->
+                        val active = state.azCategory == slug
+                        GlassPillButton(
+                            onClick = {
+                                onApplyFilters(
+                                    1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                    if (slug == "all") state.azSection else "recent", "", slug, "", "all",
+                                )
+                            },
+                            containerColor = if (active) Color(0xFFFFB703).copy(alpha = 0.28f) else GlassColors.GlassFill,
+                            borderColor = if (active) Color(0xFFFFB703) else GlassColors.GlassBorder,
+                        ) {
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+                // 4. Actresses A-Z + 0-9
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(
                         items = AzLetters,
                         key = { "azl_$it" },
                         contentType = { "az_letter" },
                     ) { l ->
-                        val active = state.azLetter.equals(l, true)
+                        val active = state.azSection == "celebs" && state.azLetter.equals(l, true) && state.azCategory == "all"
                         GlassPillButton(
                             onClick = {
-                                onApplyFilters(1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory, "celebs", l)
+                                onApplyFilters(
+                                    1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                    "celebs", l, "all", "", "all",
+                                )
                             },
                             containerColor = if (active) GlassColors.Accent.copy(alpha = 0.35f) else GlassColors.GlassFill,
                         ) {
                             Text(if (l.isBlank()) "All A-Z" else l, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+                // 5. Countries
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(
+                        items = AzCountries,
+                        key = { "azco_${it.first}" },
+                        contentType = { "filter_chip" },
+                    ) { (code, lbl) ->
+                        val active = state.azCountry == code
+                        GlassPillButton(
+                            onClick = {
+                                val nextSection = if (state.azSection == "movies" || state.azSection == "trending") state.azSection else "celebs"
+                                onApplyFilters(
+                                    1, state.film1kCountry, state.film1kYear, state.film1kClassic, state.film1kCategory,
+                                    if (code == "all") state.azSection else nextSection, "", "all", "", code,
+                                )
+                            },
+                            containerColor = if (active) Color(0xFF10B981).copy(alpha = 0.28f) else GlassColors.GlassFill,
+                            borderColor = if (active) Color(0xFF10B981) else GlassColors.GlassBorder,
+                        ) {
+                            Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
@@ -1962,6 +2174,9 @@ private fun CatalogExplorerModalSheet(
                                 state.film1kCategory,
                                 state.azSection,
                                 state.azLetter,
+                                state.azCategory,
+                                state.azDateSlug,
+                                state.azCountry,
                             )
                         },
                     ) {
@@ -1978,6 +2193,9 @@ private fun CatalogExplorerModalSheet(
                                 state.film1kCategory,
                                 state.azSection,
                                 state.azLetter,
+                                state.azCategory,
+                                state.azDateSlug,
+                                state.azCountry,
                             )
                         },
                     ) {
@@ -1997,6 +2215,7 @@ private fun CatalogExplorerModalSheet(
             }
 
             LazyVerticalGrid(
+                modifier = Modifier.weight(1f),
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
