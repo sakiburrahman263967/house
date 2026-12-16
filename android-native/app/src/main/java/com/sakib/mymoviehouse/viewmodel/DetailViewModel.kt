@@ -1445,9 +1445,13 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
 
         streamsJob = viewModelScope.launch {
             val subsDeferred = async {
-                runCatching {
+                try {
                     repository.fetchSubtitles(type, streamId, meta = _uiState.value.meta)
-                }.getOrDefault(emptyList())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
             }
             try {
                 val isSeriesTarget = type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)
