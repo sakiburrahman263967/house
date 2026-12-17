@@ -59,6 +59,7 @@ import com.sakib.mymoviehouse.data.model.Meta
 import com.sakib.mymoviehouse.data.repository.SearchSourceState
 import com.sakib.mymoviehouse.data.repository.SearchSourceStatus
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
+import com.sakib.mymoviehouse.ui.components.MediaPosterImage
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
@@ -442,7 +443,6 @@ private fun LiveSuggestionRow(
     meta: Meta,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     val typeLabel = if (meta.type.equals("series", true) || meta.type.equals("tv", true)) "TV Series" else "Movie"
     val yearLabel = meta.displayYear.takeIf { it.isNotBlank() }
 
@@ -456,42 +456,17 @@ private fun LiveSuggestionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
+        MediaPosterImage(
+            url = meta.bestPoster,
+            title = meta.displayTitle,
             modifier = Modifier
                 .width(42.dp)
                 .height(60.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(GlassColors.SurfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            val posterUrl = meta.bestPoster
-            if (!posterUrl.isNullOrBlank()) {
-                val thumbRequest = remember(context, posterUrl) {
-                    ImageRequest.Builder(context)
-                        .data(posterUrl)
-                        .size(126, 180)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = thumbRequest,
-                    contentDescription = meta.displayTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = GlassColors.TextTertiary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+                .clip(RoundedCornerShape(8.dp)),
+            widthPx = 126,
+            heightPx = 180,
+            showTitleOnPlaceholder = false,
+        )
 
         Column(
             modifier = Modifier.weight(1f),
@@ -545,14 +520,14 @@ private fun SearchSourceStatusChip(
         SearchSourceState.LOADING -> GlassColors.AccentCyan.copy(alpha = 0.5f)
         SearchSourceState.OK -> GlassColors.Emerald.copy(alpha = 0.55f)
         SearchSourceState.EMPTY -> GlassColors.GlassBorder
-        SearchSourceState.TIMED_OUT -> Color(0xFFF59E0B).copy(alpha = 0.65f)
+        SearchSourceState.TIMED_OUT -> GlassColors.Gold.copy(alpha = 0.65f)
         SearchSourceState.ERROR -> GlassColors.Rose.copy(alpha = 0.65f)
     }
     val textColor = when (status.state) {
         SearchSourceState.LOADING -> GlassColors.AccentCyan
         SearchSourceState.OK -> GlassColors.Emerald
         SearchSourceState.EMPTY -> GlassColors.TextTertiary
-        SearchSourceState.TIMED_OUT -> Color(0xFFFBBF24)
+        SearchSourceState.TIMED_OUT -> GlassColors.Gold
         SearchSourceState.ERROR -> GlassColors.Rose
     }
     val statusText = when (status.state) {

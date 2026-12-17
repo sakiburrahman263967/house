@@ -6,9 +6,12 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
+import com.sakib.mymoviehouse.util.MediaImageUrl
 import com.sakib.mymoviehouse.util.NetworkUtils
 import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,6 +33,22 @@ class MyMovieHouseApplication : Application(), ImageLoaderFactory {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val response = chain.proceed(chain.request())
+                val finalUrl = response.request.url.toString()
+                val contentType = response.header("Content-Type")
+                val contentLength = response.body?.contentLength() ?: -1L
+                if (MediaImageUrl.isKnownPlaceholderResponse(finalUrl, contentType, contentLength)) {
+                    response.close()
+                    response.newBuilder()
+                        .code(404)
+                        .message("Placeholder image rejected")
+                        .body(ByteArray(0).toResponseBody("text/plain".toMediaType()))
+                        .build()
+                } else {
+                    response
+                }
+            }
             .build()
 
         return ImageLoader.Builder(this)

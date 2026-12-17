@@ -12,7 +12,10 @@ import com.sakib.mymoviehouse.data.model.AddonScanStatus
 import com.sakib.mymoviehouse.data.model.AppConfig
 import com.sakib.mymoviehouse.data.model.AzNudePageDetail
 import com.sakib.mymoviehouse.data.model.BehaviorHints
+import com.google.gson.JsonParser
 import com.sakib.mymoviehouse.data.model.Catalog
+import com.sakib.mymoviehouse.data.model.CastMember
+import com.sakib.mymoviehouse.data.model.mergeCastLists
 import com.sakib.mymoviehouse.data.model.CloudStreamActionResponse
 import com.sakib.mymoviehouse.data.model.CloudStreamPlugin
 import com.sakib.mymoviehouse.data.model.CloudStreamRepo
@@ -52,6 +55,7 @@ import com.sakib.mymoviehouse.data.remote.ResolvedTrailer
 import com.sakib.mymoviehouse.data.remote.StreamUrlResolver
 import com.sakib.mymoviehouse.data.remote.StremioAddonManager
 import com.sakib.mymoviehouse.util.AppLogger
+import com.sakib.mymoviehouse.util.MediaImageUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -60,9 +64,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 enum class SearchSourceState {
@@ -94,6 +103,8 @@ open class HomeRepository {
     private val iptvClient = IptvClient()
     private val cloudStreamClient = CloudStreamClient()
     private val recentPreviewMetas = ConcurrentHashMap<String, Meta>()
+    private val personPhotoCache = ConcurrentHashMap<String, String>()
+    private val tvmazeCastCache = ConcurrentHashMap<String, Map<String, String>>()
 
     open fun rememberPreviewMeta(id: String, preview: Meta?) {
         if (preview == null || id.isBlank()) return
@@ -477,159 +488,74 @@ open class HomeRepository {
         platformId: String? = null,
     ): List<Meta> = coroutineScope {
         val query = platformName.trim()
-        val lowerName = query.lowercase()
+        val lowerName = query.lowercase(Locale.ROOT)
         if (platformId.equals("ytpremium", ignoreCase = true) || lowerName.contains("youtube")) {
             return@coroutineScope emptyList()
         }
         val isAdultPlatform = category.equals("adult", ignoreCase = true) ||
             platformId.orEmpty().contains("adult", ignoreCase = true)
         if (isAdultPlatform) {
-            return@coroutineScope withTimeoutOrNull(8_000L) {
-                val pKey = (platformId.orEmpty() + " " + lowerName).lowercase()
-                val cleanedTerm = query
-                    .replace(Regex("\\([^)]*\\)"), " ")
-                    .replace(Regex("\\b(vip|18\\+|originals?)\\b", RegexOption.IGNORE_CASE), " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                val brandQueries = buildList {
-                    when {
-                        pKey.contains("altt") || pKey.contains("altbalaji") -> {
-                            add("altbalaji")
-                            add("altt")
-                        }
-                        pKey.contains("ullu") -> add("ullu")
-                        pKey.contains("vivamax") -> add("vivamax")
-                        pKey.contains("kooku") -> add("kooku")
-                        pKey.contains("desiflix") -> add("desiflix")
-                        pKey.contains("neonx") -> add("neonx")
-                        pKey.contains("moodx") -> add("moodx")
-                        pKey.contains("hotx") -> add("hotx")
-                        pKey.contains("hulchul") -> add("hulchul")
-                        pKey.contains("primeflix") || pKey.contains("prime flix") -> {
-                            add("primeflix")
-                            add("prime flix")
-                        }
-                        pKey.contains("nueflicks") -> add("nueflicks")
-                        pKey.contains("boomex") -> add("boomex")
-                        pKey.contains("showx") -> add("showx")
-                        else -> if (cleanedTerm.isNotBlank()) add(cleanedTerm)
-                    }
-                }.distinct()
-
-                val isIndianOtt = Regex(
-                    "ullu|altt|altbalaji|kooku|desiflix|neonx|moodx|hotx|hulchul|primeflix|prime flix|nueflicks|boomex|showx",
-                    RegexOption.IGNORE_CASE,
-                ).containsMatchIn(pKey)
-                val isAsianOtt = pKey.contains("vivamax")
-
-                val primaryQuery = brandQueries.firstOrNull() ?: cleanedTerm
-                val isYoutubeSpam: (Meta) -> Boolean = { m ->
-                    val aid = m.addonId.orEmpty().lowercase()
-                    val t = m.displayTitle.lowercase()
-                    aid.contains("youtubio") ||
-                        m.id.startsWith("yt_id:", ignoreCase = true) ||
-                        t.contains("kaise chalu kare") ||
-                        t.contains("ott banned") ||
-                        t.contains("mod apk") ||
-                        t.contains("download app")
-                }
-
-                // 1. Dedicated 18+ scrapers only (never query Cinemeta for Ullu/18+, which returns random mainstream/YouTube titles)
-                val film1kBrandDeferred = async {
-                    if (primaryQuery.isBlank() || pKey.contains("faphouse") || pKey.contains("adulttime")) emptyList()
-                    else runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, searchQuery = primaryQuery) }.getOrDefault(emptyList())
-                }
-                val adultDirectDeferred = async {
-                    val tubeQuery = when {
-                        pKey.contains("faphouse") -> "faphouse"
-                        pKey.contains("adulttime") -> "adult time"
-                        isAsianOtt -> "vivamax"
-                        isIndianOtt -> "${primaryQuery.ifBlank { "indian" }} web series"
-                        else -> primaryQuery.ifBlank { "hd" }
-                    }
-                    val epornerHits = runCatching { DirectSiteScrapers.scrapeEpornerCatalog(tubeQuery, 1) }.getOrDefault(emptyList())
-                    val xnxxHits = if (epornerHits.size < 6 && (isIndianOtt || isAsianOtt)) {
-                        runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, "${primaryQuery.ifBlank { "indian" }} web series") }.getOrDefault(emptyList())
-                    } else emptyList()
-                    epornerHits + xnxxHits
-                }
-
-                val brandResults = (film1kBrandDeferred.await() + adultDirectDeferred.await())
-                    .filterNot(isYoutubeSpam)
-                    .distinctBy { searchMetaKey(it) }
-
-                val tagAdultPlatform: (Meta) -> Meta = { m ->
-                    val mergedGenres = (m.safeGenres + listOf("Adult", platformName)).distinct()
-                    m.copy(
-                        addonName = m.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
-                        genres = mergedGenres,
-                    ).withNormalizedFallbackFields()
-                }
-
-                if (brandResults.size >= 6) {
-                    return@withTimeoutOrNull brandResults.take(24).map(tagAdultPlatform)
-                }
-
-                // 2. Regional/category 18+ fallback (never Cinemeta / YouTubio)
-                val fallbackResults = when {
-                    isAsianOtt -> {
-                        val ph = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, country = "philippines") }.getOrDefault(emptyList())
-                        val asianTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("filipina", 1) }.getOrDefault(emptyList())
-                        (brandResults + ph + asianTube)
-                    }
-                    isIndianOtt -> {
-                        val inFilm = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, country = "india") }.getOrDefault(emptyList())
-                        val desiTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("indian", 1) }.getOrDefault(emptyList())
-                        val xnxxDesi = if (desiTube.isEmpty()) {
-                            runCatching { DirectSiteScrapers.scrapeXnxxCatalog(1, "indian web series") }.getOrDefault(emptyList())
-                        } else emptyList()
-                        (brandResults + inFilm + desiTube + xnxxDesi)
-                    }
-                    else -> {
-                        val popularTube = runCatching { DirectSiteScrapers.scrapeEpornerCatalog("hd", 1) }.getOrDefault(emptyList())
-                        val fallbackFilm = runCatching { DirectSiteScrapers.scrapeFilm1kCatalog(page = 1) }.getOrDefault(emptyList())
-                        (brandResults + popularTube + fallbackFilm)
-                    }
-                }
-
-                fallbackResults
-                    .filterNot(isYoutubeSpam)
-                    .distinctBy { searchMetaKey(it) }
-                    .take(24)
-                    .map(tagAdultPlatform)
-            }.orEmpty()
+            val cacheKey = "platform_adult_v2|${platformId.orEmpty().lowercase(Locale.ROOT)}|$lowerName"
+            val ttl = HttpCacheEngine.FetchTtl(
+                freshMs = PrefsStore.getCatalogFreshTtlMs(),
+                staleMs = PrefsStore.getCatalogStaleTtlMs(),
+            )
+            val cached = cancellableOrDefault(null) {
+                HttpCacheRepository.cachedFetchTyped<List<Meta>>(
+                    key = cacheKey,
+                    kind = CacheKind.CATALOG,
+                    ttl = ttl,
+                    addonId = "platform_adult",
+                    timeoutMs = 10_000L,
+                    fetcher = { _ ->
+                        val items = fetchAdultPlatformItems(platformName, lowerName, query, platformId)
+                        HttpCacheEngine.RawFetchPayload(
+                            body = HttpClients.gson.toJson(items),
+                            isEmptyPayload = items.isEmpty(),
+                        )
+                    },
+                )
+            }
+            return@coroutineScope cached?.value.orEmpty()
         }
 
         val addonMatchesDeferred = async {
             withTimeoutOrNull(5_000L) {
-                runCatching { StremioAddonManager.searchEnabledAddons(query) }.getOrDefault(emptyList())
+                cancellableOrDefault(emptyList()) { StremioAddonManager.searchEnabledAddons(query) }
             }.orEmpty()
         }
         val cinemetaDeferred = async {
             withTimeoutOrNull(4_500L) {
-                runCatching { StremioAddonManager.searchCinemeta(query) }.getOrDefault(emptyList())
+                cancellableOrDefault(emptyList()) { StremioAddonManager.searchCinemeta(query) }
             }.orEmpty()
         }
         val directDeferred = async {
             withTimeoutOrNull(4_500L) {
                 when {
                     category.equals("anime", ignoreCase = true) || lowerName.contains("crunchy") || lowerName.contains("anime") ->
-                        runCatching { MovieBoxDramachiClient.searchDramachi(query) }.getOrDefault(emptyList())
+                        cancellableOrDefault(emptyList()) { MovieBoxDramachiClient.searchDramachi(query) }
                     category.equals("asian", ignoreCase = true) || lowerName.contains("iqiyi") || lowerName.contains("viki") || lowerName.contains("viu") ->
-                        runCatching { MovieBoxDramachiClient.searchDramachi(query) }.getOrDefault(emptyList())
+                        cancellableOrDefault(emptyList()) { MovieBoxDramachiClient.searchDramachi(query) }
                     else -> emptyList()
                 }
             }.orEmpty()
         }
         val combined = (addonMatchesDeferred.await() + cinemetaDeferred.await() + directDeferred.await())
+            .filterNot { meta ->
+                meta.safeGenres.any { g ->
+                    g.equals("Adult", true) || g.equals("XXX", true) || g.equals("18+", true)
+                }
+            }
             .map { it.withNormalizedFallbackFields() }
             .distinctBy { searchMetaKey(it) }
         if (combined.isNotEmpty()) {
             return@coroutineScope combined
         }
-        // Fallback: serve genre/catalog-matched items from Cinemeta & enabled addons so the shelf is populated cleanly
-        val snapRows = runCatching { getCachedHomeSnapshot(allowStale = true)?.value?.homeRows }.getOrNull().orEmpty()
-        val snapMatched = snapRows
+
+        val snapRows = cancellableOrDefault(emptyList()) {
+            getCachedHomeSnapshot(allowStale = true)?.value?.homeRows.orEmpty()
+        }
+        snapRows
             .filterNot { it.isAdult }
             .flatMap { it.safeItems }
             .filter { item ->
@@ -638,12 +564,98 @@ open class HomeRepository {
             }
             .distinctBy { searchMetaKey(it) }
             .take(20)
-        if (snapMatched.isNotEmpty()) return@coroutineScope snapMatched
+    }
 
-        withTimeoutOrNull(4_500L) {
-            val movieTop = runCatching { StremioAddonManager.fetchCatalog("cinemeta", "movie", "top") }.getOrDefault(emptyList())
-            val seriesTop = runCatching { StremioAddonManager.fetchCatalog("cinemeta", "series", "top") }.getOrDefault(emptyList())
-            (movieTop + seriesTop).distinctBy { searchMetaKey(it) }.take(20)
+    private suspend fun fetchAdultPlatformItems(
+        platformName: String,
+        lowerName: String,
+        query: String,
+        platformId: String?,
+    ): List<Meta> = supervisorScope {
+        withTimeoutOrNull(8_000L) {
+            val pKey = (platformId.orEmpty() + " " + lowerName).lowercase(Locale.ROOT)
+            val cleanedTerm = query
+                .replace(Regex("\\([^)]*\\)"), " ")
+                .replace(Regex("\\b(vip|18\\+|originals?)\\b", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val brandQueries = buildList {
+                when {
+                    pKey.contains("altt") || pKey.contains("altbalaji") -> {
+                        add("altbalaji")
+                        add("alt balaji")
+                        add("altt")
+                    }
+                    pKey.contains("ullu") -> add("ullu")
+                    pKey.contains("vivamax") -> add("vivamax")
+                    pKey.contains("kooku") -> add("kooku")
+                    pKey.contains("desiflix") -> add("desiflix")
+                    pKey.contains("neonx") -> add("neonx")
+                    pKey.contains("moodx") -> add("moodx")
+                    pKey.contains("hotx") -> add("hotx")
+                    pKey.contains("hulchul") -> add("hulchul")
+                    pKey.contains("primeflix") || pKey.contains("prime flix") -> {
+                        add("primeflix")
+                        add("prime flix")
+                    }
+                    pKey.contains("nueflicks") -> add("nueflicks")
+                    pKey.contains("boomex") -> add("boomex")
+                    pKey.contains("showx") -> add("showx")
+                    pKey.contains("faphouse") -> add("faphouse")
+                    pKey.contains("adulttime") -> {
+                        add("adult time")
+                        add("adulttime")
+                    }
+                    else -> if (cleanedTerm.isNotBlank()) add(cleanedTerm)
+                }
+            }.distinct()
+
+            val primaryQuery = brandQueries.firstOrNull() ?: return@withTimeoutOrNull emptyList()
+            val isYoutubeSpam: (Meta) -> Boolean = { m ->
+                val aid = m.addonId.orEmpty().lowercase(Locale.ROOT)
+                val t = m.displayTitle.lowercase(Locale.ROOT)
+                aid.contains("youtubio") ||
+                    m.id.startsWith("yt_id:", ignoreCase = true) ||
+                    t.contains("kaise chalu kare") ||
+                    t.contains("ott banned") ||
+                    t.contains("mod apk") ||
+                    t.contains("download app")
+            }
+
+            // Query only enabled dedicated 18+ sources for the exact brand; never fall back to
+            // unrelated regional catalogs or generic popular feeds under a platform's name.
+            val film1kBrandDeferred = async {
+                if (pKey.contains("faphouse") || pKey.contains("adulttime")) emptyList()
+                else cancellableOrDefault(emptyList()) {
+                    DirectSiteScrapers.scrapeFilm1kCatalog(page = 1, searchQuery = primaryQuery)
+                }
+            }
+            val epornerBrandDeferred = async {
+                cancellableOrDefault(emptyList()) {
+                    DirectSiteScrapers.scrapeEpornerCatalog(primaryQuery, 1)
+                }
+            }
+
+            (film1kBrandDeferred.await() + epornerBrandDeferred.await())
+                .filterNot(isYoutubeSpam)
+                .filter { meta ->
+                    MediaImageUrl.matchesPlatformBrand(
+                        title = meta.displayTitle,
+                        description = meta.description,
+                        genres = meta.safeGenres,
+                        addonName = meta.addonName,
+                        brandQueries = brandQueries,
+                    )
+                }
+                .distinctBy { searchMetaKey(it) }
+                .take(24)
+                .map { m ->
+                    val mergedGenres = (m.safeGenres + listOf("Adult", platformName)).distinct()
+                    m.copy(
+                        addonName = m.addonName?.takeIf { s -> s.isNotBlank() } ?: platformName,
+                        genres = mergedGenres,
+                    ).withNormalizedFallbackFields()
+                }
         }.orEmpty()
     }
 
@@ -1163,7 +1175,7 @@ open class HomeRepository {
             poster = resolvedPoster ?: normPrimary.poster,
             background = resolvedBackdrop ?: normPrimary.background,
             description = normPrimary.description?.takeIf { it.isNotBlank() } ?: normSecondary.description,
-            cast = normPrimary.safeCast.ifEmpty { normSecondary.safeCast },
+            cast = mergeCastLists(normPrimary.safeCast, normSecondary.safeCast),
             genres = normPrimary.safeGenres.ifEmpty { normSecondary.safeGenres },
             director = normPrimary.safeDirector.ifEmpty { normSecondary.safeDirector },
             seasons = (normPrimary.safeSeasons + normSecondary.safeSeasons)
@@ -1227,11 +1239,126 @@ open class HomeRepository {
         DirectSiteScrapers.getCustomStreams(DirectSiteScrapers.encodeAzNudeId(clipPageUrl))
             .filter { StreamUrlResolver.isValidPlayableStream(it) }
 
+    open suspend fun enrichCastPhotos(
+        cast: List<CastMember>,
+        imdbId: String? = null,
+        isSeries: Boolean = false,
+    ): List<CastMember> = supervisorScope {
+        if (cast.isEmpty() || cast.none { it.bestPhoto.isNullOrBlank() }) return@supervisorScope cast
+
+        val cleanImdb = imdbId?.trim()?.takeIf { it.matches(Regex("^tt\\d+$", RegexOption.IGNORE_CASE)) }
+        if (isSeries && cleanImdb != null) {
+            val tvMap = fetchTvMazeCastPhotos(cleanImdb)
+            for ((k, url) in tvMap) {
+                if (url.isNotBlank() && personPhotoCache[k].isNullOrBlank()) {
+                    personPhotoCache[k] = url
+                }
+            }
+        }
+
+        val semaphore = Semaphore(3)
+        val missingNames = cast
+            .asSequence()
+            .filter { it.name.isNotBlank() && it.bestPhoto.isNullOrBlank() }
+            .map { it.name.trim() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .filter { !personPhotoCache.containsKey(it.lowercase(Locale.ROOT)) }
+            .take(12)
+            .toList()
+
+        if (missingNames.isNotEmpty()) {
+            missingNames.map { actorName ->
+                async {
+                    semaphore.withPermit {
+                        withTimeoutOrNull(4_000L) {
+                            lookupImdbPersonPhoto(actorName)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        cast.map { member ->
+            val existing = member.bestPhoto
+            if (!existing.isNullOrBlank()) {
+                if (existing == member.photo) member else member.copy(photo = existing)
+            } else {
+                val cached = personPhotoCache[member.name.trim().lowercase(Locale.ROOT)]?.takeIf { it.isNotBlank() }
+                if (cached != null) member.copy(photo = cached) else member
+            }
+        }
+    }
+
+    private suspend fun fetchTvMazeCastPhotos(imdbId: String): Map<String, String> {
+        val key = imdbId.lowercase(Locale.ROOT)
+        tvmazeCastCache[key]?.let { return it }
+        val resolved = cancellableOrDefault(emptyMap()) {
+            withTimeoutOrNull(4_000L) {
+                val lookupBody = HttpClients.getString("https://api.tvmaze.com/lookup/shows?imdb=$key")
+                    ?: return@withTimeoutOrNull emptyMap()
+                val showId = JsonParser.parseString(lookupBody).asJsonObject.get("id")?.asInt
+                    ?: return@withTimeoutOrNull emptyMap()
+                val castBody = HttpClients.getString("https://api.tvmaze.com/shows/$showId/cast")
+                    ?: return@withTimeoutOrNull emptyMap()
+                val arr = JsonParser.parseString(castBody).asJsonArray
+                val map = HashMap<String, String>(arr.size())
+                for (el in arr) {
+                    if (!el.isJsonObject) continue
+                    val person = el.asJsonObject.get("person")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                    val name = person.get("name")?.takeIf { it.isJsonPrimitive }?.asString?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: continue
+                    val imageObj = person.get("image")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                    val rawUrl = imageObj.get("medium")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?: imageObj.get("original")?.takeIf { it.isJsonPrimitive }?.asString
+                    val cleanUrl = MediaImageUrl.normalizeCastPhoto(rawUrl) ?: continue
+                    map.putIfAbsent(name.lowercase(Locale.ROOT), cleanUrl)
+                }
+                map
+            }.orEmpty()
+        }
+        if (tvmazeCastCache.size > 128) tvmazeCastCache.clear()
+        tvmazeCastCache[key] = resolved
+        return resolved
+    }
+
+    private suspend fun lookupImdbPersonPhoto(name: String): String? {
+        val clean = name.trim()
+        if (clean.length < 2) return null
+        val key = clean.lowercase(Locale.ROOT)
+        personPhotoCache[key]?.let { cached -> return cached.takeIf { it.isNotBlank() } }
+
+        val firstChar = key.firstOrNull { it in 'a'..'z' || it in '0'..'9' } ?: '_'
+        val slug = URLEncoder.encode(key.replace(Regex("\\s+"), "_"), StandardCharsets.UTF_8.name())
+        val url = "https://v3.sg.media-imdb.com/suggestion/$firstChar/$slug.json"
+        val found = cancellableOrDefault(null) {
+            val body = HttpClients.getString(url) ?: return@cancellableOrDefault null
+            val root = JsonParser.parseString(body).asJsonObject
+            val arr = root.get("d")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@cancellableOrDefault null
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val id = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                if (!id.startsWith("nm", ignoreCase = true)) continue
+                val label = obj.get("l")?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+                if (!label.equals(clean, ignoreCase = true)) continue
+                val imgObj = obj.get("i")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val rawImg = imgObj.get("imageUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                val resized = MediaImageUrl.resizeImdbImageUrl(rawImg, 240)
+                if (!resized.isNullOrBlank()) return@cancellableOrDefault resized
+            }
+            null
+        }
+        if (personPhotoCache.size > 512) personPhotoCache.clear()
+        personPhotoCache[key] = found.orEmpty()
+        return found
+    }
+
     open suspend fun fetchPersonCredits(nameOrId: String): PersonCreditsResponse {
         val cleanName = nameOrId.trim()
         if (cleanName.isBlank()) return PersonCreditsResponse()
-        val snapItems = runCatching { getCachedHomeSnapshot(allowStale = true)?.value?.homeRows }.getOrNull()
-            .orEmpty()
+        val snapItems = cancellableOrDefault(emptyList()) {
+            getCachedHomeSnapshot(allowStale = true)?.value?.homeRows.orEmpty()
+        }
             .filterNot { it.isAdult }
             .flatMap { it.safeItems }
         val localHits = (PrefsStore.watchlist.value + snapItems)
@@ -1244,14 +1371,16 @@ open class HomeRepository {
             .take(16)
         val remoteHits = if (localHits.size < 6) {
             withTimeoutOrNull(4_000L) {
-                runCatching { StremioAddonManager.searchCinemeta(cleanName) }.getOrDefault(emptyList())
+                cancellableOrDefault(emptyList()) { StremioAddonManager.searchCinemeta(cleanName) }
             }.orEmpty()
         } else emptyList()
+        val resolvedPhoto = personPhotoCache[cleanName.lowercase(Locale.ROOT)]?.takeIf { it.isNotBlank() }
+            ?: withTimeoutOrNull(3_000L) { lookupImdbPersonPhoto(cleanName) }
         val credits = (localHits + remoteHits)
             .distinctBy { searchMetaKey(it) }
             .take(20)
         return PersonCreditsResponse(
-            person = com.sakib.mymoviehouse.data.model.PersonInfo(name = cleanName),
+            person = com.sakib.mymoviehouse.data.model.PersonInfo(name = cleanName, photo = resolvedPhoto),
             cast = credits,
         )
     }

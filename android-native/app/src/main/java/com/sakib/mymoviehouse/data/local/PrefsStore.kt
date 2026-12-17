@@ -84,6 +84,10 @@ object PrefsStore {
     private const val KEY_ANIMATION_SPEED = "ui_animation_speed_scale"
     private const val KEY_REDUCE_ANIMATIONS = "ui_reduce_animations"
 
+    // App auto-update settings keys
+    private const val KEY_UPDATE_AUTO_CHECK = "update_auto_check_enabled"
+    private const val KEY_UPDATE_LAST_CHECK_AT = "update_last_check_at_ms"
+
     const val ENGINE_KOTLIN = "kotlin"
     const val ENGINE_RUST = "rust"
 
@@ -231,6 +235,10 @@ object PrefsStore {
     private val _reduceAnimations = MutableStateFlow(false)
     val reduceAnimations: StateFlow<Boolean> = _reduceAnimations.asStateFlow()
 
+    // App auto-update StateFlow
+    private val _autoUpdateCheckEnabled = MutableStateFlow(true)
+    val autoUpdateCheckEnabled: StateFlow<Boolean> = _autoUpdateCheckEnabled.asStateFlow()
+
 
     @Synchronized
     fun init(context: Context) {
@@ -292,6 +300,7 @@ object PrefsStore {
         _blurQuality.value = sp.getString(KEY_BLUR_QUALITY, "High") ?: "High"
         _animationSpeedScale.value = sp.getFloat(KEY_ANIMATION_SPEED, 1.0f).coerceIn(0.1f, 3.0f)
         _reduceAnimations.value = sp.getBoolean(KEY_REDUCE_ANIMATIONS, false)
+        _autoUpdateCheckEnabled.value = sp.getBoolean(KEY_UPDATE_AUTO_CHECK, true)
 
         LocalSourcesStore.init(context.applicationContext)
     }
@@ -777,6 +786,20 @@ object PrefsStore {
     fun setReduceAnimations(reduce: Boolean) {
         _reduceAnimations.value = reduce
         prefs?.edit()?.putBoolean(KEY_REDUCE_ANIMATIONS, reduce)?.apply()
+    }
+
+    // ─── App Auto-Update Settings ───
+    fun isAutoUpdateCheckEnabled(): Boolean = _autoUpdateCheckEnabled.value
+
+    fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        _autoUpdateCheckEnabled.value = enabled
+        prefs?.edit()?.putBoolean(KEY_UPDATE_AUTO_CHECK, enabled)?.apply()
+    }
+
+    fun getLastUpdateCheckAtMs(): Long = prefs?.getLong(KEY_UPDATE_LAST_CHECK_AT, 0L) ?: 0L
+
+    fun setLastUpdateCheckAtMs(timestampMs: Long) {
+        prefs?.edit()?.putLong(KEY_UPDATE_LAST_CHECK_AT, timestampMs.coerceAtLeast(0L))?.apply()
     }
 
     fun getCatalogFreshTtlMs(addonCacheMaxAgeSec: Long? = null): Long {

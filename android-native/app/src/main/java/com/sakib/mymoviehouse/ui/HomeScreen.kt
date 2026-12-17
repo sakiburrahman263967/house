@@ -92,6 +92,7 @@ import com.sakib.mymoviehouse.data.model.PlatformPreset
 import com.sakib.mymoviehouse.data.model.WatchProgress
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.LandscapePlatformCard
+import com.sakib.mymoviehouse.ui.components.MediaPosterImage
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
 import com.sakib.mymoviehouse.ui.components.YouTubePremiumModal
@@ -100,8 +101,10 @@ import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import com.sakib.mymoviehouse.ui.theme.ThemeStore
+import com.sakib.mymoviehouse.ui.theme.readableAccentForSurface
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.viewmodel.CatalogExplorerState
 import com.sakib.mymoviehouse.viewmodel.HomeCategoryFilter
@@ -113,9 +116,9 @@ import kotlinx.coroutines.launch
 
 private val HeroScrimBrush = Brush.verticalGradient(
     colors = listOf(
-        Color.Black.copy(alpha = 0.14f),
-        Color(0xFF050505).copy(alpha = 0.64f),
-        Color(0xFF050505).copy(alpha = 0.96f),
+        HeroOverlayColors.ScrimTop,
+        HeroOverlayColors.ScrimMid,
+        HeroOverlayColors.ScrimBottom,
     )
 )
 
@@ -326,7 +329,7 @@ fun HomeScreen(
             Text(
                 text = "MyMovieHouse",
                 style = MaterialTheme.typography.titleLarge,
-                color = GlassColors.TextPrimary,
+                color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.weight(1f),
             )
@@ -336,7 +339,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = "Search",
-                        tint = GlassColors.AccentHover,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).size(18.dp),
                     )
                 }
@@ -349,12 +352,12 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Sync",
-                            tint = GlassColors.TextSecondary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = "Sync",
-                            color = GlassColors.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -527,7 +530,7 @@ fun HomeScreen(
                                     AccentPillButton(onClick = { viewModel.selectCategory(filter) }) {
                                         Text(
                                             text = filter.label,
-                                            color = GlassColors.Black,
+                                            color = MaterialTheme.colorScheme.onPrimary,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -537,7 +540,7 @@ fun HomeScreen(
                                     GlassPillButton(onClick = { viewModel.selectCategory(filter) }) {
                                         Text(
                                             text = filter.label,
-                                            color = GlassColors.TextSecondary,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -846,7 +849,8 @@ private fun FeaturedHeroCarousel(
                         .align(Alignment.CenterStart)
                         .padding(start = 26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black)
+                        .background(HeroOverlayColors.PillContainer)
+                        .border(1.dp, HeroOverlayColors.PillBorder, CircleShape)
                         .clickable {
                             scope.launch {
                                 val prev = (pagerState.currentPage - 1 + featured.size) % featured.size
@@ -855,14 +859,15 @@ private fun FeaturedHeroCarousel(
                         }
                         .padding(6.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Prev", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Prev", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(20.dp))
                 }
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black)
+                        .background(HeroOverlayColors.PillContainer)
+                        .border(1.dp, HeroOverlayColors.PillBorder, CircleShape)
                         .clickable {
                             scope.launch {
                                 val next = (pagerState.currentPage + 1) % featured.size
@@ -871,7 +876,7 @@ private fun FeaturedHeroCarousel(
                         }
                         .padding(6.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -891,7 +896,8 @@ private fun FeaturedHeroCarousel(
                             .width(if (active) 20.dp else 6.dp)
                             .clip(CircleShape)
                             .background(
-                                if (active) GlassColors.Accent else GlassColors.TextPrimary.copy(alpha = 0.25f)
+                                if (active) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
                             )
                     )
                 }
@@ -907,8 +913,7 @@ private fun HeroSlideCard(
     onWatchClick: () -> Unit,
     onDetailsClick: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val imageUrl = meta.bestBackdrop
+    val isLight = ThemeStore.isLightCompose
 
     GlassCard(
         modifier = Modifier
@@ -916,48 +921,26 @@ private fun HeroSlideCard(
             .height(232.dp),
         shape = RoundedCornerShape(28.dp),
         contentPadding = 0.dp,
-        borderColor = GlassColors.GlassBorderBright,
+        borderColor = if (isLight) HeroOverlayColors.CardBorder else GlassColors.GlassBorderBright,
         onClick = onDetailsClick,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (!imageUrl.isNullOrBlank()) {
-                val heroRequest = remember(context, imageUrl) {
-                    ImageRequest.Builder(context)
-                        .data(imageUrl)
-                        .size(720, 405)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = heroRequest,
-                    contentDescription = meta.displayTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            }
+            MediaPosterImage(
+                url = meta.bestBackdrop,
+                title = meta.displayTitle,
+                modifier = Modifier.fillMaxSize(),
+                widthPx = 720,
+                heightPx = 405,
+                isBackdrop = true,
+                showTitleOnPlaceholder = false,
+                darkSurface = true,
+            )
 
-            val isLight = ThemeStore.isLightCompose
-            val heroScrim = remember(isLight) {
-                if (isLight) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            GlassColors.Surface.copy(alpha = 0.58f),
-                            GlassColors.Surface.copy(alpha = 0.96f),
-                        )
-                    )
-                } else {
-                    HeroScrimBrush
-                }
-            }
+            // Keep a dark scrim and light typography over the backdrop in BOTH light and dark themes.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(heroScrim)
+                    .background(HeroScrimBrush)
             )
 
             Column(
@@ -974,17 +957,15 @@ private fun HeroSlideCard(
                     Box(
                         modifier = Modifier
                             .clip(PillShape)
-                            .background(
-                                if (isLight) Color.Black.copy(alpha = 0.72f)
-                                else GlassColors.Accent.copy(alpha = 0.28f)
-                            )
+                            .background(HeroOverlayColors.PillContainer)
+                            .border(1.dp, HeroOverlayColors.PillBorder, PillShape)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         val typeStr = if (meta.type == "series" || meta.type == "tv") "SERIES" else "MOVIE"
                         val yr = meta.displayYear.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                         Text(
                             text = "TRENDING #$rank • $typeStr$yr",
-                            color = if (isLight) Color.White else GlassColors.AccentCyan,
+                            color = HeroOverlayColors.TextPrimary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -994,15 +975,16 @@ private fun HeroSlideCard(
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
-                                .background(Color.Black.copy(alpha = 0.72f))
+                                .background(HeroOverlayColors.PillContainer)
+                                .border(1.dp, HeroOverlayColors.PillBorder, PillShape)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Star, null, tint = GlassColors.Gold, modifier = Modifier.size(11.dp))
-                                Text(rating, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Star, null, tint = HeroOverlayColors.Star, modifier = Modifier.size(11.dp))
+                                Text(rating, color = HeroOverlayColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1010,7 +992,7 @@ private fun HeroSlideCard(
 
                 Text(
                     text = meta.displayTitle,
-                    color = if (isLight) GlassColors.TextPrimary else Color.White,
+                    color = HeroOverlayColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
@@ -1019,31 +1001,40 @@ private fun HeroSlideCard(
 
                 Text(
                     text = meta.description.orEmpty(),
-                    color = GlassColors.TextSecondary,
+                    color = HeroOverlayColors.TextSecondary,
                     fontSize = 11.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AccentPillButton(onClick = onWatchClick) {
+                    Surface(
+                        onClick = onWatchClick,
+                        shape = PillShape,
+                        color = HeroOverlayColors.PrimaryButtonContainer,
+                        contentColor = HeroOverlayColors.PrimaryButtonContent,
+                    ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
-                            Text("Watch", color = GlassColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.PlayArrow, null, tint = HeroOverlayColors.PrimaryButtonContent, modifier = Modifier.size(16.dp))
+                            Text("Watch", color = HeroOverlayColors.PrimaryButtonContent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    GlassPillButton(onClick = onDetailsClick) {
+                    GlassPillButton(
+                        onClick = onDetailsClick,
+                        containerColor = HeroOverlayColors.SecondaryButtonContainer,
+                        borderColor = HeroOverlayColors.PillBorder,
+                    ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.Filled.Info, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(15.dp))
-                            Text("Details", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Filled.Info, null, tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(15.dp))
+                            Text("Details", color = HeroOverlayColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1127,11 +1118,10 @@ private fun ContinueWatchingRow(
     onResume: (WatchProgress) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = "Continue Watching",
-            color = GlassColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onBackground,
             fontSize = 17.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(horizontal = 20.dp),
@@ -1157,43 +1147,28 @@ private fun ContinueWatchingRow(
                                 .fillMaxWidth()
                                 .height(106.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(GlassColors.GlassFill),
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                         ) {
-                            val img = entry.backdrop ?: entry.poster
-                            if (!img.isNullOrBlank()) {
-                                val cwRequest = remember(context, img) {
-                                    ImageRequest.Builder(context)
-                                        .data(img)
-                                        .size(420, 212)
-                                        .precision(Precision.INEXACT)
-                                        .allowRgb565(true)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = cwRequest,
-                                    contentDescription = entry.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary)
-                                }
-                            }
+                            MediaPosterImage(
+                                url = entry.backdrop ?: entry.poster,
+                                title = entry.title,
+                                modifier = Modifier.fillMaxSize(),
+                                widthPx = 420,
+                                heightPx = 212,
+                                isBackdrop = true,
+                                showTitleOnPlaceholder = false,
+                            )
 
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(6.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black)
+                                    .background(HeroOverlayColors.PillContainer)
                                     .clickable { onRemove(entry.id) }
                                     .padding(4.dp)
                             ) {
-                                Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Filled.Close, "Remove", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(12.dp))
                             }
 
                             val progressFrac = if (entry.durationMs > 0L) {
@@ -1202,8 +1177,8 @@ private fun ContinueWatchingRow(
 
                             LinearProgressIndicator(
                                 progress = { progressFrac },
-                                color = GlassColors.Accent,
-                                trackColor = GlassColors.SecondaryContainer,
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
@@ -1258,6 +1233,8 @@ private fun StreamingPlatformsSection(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
+    val isLight = ThemeStore.isLightCompose
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Section Header + Addons & CloudStream + "+ Add Platform"
         Row(
@@ -1274,17 +1251,17 @@ private fun StreamingPlatformsSection(
             ) {
                 Text(
                     text = "Streaming Platforms",
-                    color = GlassColors.TextPrimary,
+                    color = colors.onBackground,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Box(
                     modifier = Modifier
                         .clip(PillShape)
-                        .background(GlassColors.AccentCyan.copy(alpha = 0.16f))
+                        .background(colors.surfaceVariant)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("Addons & CloudStream", color = GlassColors.AccentCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Addons & CloudStream", color = colors.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
             GlassPillButton(onClick = onOpenAddModal) {
@@ -1293,8 +1270,8 @@ private fun StreamingPlatformsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Filled.Add, null, tint = GlassColors.AccentHover, modifier = Modifier.size(14.dp))
-                    Text("Add Platform", color = GlassColors.AccentHover, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.Add, null, tint = colors.onSurface, modifier = Modifier.size(14.dp))
+                    Text("Add Platform", color = colors.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1312,12 +1289,12 @@ private fun StreamingPlatformsSection(
                 val selected = state.category == key
                 GlassPillButton(
                     onClick = { onSelectCategory(key) },
-                    containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.32f) else GlassColors.GlassFill,
-                    borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                    containerColor = if (selected) colors.primary else colors.surface,
+                    borderColor = if (selected) colors.primary else colors.outline,
                 ) {
                     Text(
                         text = label,
-                        color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
+                        color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1337,12 +1314,12 @@ private fun StreamingPlatformsSection(
                 contentType = { _, _ -> "platform_selector_card" },
             ) { _, platform ->
                 val active = state.hasUserSelectedPlatform && state.selectedPlatform.id == platform.id
-                val accent = Color(platform.accentHex)
+                val accent = readableAccentForSurface(platform.accentHex, isLight)
                 GlassCard(
                     modifier = Modifier.width(148.dp),
                     shape = RoundedCornerShape(18.dp),
                     contentPadding = 12.dp,
-                    borderColor = if (active) accent else GlassColors.GlassBorder,
+                    borderColor = if (active) accent else colors.outline,
                     onClick = {
                         onSelectPlatform(platform)
                         if (platform.id.equals("ytpremium", ignoreCase = true) ||
@@ -1363,7 +1340,7 @@ private fun StreamingPlatformsSection(
                         ) {
                             Text(
                                 text = platform.name,
-                                color = if (active) GlassColors.TextPrimary else GlassColors.TextSecondary,
+                                color = colors.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 1,
@@ -1500,7 +1477,7 @@ private fun StreamingPlatformsSection(
                         ) {
                             Text(
                                 text = "Search",
-                                color = GlassColors.Black,
+                                color = colors.onPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -1523,10 +1500,10 @@ private fun StreamingPlatformsSection(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.Black, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.PlayArrow, null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
                                 Text(
                                     text = "Open YouTube",
-                                    color = GlassColors.Black,
+                                    color = colors.onPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(start = 4.dp),
@@ -1629,12 +1606,27 @@ private fun StreamingPlatformsSection(
                     }
                 }
             } else {
-                Text(
-                    text = "No titles found for ${state.selectedPlatform.name}.",
-                    color = GlassColors.TextTertiary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = 14.dp,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "No titles available for ${state.selectedPlatform.name}",
+                            color = colors.onSurface,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "No matching catalog entries were returned by your enabled sources.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1667,13 +1659,13 @@ private fun CatalogRowSection(
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
-                                .background(Color(0xFFFF2A6D).copy(alpha = 0.24f))
-                                .border(1.dp, Color(0xFFFF2A6D), PillShape)
+                                .background(GlassColors.Rose.copy(alpha = 0.16f))
+                                .border(1.dp, GlassColors.Rose, PillShape)
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = if (isFilm1k) "★ PINNED #1" else "★ PINNED #2",
-                                color = Color(0xFFFF2A6D),
+                                color = GlassColors.Rose,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
                             )
@@ -1681,7 +1673,7 @@ private fun CatalogRowSection(
                     }
                     Text(
                         text = catalog.name.ifBlank { "Featured" },
-                        color = GlassColors.TextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -1697,13 +1689,13 @@ private fun CatalogRowSection(
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
-                                .background(GlassColors.Accent.copy(alpha = 0.22f))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { onSourceBadgeClick() }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = srcLabel,
-                                color = GlassColors.AccentHover,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1804,12 +1796,12 @@ private fun PlatformFullModalSheet(
                     val selected = state.modalTab == key
                     GlassPillButton(
                         onClick = { onSelectTab(key) },
-                        containerColor = if (selected) GlassColors.Accent.copy(alpha = 0.35f) else GlassColors.GlassFill,
-                        borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+                        containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) GlassColors.TextPrimary else GlassColors.TextSecondary,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -2012,8 +2004,8 @@ private fun CatalogExplorerModalSheet(
                                     state.azSection, state.azLetter, state.azCategory, state.azDateSlug, state.azCountry,
                                 )
                             },
-                            containerColor = if (active) Color(0xFFFFB703).copy(alpha = 0.28f) else GlassColors.GlassFill,
-                            borderColor = if (active) Color(0xFFFFB703) else GlassColors.GlassBorder,
+                            containerColor = if (active) GlassColors.Gold.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                            borderColor = if (active) GlassColors.Gold else GlassColors.GlassBorder,
                         ) {
                             Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
@@ -2102,8 +2094,8 @@ private fun CatalogExplorerModalSheet(
                                     if (slug == "all") state.azSection else "recent", "", slug, "", "all",
                                 )
                             },
-                            containerColor = if (active) Color(0xFFFFB703).copy(alpha = 0.28f) else GlassColors.GlassFill,
-                            borderColor = if (active) Color(0xFFFFB703) else GlassColors.GlassBorder,
+                            containerColor = if (active) GlassColors.Gold.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                            borderColor = if (active) GlassColors.Gold else GlassColors.GlassBorder,
                         ) {
                             Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
@@ -2146,8 +2138,8 @@ private fun CatalogExplorerModalSheet(
                                     if (code == "all") state.azSection else nextSection, "", "all", "", code,
                                 )
                             },
-                            containerColor = if (active) Color(0xFF10B981).copy(alpha = 0.28f) else GlassColors.GlassFill,
-                            borderColor = if (active) Color(0xFF10B981) else GlassColors.GlassBorder,
+                            containerColor = if (active) GlassColors.Emerald.copy(alpha = 0.22f) else GlassColors.GlassFill,
+                            borderColor = if (active) GlassColors.Emerald else GlassColors.GlassBorder,
                         ) {
                             Text(lbl, color = GlassColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }

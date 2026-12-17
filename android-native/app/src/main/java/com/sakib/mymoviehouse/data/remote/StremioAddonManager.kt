@@ -13,8 +13,9 @@ import com.sakib.mymoviehouse.data.model.PlayableStream
 import com.sakib.mymoviehouse.data.model.Season
 import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.Video
-import com.sakib.mymoviehouse.data.model.normalizeMetaImageUrl
+import com.sakib.mymoviehouse.data.model.mergeCastLists
 import com.sakib.mymoviehouse.util.AppLogger
+import com.sakib.mymoviehouse.util.MediaImageUrl
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -333,17 +334,17 @@ object StremioAddonManager {
                 ?: mergedTitle
                 ?: primary.title,
             poster = mergedPoster ?: primary.poster,
-            background = primary.background?.takeIf { it.isNotBlank() }
-                ?: primary.backdrop?.takeIf { it.isNotBlank() }
-                ?: primary.backdropPath?.let(::normalizeMetaImageUrl)
+            background = primary.background?.let { MediaImageUrl.normalizeBackdrop(it) }
+                ?: primary.backdrop?.let { MediaImageUrl.normalizeBackdrop(it) }
+                ?: primary.backdropPath?.let { MediaImageUrl.normalizeBackdrop(it) }
                 ?: cleanResults.firstNotNullOfOrNull { it.second.bestBackdrop },
             description = primary.description?.takeIf { it.isNotBlank() }
                 ?: cleanResults.firstNotNullOfOrNull { it.second.description?.takeIf { s -> s.isNotBlank() } },
             genres = primary.safeGenres.ifEmpty {
                 cleanResults.firstNotNullOfOrNull { it.second.safeGenres.takeIf { g -> g.isNotEmpty() } }.orEmpty()
             },
-            cast = primary.safeCast.ifEmpty {
-                cleanResults.firstNotNullOfOrNull { it.second.safeCast.takeIf { c -> c.isNotEmpty() } }.orEmpty()
+            cast = cleanResults.fold(primary.safeCast) { acc, (_, meta) ->
+                mergeCastLists(acc, meta.safeCast)
             },
             director = primary.safeDirector.ifEmpty {
                 cleanResults.firstNotNullOfOrNull { it.second.safeDirector.takeIf { d -> d.isNotEmpty() } }.orEmpty()
@@ -358,6 +359,7 @@ object StremioAddonManager {
         return next.safeVideos.size > prev.safeVideos.size ||
             next.safeSeasons.size > prev.safeSeasons.size ||
             (prev.safeCast.isEmpty() && next.safeCast.isNotEmpty()) ||
+            next.safeCast.count { !it.bestPhoto.isNullOrBlank() } > prev.safeCast.count { !it.bestPhoto.isNullOrBlank() } ||
             (prev.description.isNullOrBlank() && !next.description.isNullOrBlank()) ||
             (prev.background.isNullOrBlank() && !next.background.isNullOrBlank()) ||
             next.safeTrailers.size > prev.safeTrailers.size

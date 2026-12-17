@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,6 +51,7 @@ import com.sakib.mymoviehouse.data.local.PrefsStore
 import com.sakib.mymoviehouse.ui.theme.BlurEffectCache
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
+import com.sakib.mymoviehouse.ui.theme.ThemeStore
 
 enum class AppNavTab(
     val route: String,
@@ -95,11 +98,14 @@ fun LiquidGlassBottomBar(
     val radiusDp = remember(blurQuality) {
         if (blurQuality == "High") 48f else 24f
     }
-    val useBlur = blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val fillAlpha = if (useBlur) 0.92f else 0.92f
-    val hairlineAlpha = 0.30f
+    val isLight = ThemeStore.isLightCompose
+    val colors = MaterialTheme.colorScheme
+    val barShape = RoundedCornerShape(30.dp)
+    val useBlur = blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLight
+    val barFillColor = if (isLight) colors.surface.copy(alpha = 0.97f) else GlassColors.FloatingBar.copy(alpha = 0.92f)
+    val borderColor = if (isLight) colors.outline else colors.outline.copy(alpha = 0.85f)
 
-    // Grain bitmap: 64x64 random black/white pixels, built once with lazy.
+    // Grain bitmap: 64x64 random black/white pixels, built once (dark mode only).
     val grain: ImageBitmap = remember {
         makeGrainBitmap()
     }
@@ -115,12 +121,12 @@ fun LiquidGlassBottomBar(
             modifier = Modifier
                 .matchParentSize()
                 .shadow(
-                    elevation = 6.dp,
-                    shape = RoundedCornerShape(30.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.12f),
-                    spotColor = Color.Black.copy(alpha = 0.12f),
+                    elevation = if (isLight) 12.dp else 6.dp,
+                    shape = barShape,
+                    ambientColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.24f),
+                    spotColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.24f),
                 )
-                .clip(RoundedCornerShape(30.dp))
+                .clip(barShape)
                 .graphicsLayer {
                     if (useBlur && radiusDp > 0.5f) {
                         renderEffect = BlurEffectCache.get(radiusDp)
@@ -129,55 +135,24 @@ fun LiquidGlassBottomBar(
                 .drawWithContent {
                     drawContent()
 
-                    // Bar fill: #131313 at 78% alpha (95% when blur is off)
                     drawRect(
-                        color = GlassColors.FloatingBar.copy(alpha = fillAlpha),
+                        color = barFillColor,
                         style = Fill,
                     )
 
-                    // Optional grain: 64x64 random B/W tile at ~3.5% alpha (High quality only)
-                    if (useBlur && blurQuality == "High") {
+                    // Optional grain: dark glass only (avoids muddying white bar in light mode)
+                    if (!isLight && useBlur && blurQuality == "High") {
                         drawGrain(grain, grainAlpha = 0.035f)
                     }
                 }
         )
 
-        // ── Sharp content layer: hairline + tabs (never blurred) ──
+        // ── Sharp rounded border layer (never blurred) ──
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clip(RoundedCornerShape(30.dp))
-                .drawWithContent {
-                    drawContent()
-
-                    // Hairline: 2 real pixels Silver at 30% alpha, just inside the bar edge.
-                    val strokePx = 2f
-                    val inset = strokePx / 2f
-                    drawLine(
-                        color = GlassColors.Silver.copy(alpha = hairlineAlpha),
-                        start = Offset(inset, inset),
-                        end = Offset(size.width - inset, inset),
-                        strokeWidth = strokePx,
-                    )
-                    drawLine(
-                        color = GlassColors.Silver.copy(alpha = hairlineAlpha),
-                        start = Offset(inset, size.height - inset),
-                        end = Offset(size.width - inset, size.height - inset),
-                        strokeWidth = strokePx,
-                    )
-                    drawLine(
-                        color = GlassColors.Silver.copy(alpha = hairlineAlpha),
-                        start = Offset(inset, inset),
-                        end = Offset(inset, size.height - inset),
-                        strokeWidth = strokePx,
-                    )
-                    drawLine(
-                        color = GlassColors.Silver.copy(alpha = hairlineAlpha),
-                        start = Offset(size.width - inset, inset),
-                        end = Offset(size.width - inset, size.height - inset),
-                        strokeWidth = strokePx,
-                    )
-                }
+                .clip(barShape)
+                .border(1.dp, borderColor, barShape)
         )
 
         // ── Tabs ──
@@ -190,13 +165,12 @@ fun LiquidGlassBottomBar(
         ) {
             AppNavTab.entries.filter { it != AppNavTab.ADDONS }.forEach { tab ->
                 val selected = currentRoute == tab.route
+                val itemTint = if (selected) colors.onPrimary else colors.onSurfaceVariant
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(PillShape)
-                        .background(
-                            if (selected) GlassColors.White else Color.Transparent
-                        )
+                        .background(if (selected) colors.primary else Color.Transparent)
                         .clickable { onSelectTab(tab) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -205,12 +179,12 @@ fun LiquidGlassBottomBar(
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) GlassColors.Black else GlassColors.Silver,
+                        tint = itemTint,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = tab.label,
-                        color = if (selected) GlassColors.Black else GlassColors.Silver,
+                        color = itemTint,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,

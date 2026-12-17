@@ -14,6 +14,7 @@ import com.sakib.mymoviehouse.data.model.PersonCreditsResponse
 import com.sakib.mymoviehouse.data.model.PersonInfo
 import com.sakib.mymoviehouse.data.model.SubtitleTrack
 import com.sakib.mymoviehouse.data.model.TrailerSource
+import com.sakib.mymoviehouse.data.model.mergeCastLists
 import com.sakib.mymoviehouse.data.remote.ApiErrorParser
 import com.sakib.mymoviehouse.data.remote.HttpClients
 import com.sakib.mymoviehouse.data.remote.ResolvedStream
@@ -140,6 +141,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
     private var streamsJob: Job? = null
     private var episodesJob: Job? = null
     private var seasonPrefetchJob: Job? = null
+    private var castEnrichJob: Job? = null
     private var allowTrailerAutoplay: Boolean = true
 
     fun load(
@@ -160,6 +162,7 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
         failedTrailerYtIds.clear()
         streamsJob?.cancel()
         episodesJob?.cancel()
+        castEnrichJob?.cancel()
         allowTrailerAutoplay = !isDataSaver && PrefsStore.isAutoplayTrailers()
 
         val normPreview = initialPreview?.withNormalizedFallbackFields()
@@ -267,6 +270,12 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 isStreamsLoading = if (isSeriesLoaded) false else _uiState.value.isStreamsLoading,
             )
 
+            scheduleCastPhotoEnrichment(
+                targetId = id,
+                meta = mergedLoadedMeta,
+                isSeries = isSeriesLoaded,
+            )
+
             if (_uiState.value.isTrailerSectionOpen &&
                 _uiState.value.userRequestedTrailerPlay &&
                 _uiState.value.trailerYtId.isNullOrBlank() &&
@@ -334,10 +343,33 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             poster = resolvedPoster ?: normIncoming.poster,
             background = resolvedBackdrop ?: normIncoming.background,
             description = normIncoming.description?.takeIf { it.isNotBlank() } ?: normPreview.description,
-            cast = normIncoming.safeCast.ifEmpty { normPreview.safeCast },
+            cast = mergeCastLists(normIncoming.safeCast, normPreview.safeCast),
             director = normIncoming.safeDirector.ifEmpty { normPreview.safeDirector },
             genres = normIncoming.safeGenres.ifEmpty { normPreview.safeGenres },
         )
+    }
+
+    private fun scheduleCastPhotoEnrichment(targetId: String, meta: Meta, isSeries: Boolean) {
+        if (targetId.startsWith("cs:aznude:")) return
+        val cast = meta.safeCast
+        if (cast.isEmpty() || cast.none { it.bestPhoto.isNullOrBlank() }) return
+        castEnrichJob?.cancel()
+        val imdbId = meta.imdbId?.takeIf { it.isNotBlank() } ?: meta.id.substringBefore(":")
+        castEnrichJob = viewModelScope.launch {
+            val enriched = try {
+                repository.enrichCastPhotos(cast = cast, imdbId = imdbId, isSeries = isSeries)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (currentId != targetId) return@launch
+            val currentMeta = _uiState.value.meta ?: return@launch
+            val mergedCast = mergeCastLists(currentMeta.safeCast, enriched)
+            if (mergedCast != currentMeta.safeCast) {
+                _uiState.value = _uiState.value.copy(meta = currentMeta.copy(cast = mergedCast))
+            }
+        }
     }
 
     fun openAndPlayTrailerSection(forceRefetch: Boolean = false) {
@@ -1397,16 +1429,19 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
             actorCredits = null,
         )
         viewModelScope.launch {
-            val result = runCatching { repository.fetchPersonCredits(actor.name) }
-                .getOrElse {
-                    PersonCreditsResponse(
-                        person = PersonInfo(
-                            name = actor.name,
-                            photo = actor.photo,
-                        ),
-                        cast = emptyList(),
-                    )
-                }
+            val result = try {
+                repository.fetchPersonCredits(actor.name)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                PersonCreditsResponse(
+                    person = PersonInfo(
+                        name = actor.name,
+                        photo = actor.bestPhoto,
+                    ),
+                    cast = emptyList(),
+                )
+            }
             _uiState.value = _uiState.value.copy(
                 actorCredits = result,
                 isActorLoading = false,
@@ -1520,5 +1555,14 @@ class DetailViewModel(private val repository: HomeRepository = HomeRepository())
                 )
             }
         }
+    }
+
+    override fun onCleared() {
+        castEnrichJob?.cancel()
+        trailerJob?.cancel()
+        streamsJob?.cancel()
+        episodesJob?.cancel()
+        seasonPrefetchJob?.cancel()
+        super.onCleared()
     }
 }

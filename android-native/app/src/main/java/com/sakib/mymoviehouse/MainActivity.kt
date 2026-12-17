@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,6 +68,7 @@ import com.sakib.mymoviehouse.ui.VideoPlayerScreen
 import com.sakib.mymoviehouse.ui.browser.InAppBrowserScreen
 import com.sakib.mymoviehouse.ui.isImageDownloadItem
 import com.sakib.mymoviehouse.ui.components.AppNavTab
+import com.sakib.mymoviehouse.ui.components.AppUpdateDialogHost
 import com.sakib.mymoviehouse.ui.components.LiquidGlassBottomBar
 import com.sakib.mymoviehouse.ui.components.LivePipSession
 import com.sakib.mymoviehouse.ui.components.LiveTvPipOverlay
@@ -73,6 +76,7 @@ import com.sakib.mymoviehouse.ui.theme.BlurEffectLifecycle
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassBackground
 import com.sakib.mymoviehouse.ui.theme.LiquidGlassTheme
 import com.sakib.mymoviehouse.ui.theme.ThemeStore
+import com.sakib.mymoviehouse.update.AppUpdateManager
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.viewmodel.AddonsTab
 import com.sakib.mymoviehouse.viewmodel.HomeViewModel
@@ -174,6 +178,37 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     DownloadManager.snackbarEvents.collect { msg ->
                         snackbarHostState.showSnackbar(msg)
+                    }
+                }
+                val updateState by AppUpdateManager.uiState.collectAsStateWithLifecycle()
+                val unknownSourcesLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) {
+                    AppUpdateManager.onResumeFromInstallPermission(this@MainActivity)
+                }
+                val openUnknownSourcesSettings: () -> Unit = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:${this@MainActivity.packageName}"),
+                            )
+                            unknownSourcesLauncher.launch(intent)
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Could not open install permission settings",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    AppUpdateManager.checkForUpdates(applicationContext, manual = false)
+                }
+                LaunchedEffect(Unit) {
+                    AppUpdateManager.toastEvents.collect { msg ->
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
 
@@ -604,7 +639,7 @@ class MainActivity : ComponentActivity() {
                                         val encodedHeaders = if (ch.headers.isEmpty()) "" else Uri.encode(Gson().toJson(ch.headers))
                                         append("&headers=").append(encodedHeaders)
                                         append("&title=").append(Uri.encode(ch.name))
-                                        append("&preferMpv=false")
+                                        append("&preferMpv=true")
                                         append("&live=true")
                                         append("&mediaId=").append(Uri.encode(ch.id))
                                     }
@@ -622,6 +657,21 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 16.dp, vertical = if (showBottomBar) 88.dp else 20.dp),
                         )
+
+                        AppUpdateDialogHost(
+                            state = updateState,
+                            onUpdateNow = { AppUpdateManager.startDownload(this@MainActivity) },
+                            onLater = { AppUpdateManager.dismissForSession() },
+                            onCancelDownload = { AppUpdateManager.cancelDownload() },
+                            onRetryDownload = { AppUpdateManager.startDownload(this@MainActivity) },
+                            onRequestInstall = {
+                                val started = AppUpdateManager.launchInstall(this@MainActivity)
+                                if (!started) {
+                                    openUnknownSourcesSettings()
+                                }
+                            },
+                            onOpenInstallSettings = openUnknownSourcesSettings,
+                        )
                     }
                 }
             }
@@ -631,6 +681,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enableHighRefreshRate120Hz()
+        AppUpdateManager.onResumeFromInstallPermission(this, silentIfDenied = true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

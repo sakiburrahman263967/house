@@ -20,8 +20,8 @@ android {
         applicationId = "com.sakib.mymoviehouse"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0.1"
+        versionCode = findProperty("versionCode")?.toString()?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 2
+        versionName = findProperty("versionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "2.0.1"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("en", "bn")
         buildConfigField("boolean", "RUST_ENGINE_ENABLED", rustEnabled.toString())
@@ -47,9 +47,38 @@ android {
         }
     }
 
+    val releaseStoreFilePath = System.getenv("RELEASE_KEYSTORE_PATH")
+        ?: findProperty("releaseStoreFile")?.toString()
+    val releaseStorePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+        ?: findProperty("releaseStorePassword")?.toString()
+    val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+        ?: findProperty("releaseKeyAlias")?.toString()
+    val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+        ?: findProperty("releaseKeyPassword")?.toString()
+    val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+        file(releaseStoreFilePath).isFile &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

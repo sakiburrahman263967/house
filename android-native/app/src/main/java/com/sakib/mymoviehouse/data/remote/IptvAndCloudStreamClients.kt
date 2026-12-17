@@ -19,6 +19,7 @@ import okhttp3.Request
 import java.io.BufferedReader
 import java.io.StringReader
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -73,6 +74,59 @@ class IptvClient {
             "^(live tv|iptv|channels|all|general|stream|default)$",
             RegexOption.IGNORE_CASE,
         )
+
+        const val DEFAULT_LIVE_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+        /**
+         * Splits Kodi/IPTV pipe-delimited header suffix from a stream URL
+         * (e.g. `https://host/live.m3u8|User-Agent=Foo&Referer=https://bar`)
+         * and merges parsed headers over [baseHeaders].
+         */
+        fun splitUrlAndPipeHeaders(
+            rawUrl: String,
+            baseHeaders: Map<String, String> = emptyMap(),
+        ): Pair<String, Map<String, String>> {
+            val trimmed = rawUrl.trim()
+            val merged = LinkedHashMap<String, String>()
+            baseHeaders.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) merged[k.trim()] = v.trim()
+            }
+            val pipeIdx = trimmed.indexOf('|')
+            if (pipeIdx <= 0 || pipeIdx >= trimmed.lastIndex) {
+                return trimmed to merged
+            }
+            val suffix = trimmed.substring(pipeIdx + 1)
+            if (!suffix.contains('=')) {
+                return trimmed to merged
+            }
+            val cleanUrl = trimmed.substring(0, pipeIdx).trim()
+            for (pair in suffix.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val rawKey = decodeHeaderToken(pair.substring(0, eq)).trim()
+                val rawVal = decodeHeaderToken(pair.substring(eq + 1)).trim()
+                if (rawKey.isBlank() || rawVal.isBlank()) continue
+                val canonicalKey = when (rawKey.lowercase(Locale.US)) {
+                    "user-agent", "http-user-agent" -> "User-Agent"
+                    "referer", "referrer", "http-referer", "http-referrer" -> "Referer"
+                    "origin", "http-origin" -> "Origin"
+                    "cookie", "http-cookie" -> "Cookie"
+                    "authorization" -> "Authorization"
+                    else -> rawKey
+                }
+                merged[canonicalKey] = rawVal
+            }
+            return cleanUrl to merged
+        }
+
+        private fun decodeHeaderToken(value: String): String {
+            return try {
+                URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+            } catch (_: Exception) {
+                value
+            }
+        }
     }
 
     fun detectCategory(title: String, group: String = "", logo: String = "", isAdult: Boolean = false): String {
@@ -144,11 +198,14 @@ class IptvClient {
                         when (key) {
                             "http-user-agent" -> pendingHeaders["User-Agent"] = value
                             "http-referrer", "http-referer" -> pendingHeaders["Referer"] = value
+                            "http-origin" -> pendingHeaders["Origin"] = value
+                            "http-cookie" -> pendingHeaders["Cookie"] = value
                         }
                     }
                 }
             } else if (!trimmed.startsWith("#")) {
-                val lowerUrl = trimmed.lowercase()
+                val (cleanUrl, mergedHeaders) = splitUrlAndPipeHeaders(trimmed, pendingHeaders)
+                val lowerUrl = cleanUrl.lowercase()
                 val isSupportedScheme = lowerUrl.startsWith("http://") ||
                     lowerUrl.startsWith("https://") ||
                     lowerUrl.startsWith("rtmp://") ||
@@ -161,17 +218,17 @@ class IptvClient {
                             playlistKey = playlistId.ifBlank { playlistName },
                             index = channels.size,
                             tvgId = pendingTvgId,
-                            streamUrl = trimmed,
+                            streamUrl = cleanUrl,
                         ),
                         name = chTitle,
                         logo = pendingLogo.takeIf { it.isNotBlank() },
                         group = chGroup,
                         category = chGroup,
                         rawGroup = pendingRawGroup,
-                        url = trimmed,
+                        url = cleanUrl,
                         playlistName = playlistName,
                         isLive = true,
-                        headers = pendingHeaders.toMap(),
+                        headers = mergedHeaders,
                         adult = isAdult,
                         playlistId = playlistId,
                     )

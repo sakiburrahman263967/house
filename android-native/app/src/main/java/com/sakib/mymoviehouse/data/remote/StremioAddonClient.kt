@@ -22,7 +22,9 @@ import com.sakib.mymoviehouse.data.model.Stream
 import com.sakib.mymoviehouse.data.model.StreamSourceType
 import com.sakib.mymoviehouse.data.model.StreamsResponse
 import com.sakib.mymoviehouse.data.model.Video
+import com.sakib.mymoviehouse.data.model.mergeCastLists
 import com.sakib.mymoviehouse.util.AppLogger
+import com.sakib.mymoviehouse.util.MediaImageUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -684,12 +686,12 @@ class StremioAddonClient {
         )
         val extractedPoster = firstNonBlankJsonString(
             obj,
-            "poster", "image", "imageUrl", "posterUrl", "poster_url", "thumb", "thumbnail", "cover", "coverUrl", "logo",
-        )?.let { resolveAddonMediaUrl(it, baseUrl) }
+            "poster", "image", "imageUrl", "posterUrl", "poster_url", "poster_path", "posterPath", "thumb", "thumbnail", "cover", "coverUrl", "logo",
+        )?.let { MediaImageUrl.normalizePoster(it, baseUrl) }
         val extractedBackdrop = firstNonBlankJsonString(
             obj,
-            "background", "backdrop", "backdropUrl", "backdrop_url", "banner",
-        )?.let { resolveAddonMediaUrl(it, baseUrl) }
+            "background", "backdrop", "backdropUrl", "backdrop_url", "backdrop_path", "backdropPath", "banner",
+        )?.let { MediaImageUrl.normalizeBackdrop(it, baseUrl) }
 
         val parsedVideos = if (baseParsed.safeVideos.isNotEmpty()) {
             baseParsed.safeVideos
@@ -709,8 +711,8 @@ class StremioAddonClient {
                     ?: vParsed?.name?.takeIf { it.isNotBlank() }
                     ?: firstNonBlankJsonString(epObj, "title", "name")
                 val epThumb = (vParsed?.thumbnail?.takeIf { it.isNotBlank() }
-                    ?: firstNonBlankJsonString(epObj, "thumbnail", "image", "poster", "still"))
-                    ?.let { resolveAddonMediaUrl(it, baseUrl) }
+                    ?: firstNonBlankJsonString(epObj, "thumbnail", "image", "poster", "still", "still_path", "stillPath"))
+                    ?.let { MediaImageUrl.normalizeStill(it, baseUrl) }
                 Video(
                     id = vParsed?.id?.takeIf { it.isNotBlank() }
                         ?: firstNonBlankJsonString(epObj, "id", "url"),
@@ -737,29 +739,41 @@ class StremioAddonClient {
         val resolvedImdb = baseParsed.imdbId?.takeIf { it.isNotBlank() }
             ?: firstNonBlankJsonString(obj, "imdb_id", "imdbId")
 
-        val extractedCast = if (baseParsed.safeCast.isNotEmpty()) {
-            baseParsed.safeCast
-        } else {
-            val creditsCast = obj.get("credits")?.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonArray("cast")
-            val altCast = obj.getAsJsonArray("castDetails")
-                ?: creditsCast
-                ?: obj.getAsJsonArray("cast")
-                ?: obj.getAsJsonArray("actors")
-            altCast?.mapNotNull { el ->
-                when {
-                    el.isJsonPrimitive -> el.asString.trim().takeIf { it.isNotBlank() }?.let { CastMember(name = it) }
-                    el.isJsonObject -> {
-                        val cObj = el.asJsonObject
-                        val cName = firstNonBlankJsonString(cObj, "name", "actor", "title") ?: return@mapNotNull null
-                        val cRole = firstNonBlankJsonString(cObj, "character", "role", "characterName")
-                        val cPhoto = firstNonBlankJsonString(cObj, "photo", "profilePath", "profile_path", "image", "avatar", "poster")
-                            ?.let { resolveAddonMediaUrl(it, baseUrl) }
-                        CastMember(name = cName, character = cRole, photo = cPhoto)
-                    }
-                    else -> null
-                }
-            }.orEmpty()
+        val baseCastMembers = baseParsed.safeCast.map { member ->
+            member.copy(photo = MediaImageUrl.normalizeCastPhoto(member.photo, baseUrl))
         }
+        val creditsCast = obj.get("credits")?.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonArray("cast")
+            ?: obj.get("credits_cast")?.takeIf { it.isJsonArray }?.asJsonArray
+        val altCast = obj.get("castDetails")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: creditsCast
+            ?: obj.get("cast")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: obj.get("actors")?.takeIf { it.isJsonArray }?.asJsonArray
+        val altCastMembers = altCast?.mapNotNull { el ->
+            when {
+                el.isJsonPrimitive -> el.asString.trim().takeIf { it.isNotBlank() }?.let { CastMember(name = it) }
+                el.isJsonObject -> {
+                    val cObj = el.asJsonObject
+                    val cName = firstNonBlankJsonString(cObj, "name", "actor", "title") ?: return@mapNotNull null
+                    val cRole = firstNonBlankJsonString(cObj, "character", "role", "characterName")
+                    val cPhoto = firstNonBlankJsonString(cObj, "photo", "profilePath", "profile_path", "image", "avatar", "poster")
+                        ?.let { MediaImageUrl.normalizeCastPhoto(it, baseUrl) }
+                    CastMember(name = cName, character = cRole, photo = cPhoto)
+                }
+                else -> null
+            }
+        }.orEmpty()
+        val extractedCast = when {
+            baseCastMembers.isEmpty() -> altCastMembers
+            altCastMembers.isEmpty() -> baseCastMembers
+            else -> mergeCastLists(baseCastMembers, altCastMembers)
+        }
+
+        val resolvedBaseImage = baseParsed.image?.let { MediaImageUrl.normalizePoster(it, baseUrl) }
+        val resolvedBasePoster = baseParsed.poster?.let { MediaImageUrl.normalizePoster(it, baseUrl) }
+            ?: baseParsed.posterPath?.let { MediaImageUrl.normalizePoster(it, baseUrl) }
+        val resolvedBaseBackdrop = baseParsed.background?.let { MediaImageUrl.normalizeBackdrop(it, baseUrl) }
+            ?: baseParsed.backdrop?.let { MediaImageUrl.normalizeBackdrop(it, baseUrl) }
+            ?: baseParsed.backdropPath?.let { MediaImageUrl.normalizeBackdrop(it, baseUrl) }
 
         return baseParsed.copy(
             id = resolvedId,
@@ -771,9 +785,9 @@ class StremioAddonClient {
             title = baseParsed.title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) }
                 ?: extractedTitle
                 ?: baseParsed.title,
-            image = baseParsed.image?.takeIf { it.isNotBlank() } ?: extractedPoster,
-            poster = baseParsed.poster?.takeIf { it.isNotBlank() } ?: extractedPoster,
-            background = baseParsed.background?.takeIf { it.isNotBlank() } ?: extractedBackdrop,
+            image = resolvedBaseImage ?: extractedPoster,
+            poster = resolvedBasePoster ?: extractedPoster,
+            background = resolvedBaseBackdrop ?: extractedBackdrop,
             addonId = baseParsed.addonId?.takeIf { it.isNotBlank() } ?: addonId,
             addonName = baseParsed.addonName?.takeIf { it.isNotBlank() } ?: addonName,
             cast = extractedCast,
@@ -803,16 +817,6 @@ class StremioAddonClient {
             }
         }
         return null
-    }
-
-    private fun resolveAddonMediaUrl(raw: String, baseUrl: String?): String {
-        val trimmed = raw.trim()
-        return when {
-            trimmed.startsWith("//") -> "https:$trimmed"
-            trimmed.startsWith("/") && !baseUrl.isNullOrBlank() && !trimmed.startsWith("/data/") && !trimmed.startsWith("/storage/") ->
-                "${baseUrl.trimEnd('/')}$trimmed"
-            else -> trimmed
-        }
     }
 
     suspend fun fetchRawStreamsFromAddons(

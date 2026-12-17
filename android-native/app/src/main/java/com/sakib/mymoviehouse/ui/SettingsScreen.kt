@@ -107,6 +107,8 @@ import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
+import com.sakib.mymoviehouse.update.AppUpdateManager
+import com.sakib.mymoviehouse.update.UpdateUiState
 import com.sakib.mymoviehouse.viewmodel.SettingsGroup
 import com.sakib.mymoviehouse.viewmodel.SettingsUiState
 import com.sakib.mymoviehouse.viewmodel.SettingsViewModel
@@ -1850,6 +1852,112 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.activeGroup == null) {
+            item(key = "settings_app_updates") {
+                val autoCheckUpdates by PrefsStore.autoUpdateCheckEnabled.collectAsStateWithLifecycle()
+                val updateState by AppUpdateManager.uiState.collectAsStateWithLifecycle()
+                val installedVersion = remember(context) { AppUpdateManager.readInstalledVersion(context) }
+                val isChecking = updateState is UpdateUiState.Checking
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = 16.dp,
+                    borderColor = GlassColors.GlassBorderBright,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "App Updates",
+                                    color = GlassColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = "Installed: v${installedVersion.versionName.ifBlank { BuildConfig.VERSION_NAME }}",
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            GlassPillButton(
+                                onClick = { AppUpdateManager.checkForUpdates(context, manual = true) },
+                                enabled = !isChecking,
+                                containerColor = GlassColors.GlassFillStrong,
+                                borderColor = GlassColors.GlassBorderBright,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (isChecking) {
+                                        CircularProgressIndicator(
+                                            color = GlassColors.TextPrimary,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = "Checking...",
+                                            color = GlassColors.TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            tint = GlassColors.TextPrimary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = "Check for updates",
+                                            color = GlassColors.TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-check updates",
+                                    color = GlassColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Check for new releases on launch (every 6 hours)",
+                                    color = GlassColors.TextTertiary,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            Switch(
+                                checked = autoCheckUpdates,
+                                onCheckedChange = { PrefsStore.setAutoUpdateCheckEnabled(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = GlassColors.Black,
+                                    checkedTrackColor = GlassColors.AccentCyan,
+                                ),
+                            )
                         }
                     }
                 }

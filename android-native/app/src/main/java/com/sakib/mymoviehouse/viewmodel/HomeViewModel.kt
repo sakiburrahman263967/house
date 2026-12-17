@@ -18,6 +18,7 @@ import com.sakib.mymoviehouse.data.repository.HomeRepository
 import com.sakib.mymoviehouse.startup.AppStartupCoordinator
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -594,17 +595,23 @@ class HomeViewModel(private val repository: HomeRepository = HomeRepository()) :
 
     private fun loadPlatformContent(platform: PlatformPreset) {
         platformJob?.cancel()
+        _platformState.value = _platformState.value.copy(items = emptyList(), isLoading = true)
         platformJob = viewModelScope.launch {
             delay(160)
-            _platformState.value = _platformState.value.copy(isLoading = true)
-            val items = runCatching {
+            val items = try {
                 repository.fetchPlatformContent(
                     platformName = platform.name,
                     category = platform.category,
                     platformId = platform.id,
                 )
-            }.getOrDefault(emptyList())
-            _platformState.value = _platformState.value.copy(items = items, isLoading = false)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (_platformState.value.selectedPlatform.id == platform.id) {
+                _platformState.value = _platformState.value.copy(items = items, isLoading = false)
+            }
         }
     }
 

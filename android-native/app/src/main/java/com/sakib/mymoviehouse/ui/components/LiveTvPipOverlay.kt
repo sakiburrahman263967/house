@@ -48,10 +48,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,10 +74,12 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.sakib.mymoviehouse.data.model.IptvChannel
+import com.sakib.mymoviehouse.data.remote.IptvClient
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
 import com.sakib.mymoviehouse.ui.theme.PillShape
+import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.viewmodel.detectLiveCategory
 import com.sakib.mymoviehouse.player.mpv.MpvPlayerWrapper
 import kotlin.math.roundToInt
@@ -105,117 +109,196 @@ fun LiveTvPipOverlay(
     val channel = session.currentChannel ?: return
     val context = LocalContext.current
     val density = LocalDensity.current
+    val latestMuted by rememberUpdatedState(session.isMuted)
+
+    val (cleanUrl, normalizedHeaders) = remember(channel.url, channel.headers) {
+        val rawUrl = try { channel.url } catch (_: Throwable) { "" }
+        val rawHeaders: Map<String, String> = try {
+            channel.headers.orEmpty()
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+        val (urlPart, parsedHeaders) = IptvClient.splitUrlAndPipeHeaders(rawUrl, rawHeaders)
+        val withUa = LinkedHashMap(parsedHeaders)
+        if (withUa.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            withUa["User-Agent"] = IptvClient.DEFAULT_LIVE_USER_AGENT
+        }
+        urlPart to withUa.toMap()
+    }
 
     var reloadNonce by remember { mutableIntStateOf(0) }
-    var isBuffering by remember(channel.url, reloadNonce) { mutableStateOf(true) }
-    var isPlaying by remember(channel.url, reloadNonce) { mutableStateOf(true) }
-    var streamError by remember(channel.url, reloadNonce) { mutableStateOf<String?>(null) }
+    var retryAttempt by remember(cleanUrl, normalizedHeaders, reloadNonce) { mutableIntStateOf(0) }
+    var isBuffering by remember(cleanUrl, reloadNonce) { mutableStateOf(true) }
+    var isPlaying by remember(cleanUrl, reloadNonce) { mutableStateOf(false) }
+    var streamError by remember(cleanUrl, reloadNonce) { mutableStateOf<String?>(null) }
+    var mpvPlayer by remember { mutableStateOf<MpvPlayerWrapper?>(null) }
+    val activePlayerHolder = remember { arrayOfNulls<MpvPlayerWrapper>(1) }
 
-    // Unified MPV engine (single player for PiP + expanded inline).
-    // Guarded: a blank/unsupported URL (e.g. from a stale cached channel) or a
-    // failed native init must never crash the app — the overlay shows its
-    // error state instead.
-    val mpvPlayer = remember(context, channel.url, channel.headers, reloadNonce) {
-        val safeUrl = runCatching { channel.url }.getOrNull().orEmpty().trim()
-        val safeHeaders = runCatching { channel.headers }.getOrNull() ?: emptyMap()
-        val lowerUrl = safeUrl.lowercase()
+    val releaseActivePlayer: () -> Unit = remember {
+        {
+            val old = activePlayerHolder[0]
+            activePlayerHolder[0] = null
+            mpvPlayer = null
+            if (old != null) {
+                old.onEvent = null
+                try { old.stop() } catch (_: Throwable) {}
+                try { old.detachViews() } catch (_: Throwable) {}
+                try { old.release() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            releaseActivePlayer()
+        }
+    }
+
+    // Create and load the MPV wrapper strictly inside LaunchedEffect:
+    // 1. Release the previous wrapper BEFORE creating the next so the singleton
+    //    MPVLib core never emits a stale END_FILE error into the new observer.
+    // 2. Call newPlayer.load() BEFORE exposing `mpvPlayer` to Compose so
+    //    `surfaceView` is still null and MpvPlayerWrapper queues the load until
+    //    SurfaceHolder.Callback.surfaceCreated attaches a valid ANativeWindow.
+    LaunchedEffect(context, cleanUrl, normalizedHeaders, reloadNonce, retryAttempt) {
+        releaseActivePlayer()
+        isBuffering = true
+        isPlaying = false
+        streamError = null
+
+        val lowerUrl = cleanUrl.lowercase()
         val hasSupportedScheme = lowerUrl.startsWith("http://") ||
             lowerUrl.startsWith("https://") ||
             lowerUrl.startsWith("rtmp://") ||
             lowerUrl.startsWith("rtsp://")
-        if (safeUrl.isBlank() || !hasSupportedScheme) {
-            null
-        } else {
-            runCatching {
-                val options = arrayListOf(
-                    "--ao=audiotrack",
-                    "--http-reconnect=1",
-                    "--network-caching=2500",
-                    "--no-drop-late-frames",
-                    "--no-skip-frames",
-                )
-                MpvPlayerWrapper.create(context, options.toList())
-            }.getOrNull()
+        if (cleanUrl.isBlank() || !hasSupportedScheme) {
+            isBuffering = false
+            streamError = "Invalid or unsupported stream URL"
+            return@LaunchedEffect
         }
-    }
-    val effectiveStreamError = streamError
-        ?: if (mpvPlayer == null) "Invalid or unsupported stream URL" else null
 
-    LaunchedEffect(channel.url, channel.headers, reloadNonce) {
-        isBuffering = true
-        streamError = null
-    }
+        val canUpgradeHttps = lowerUrl.startsWith("http://")
+        val useSoftwareDecode = retryAttempt >= 1
+        val attemptUrl = if (retryAttempt >= 2 && canUpgradeHttps) {
+            "https://" + cleanUrl.substring("http://".length)
+        } else {
+            cleanUrl
+        }
+        val maxAttempt = if (canUpgradeHttps) 2 else 1
 
-    LaunchedEffect(session.isMuted, mpvPlayer) {
-        runCatching { mpvPlayer?.volume = if (session.isMuted) 0 else 100 }
-    }
+        val options = listOf(
+            "--ao=audiotrack",
+            if (useSoftwareDecode) "--hwdec=no" else "--hwdec=mediacodec-copy",
+            "--hwdec-codecs=all",
+            "--cache=yes",
+            "--cache-secs=15",
+            "--demuxer-readahead-secs=10",
+            "--demuxer-max-bytes=48MiB",
+            "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+            "--force-seekable=no",
+            "--keep-open=no",
+            "--ytdl=no",
+            "--tls-verify=no",
+        )
 
-    DisposableEffect(mpvPlayer) {
-        val mp = mpvPlayer ?: return@DisposableEffect onDispose { }
-        mp.onEvent = { event ->
-            when (event.type) {
-                "Opening" -> {
-                    isBuffering = true
-                }
-                "Buffering" -> {
-                    // Same rule as the main player: only show buffering
-                    // while the cache is nearly empty (the old <99s rule
-                    // kept the spinner on forever for most live streams).
-                    isBuffering = (event.value as? Float ?: 0f) < 1.5f && !isPlaying
-                }
-                "Playing" -> {
-                    isBuffering = false
-                    isPlaying = true
-                    streamError = null
-                    runCatching { mp.volume = if (session.isMuted) 0 else 100 }
-                }
-                "Paused" -> {
-                    isPlaying = false
-                }
-                "EndReached" -> {
-                    isPlaying = false
-                    isBuffering = false
-                }
-                "Error" -> {
-                    isBuffering = false
-                    isPlaying = false
-                    streamError = "Live stream format error"
+        val newPlayer = try {
+            MpvPlayerWrapper.create(context, options)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            null
+        }
+        if (newPlayer == null) {
+            isBuffering = false
+            streamError = "Player could not be initialized"
+            return@LaunchedEffect
+        }
+
+        activePlayerHolder[0] = newPlayer
+        newPlayer.onEvent = { event ->
+            if (activePlayerHolder[0] === newPlayer) {
+                when (event.type) {
+                    "Opening" -> {
+                        isBuffering = true
+                        streamError = null
+                    }
+                    "Buffering" -> {
+                        isBuffering = (event.value as? Float ?: 0f) < 1.5f && !isPlaying
+                    }
+                    "Playing" -> {
+                        isBuffering = false
+                        isPlaying = true
+                        streamError = null
+                        try { newPlayer.volume = if (latestMuted) 0 else 100 } catch (_: Throwable) {}
+                    }
+                    "Paused" -> {
+                        isPlaying = false
+                    }
+                    "EndReached" -> {
+                        isPlaying = false
+                        isBuffering = false
+                        if (retryAttempt < maxAttempt) {
+                            retryAttempt += 1
+                        } else {
+                            streamError = "Live stream disconnected"
+                        }
+                    }
+                    "Error" -> {
+                        val reason = (event.value as? String)?.takeIf { it.isNotBlank() }
+                        AppLogger.liveTvWarn(
+                            "live stream error attempt=$retryAttempt/$maxAttempt sw=$useSoftwareDecode host=${AppLogger.maskUrl(attemptUrl)} reason=$reason"
+                        )
+                        if (retryAttempt < maxAttempt) {
+                            retryAttempt += 1
+                        } else {
+                            isBuffering = false
+                            isPlaying = false
+                            streamError = reason ?: "Could not play this live stream"
+                        }
+                    }
                 }
             }
         }
-        // Load the channel stream (player was only created above — without
-        // this the surface stays black).
-        runCatching {
-            val safeUrl = channel.url.trim()
-            val safeHeaders = channel.headers
-            mp.load(Uri.parse(safeUrl), safeHeaders)
-        }.onFailure {
+
+        try {
+            if (normalizedHeaders.keys.none { it.equals("Referer", ignoreCase = true) || it.equals("Referrer", ignoreCase = true) }) {
+                newPlayer.setProperty("referrer", "")
+            }
+            newPlayer.hwDecoderEnabled = !useSoftwareDecode
+            newPlayer.volume = if (latestMuted) 0 else 100
+            newPlayer.load(Uri.parse(attemptUrl), normalizedHeaders)
+            newPlayer.play()
+            mpvPlayer = newPlayer
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            AppLogger.liveTvError("live stream load threw host=${AppLogger.maskUrl(attemptUrl)}", e)
             isBuffering = false
             isPlaying = false
-            streamError = "Live stream format error"
+            streamError = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Could not play this live stream"
         }
-        mp.play()
-        onDispose {
-            mp.onEvent = null
-            runCatching { mp.stop() }
-            // detachViews() before release(): release() may destroy the
-            // singleton MPV core, after which native calls crash.
-            runCatching { mp.detachViews() }
-            runCatching { mp.release() }
-        }
+    }
+
+    LaunchedEffect(session.isMuted, mpvPlayer) {
+        try { mpvPlayer?.volume = if (session.isMuted) 0 else 100 } catch (_: Throwable) {}
+    }
+
+    val effectiveStreamError = streamError
+    val triggerRetry: () -> Unit = { reloadNonce++ }
+    val openFullscreenSafe: () -> Unit = {
+        releaseActivePlayer()
+        onOpenFullscreenLandscape(channel.copy(url = cleanUrl, headers = normalizedHeaders))
     }
 
     val togglePlayPause: () -> Unit = {
         val player = mpvPlayer
         if (player == null) {
-            reloadNonce++
-        } else if (runCatching { player.isPlaying }.getOrDefault(false)) {
-            runCatching { player.pause() }
+            triggerRetry()
+        } else if (try { player.isPlaying } catch (_: Throwable) { false }) {
+            try { player.pause() } catch (_: Throwable) {}
         } else {
             if (streamError != null) {
-                reloadNonce++
+                triggerRetry()
             } else {
-                runCatching { player.play() }
+                try { player.play() } catch (_: Throwable) {}
             }
         }
     }
@@ -232,14 +315,17 @@ fun LiveTvPipOverlay(
             isPlaying = isPlaying,
             streamError = effectiveStreamError,
             onTogglePlayPause = togglePlayPause,
-            onRetry = { reloadNonce++ },
+            onRetry = triggerRetry,
             onPrevChannel = onPrevChannel,
             onNextChannel = onNextChannel,
             onSelectChannel = onSelectChannel,
             onShrinkToPip = { onToggleExpand(false) },
             onToggleMute = onToggleMute,
-            onOpenFullscreenLandscape = { onOpenFullscreenLandscape(channel) },
-            onClose = onClose,
+            onOpenFullscreenLandscape = openFullscreenSafe,
+            onClose = {
+                releaseActivePlayer()
+                onClose()
+            },
             modifier = modifier,
         )
     } else {
@@ -355,22 +441,25 @@ fun LiveTvPipOverlay(
                         .aspectRatio(16f / 9f)
                         .background(Color.Black),
                 ) {
-                    if (mpvPlayer != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                val surface = android.view.SurfaceView(ctx)
-                                surface.layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                                mpvPlayer.setVideoSurface(surface)
-                                surface
-                            },
-                            update = { layout ->
-                                mpvPlayer.setVideoSurface(layout)
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                    val activeMp = mpvPlayer
+                    if (activeMp != null) {
+                        key(activeMp) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    val surface = android.view.SurfaceView(ctx)
+                                    surface.layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                    activeMp.setVideoSurface(surface)
+                                    surface
+                                },
+                                update = { layout ->
+                                    activeMp.setVideoSurface(layout)
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
 
                     if (isBuffering && effectiveStreamError == null) {
@@ -415,7 +504,7 @@ fun LiveTvPipOverlay(
                                     modifier = Modifier
                                         .clip(PillShape)
                                         .background(GlassColors.Accent)
-                                        .clickable { onOpenFullscreenLandscape(channel) }
+                                        .clickable { openFullscreenSafe() }
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                 ) {
                                     Text("Open MPV Full", color = GlassColors.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -488,7 +577,7 @@ fun LiveTvPipOverlay(
                                 tint = GlassColors.AccentCyan,
                                 modifier = Modifier
                                     .size(15.dp)
-                                    .clickable { onOpenFullscreenLandscape(channel) },
+                                    .clickable { openFullscreenSafe() },
                             )
                         }
                     }
@@ -607,21 +696,23 @@ private fun ExpandedLiveInlineOverlay(
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp)),
         ) {
             if (mpvPlayer != null) {
-                AndroidView(
-                    factory = { ctx ->
-                        val surface = android.view.SurfaceView(ctx)
-                        surface.layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        mpvPlayer.setVideoSurface(surface)
-                        surface
-                    },
-                    update = { layout ->
-                        mpvPlayer.setVideoSurface(layout)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                key(mpvPlayer) {
+                    AndroidView(
+                        factory = { ctx ->
+                            val surface = android.view.SurfaceView(ctx)
+                            surface.layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            mpvPlayer.setVideoSurface(surface)
+                            surface
+                        },
+                        update = { layout ->
+                            mpvPlayer.setVideoSurface(layout)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
             if (isBuffering && streamError == null) {

@@ -64,6 +64,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -134,6 +135,8 @@ import com.sakib.mymoviehouse.ui.components.AzNudeHubTab
 import com.sakib.mymoviehouse.ui.components.AzNudePhotoLightboxDialog
 import com.sakib.mymoviehouse.ui.components.BackendErrorCard
 import com.sakib.mymoviehouse.ui.components.ManualResolveDialog
+import com.sakib.mymoviehouse.ui.components.MediaPosterImage
+import com.sakib.mymoviehouse.ui.components.PersonAvatar
 import com.sakib.mymoviehouse.ui.components.PosterGlassCard
 import com.sakib.mymoviehouse.ui.components.ResourceStreamsBox
 import com.sakib.mymoviehouse.ui.components.ServerWakeLoadingCard
@@ -143,6 +146,7 @@ import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import com.sakib.mymoviehouse.viewmodel.DetailViewModel
 import kotlinx.coroutines.launch
@@ -384,44 +388,27 @@ fun DetailScreen(
                             .height(334.dp),
                     ) {
                     val backdropUrl = state.azNudeDetail?.posterUrl ?: meta?.bestBackdrop
-                    if (!backdropUrl.isNullOrBlank()) {
-                        val backdropReq = remember(context, backdropUrl) {
-                            ImageRequest.Builder(context)
-                                .data(backdropUrl)
-                                .size(720, 480)
-                                .precision(Precision.INEXACT)
-                                .allowRgb565(true)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .crossfade(false)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = backdropReq,
-                            contentDescription = meta?.displayTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
+                    MediaPosterImage(
+                        url = backdropUrl,
+                        title = meta?.displayTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        widthPx = 720,
+                        heightPx = 480,
+                        isBackdrop = true,
+                        showTitleOnPlaceholder = false,
+                        darkSurface = true,
+                    )
 
-                    val isLightTheme = com.sakib.mymoviehouse.ui.theme.ThemeStore.isLightCompose
+                    // Keep dark scrim + light text over hero backdrop in both light and dark themes.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                if (isLightTheme) {
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.22f),
-                                        0.52f to GlassColors.Background.copy(alpha = 0.80f),
-                                        1.0f to GlassColors.Background,
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.45f),
-                                        0.6f to Color.Black.copy(alpha = 0.65f),
-                                        1.0f to GlassColors.Background,
-                                    )
-                                }
+                                Brush.verticalGradient(
+                                    0.0f to Color.Black.copy(alpha = 0.42f),
+                                    0.56f to Color.Black.copy(alpha = 0.68f),
+                                    1.0f to HeroOverlayColors.ScrimBottom,
+                                )
                             )
                     )
 
@@ -434,10 +421,14 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlassPillButton(onClick = {
-                            viewModel.stopTrailer()
-                            onBack()
-                        }) {
+                        GlassPillButton(
+                            onClick = {
+                                viewModel.stopTrailer()
+                                onBack()
+                            },
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
+                        ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -446,45 +437,53 @@ fun DetailScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
-                                    tint = GlassColors.TextPrimary,
+                                    tint = HeroOverlayColors.TextPrimary,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Text("Back", color = GlassColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Back", color = HeroOverlayColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val rating = meta?.displayRating
                             if (!rating.isNullOrBlank()) {
-                                GlassPillButton(onClick = {}) {
+                                GlassPillButton(
+                                    onClick = {},
+                                    containerColor = HeroOverlayColors.PillContainer,
+                                    borderColor = HeroOverlayColors.PillBorder,
+                                ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Icon(Icons.Filled.Star, null, tint = GlassColors.Gold, modifier = Modifier.size(14.dp))
-                                        Text("$rating IMDb", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Filled.Star, null, tint = HeroOverlayColors.Star, modifier = Modifier.size(14.dp))
+                                        Text("$rating IMDb", color = HeroOverlayColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
 
-                            GlassPillButton(onClick = { viewModel.toggleWatchlist() }) {
+                            GlassPillButton(
+                                onClick = { viewModel.toggleWatchlist() },
+                                containerColor = HeroOverlayColors.PillContainer,
+                                borderColor = HeroOverlayColors.PillBorder,
+                            ) {
                                 Icon(
                                     imageVector = if (state.isSavedInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                     contentDescription = "Watchlist",
-                                    tint = if (state.isSavedInWatchlist) GlassColors.Gold else GlassColors.TextPrimary,
+                                    tint = if (state.isSavedInWatchlist) HeroOverlayColors.Star else HeroOverlayColors.TextPrimary,
                                     modifier = Modifier.padding(9.dp).size(18.dp),
                                 )
                             }
                         }
                     }
 
-                    // Poster + Headline + Play CTA floating at bottom of banner
+                    // Poster + Headline floating at bottom of banner
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -494,43 +493,27 @@ fun DetailScreen(
                                 .height(152.dp),
                             shape = RoundedCornerShape(20.dp),
                             contentPadding = 0.dp,
-                            borderColor = GlassColors.GlassBorderBright,
+                            borderColor = HeroOverlayColors.PosterBorder,
                         ) {
-                            val posterToShow = state.azNudeDetail?.posterUrl ?: meta?.bestPoster
-                            if (!posterToShow.isNullOrBlank()) {
-                                val heroPosterReq = remember(context, posterToShow) {
-                                    ImageRequest.Builder(context)
-                                        .data(posterToShow)
-                                        .size(260, 390)
-                                        .precision(Precision.INEXACT)
-                                        .allowRgb565(true)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = heroPosterReq,
-                                    contentDescription = meta?.displayTitle,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary)
-                                }
-                            }
+                            MediaPosterImage(
+                                url = state.azNudeDetail?.posterUrl ?: meta?.bestPoster,
+                                title = meta?.displayTitle,
+                                modifier = Modifier.fillMaxSize(),
+                                widthPx = 260,
+                                heightPx = 390,
+                                darkSurface = true,
+                            )
                         }
 
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(bottom = 8.dp),
+                                .padding(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = meta?.displayTitle ?: "Loading...",
-                                color = GlassColors.TextPrimary,
+                                color = HeroOverlayColors.TextPrimary,
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 2,
@@ -542,7 +525,7 @@ fun DetailScreen(
                                     meta?.displayYear?.takeIf { it.isNotBlank() },
                                     meta?.runtime?.takeIf { it.isNotBlank() },
                                 ).joinToString(" • "),
-                                color = GlassColors.AccentCyan,
+                                color = HeroOverlayColors.TextSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -1686,36 +1669,11 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(GlassColors.GlassFillStrong),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val photo = person?.photo ?: actor.photo
-                            if (!photo.isNullOrBlank()) {
-                                val actorModalReq = remember(context, photo) {
-                                    ImageRequest.Builder(context)
-                                        .data(photo)
-                                        .size(160, 160)
-                                        .precision(Precision.INEXACT)
-                                        .allowRgb565(true)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = actorModalReq,
-                                    contentDescription = actor.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Icon(Icons.Filled.Person, null, tint = GlassColors.TextSecondary)
-                            }
-                        }
+                        PersonAvatar(
+                            name = actor.name,
+                            photoUrl = person?.photo ?: actor.bestPhoto,
+                            size = 56.dp,
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(actor.name, color = GlassColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
                             if (!actor.character.isNullOrBlank()) {
@@ -1919,7 +1877,6 @@ private fun CastChipCard(
     actor: CastMember,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     GlassCard(
         modifier = Modifier.width(126.dp),
         shape = RoundedCornerShape(18.dp),
@@ -1931,36 +1888,11 @@ private fun CastChipCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(GlassColors.GlassFillStrong),
-                contentAlignment = Alignment.Center,
-            ) {
-                val actorPhoto = actor.photo
-                if (!actorPhoto.isNullOrBlank()) {
-                    val actorReq = remember(context, actorPhoto) {
-                        ImageRequest.Builder(context)
-                            .data(actorPhoto)
-                            .size(160, 160)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = actorReq,
-                        contentDescription = actor.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(Icons.Filled.Person, null, tint = GlassColors.TextTertiary)
-                }
-            }
+            PersonAvatar(
+                name = actor.name,
+                photoUrl = actor.bestPhoto,
+                size = 56.dp,
+            )
             Text(
                 text = actor.name,
                 color = GlassColors.TextPrimary,
@@ -1989,12 +1921,11 @@ private fun EpisodeGlassCard(
     onClick: () -> Unit,
     onDownload: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
     GlassCard(
         modifier = Modifier.width(232.dp),
         shape = RoundedCornerShape(20.dp),
         contentPadding = 10.dp,
-        borderColor = if (selected) GlassColors.Accent else GlassColors.GlassBorder,
+        borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         onClick = onClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -2003,41 +1934,33 @@ private fun EpisodeGlassCard(
                     .fillMaxWidth()
                     .height(108.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(GlassColors.GlassFill),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                val stillUrl = episode.stillPath
-                if (!stillUrl.isNullOrBlank()) {
-                    val stillReq = remember(context, stillUrl) {
-                        ImageRequest.Builder(context)
-                            .data(stillUrl)
-                            .size(464, 216)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = stillReq,
-                        contentDescription = episode.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(Icons.Filled.PlayArrow, null, tint = GlassColors.TextTertiary)
-                }
+                MediaPosterImage(
+                    url = episode.stillPath,
+                    title = episode.name.ifBlank { "Episode ${episode.episodeNumber}" },
+                    modifier = Modifier.fillMaxSize(),
+                    widthPx = 464,
+                    heightPx = 216,
+                    isBackdrop = true,
+                    showTitleOnPlaceholder = false,
+                )
 
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .clip(PillShape)
-                        .background(if (selected) GlassColors.Accent else Color.Black.copy(alpha = 0.72f))
+                        .background(if (selected) MaterialTheme.colorScheme.primary else HeroOverlayColors.PillContainer)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text("E${episode.episodeNumber}", color = if (selected) GlassColors.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "E${episode.episodeNumber}",
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else HeroOverlayColors.TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
 
                 if (onDownload != null) {

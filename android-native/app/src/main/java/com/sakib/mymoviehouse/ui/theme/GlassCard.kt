@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -24,7 +26,7 @@ val PillShape = RoundedCornerShape(50.dp)
 /**
  * Dual-mode card:
  * - Dark mode: Frosted dark-glass card (Graphite + Silver@30% outline).
- * - Light mode: Neomorphism White UI card (soft elevation + top-left white highlight + soft bottom-right shadow rim).
+ * - Light mode: Elevated crisp white card with defined slate border for clear separation.
  */
 @Composable
 fun GlassCard(
@@ -33,38 +35,28 @@ fun GlassCard(
     blur: Dp = 0.dp,
     contentPadding: Dp = 16.dp,
     fillBrush: Brush? = null,
-    borderColor: Color = GlassColors.GlassBorder,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isLight = ThemeStore.isLightCompose
+    val cardBg = if (isLight) MaterialTheme.colorScheme.surface else GlassColors.CardFill
     val effectiveModifier = if (isLight) {
         modifier
             .shadow(
-                elevation = 8.dp,
+                elevation = 6.dp,
                 shape = shape,
-                ambientColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
-                spotColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
+                ambientColor = GlassColors.Shadow,
+                spotColor = GlassColors.Shadow,
             )
             .clip(shape)
-            .background(GlassColors.CardFill, shape)
-            .border(
-                width = 1.2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White,
-                        borderColor,
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                ),
-                shape = shape,
-            )
+            .background(cardBg, shape)
+            .border(width = 1.dp, color = borderColor, shape = shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     } else {
         modifier
             .clip(shape)
-            .background(GlassColors.CardFill, shape)
+            .background(cardBg, shape)
             .border(1.dp, borderColor, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     }
@@ -72,26 +64,27 @@ fun GlassCard(
     Box(
         modifier = effectiveModifier,
         content = {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isLight) {
-                                listOf(
-                                    Color.White.copy(alpha = 0.65f),
-                                    Color(0xFFE2E8F0).copy(alpha = 0.25f),
-                                )
-                            } else {
-                                listOf(
+            if (fillBrush != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(fillBrush, shape)
+                )
+            } else if (!isLight) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
                                     GlassColors.White.copy(alpha = 0.06f),
                                     Color.Transparent,
                                 )
-                            }
-                        ),
-                        shape,
-                    )
-            )
+                            ),
+                            shape,
+                        )
+                )
+            }
             Box(
                 modifier = Modifier.padding(contentPadding),
                 content = content,
@@ -101,7 +94,7 @@ fun GlassCard(
 }
 
 /**
- * Secondary pill button: frosted Graphite in dark mode, soft raised Neomorphism pill in light mode.
+ * Secondary pill button: frosted Graphite in dark mode, crisp elevated pill with visible border in light mode.
  */
 @Composable
 fun GlassPillButton(
@@ -109,7 +102,7 @@ fun GlassPillButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     containerColor: Color = GlassColors.GlassFill,
-    borderColor: Color = GlassColors.GlassBorder,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
     content: @Composable () -> Unit,
 ) {
     val isLight = ThemeStore.isLightCompose
@@ -118,20 +111,17 @@ fun GlassPillButton(
         enabled = enabled,
         shape = PillShape,
         color = containerColor,
-        shadowElevation = if (isLight) 4.dp else 0.dp,
+        shadowElevation = if (isLight) 2.dp else 0.dp,
         border = androidx.compose.foundation.BorderStroke(
             width = 1.dp,
-            color = if (isLight && borderColor == GlassColors.GlassBorder) Color.White.copy(alpha = 0.9f) else borderColor,
+            color = borderColor,
         ),
         modifier = modifier,
     ) { content() }
 }
 
 /**
- * Primary pill CTA button: White fill with black content (onPrimary).
- * Content colours are forced to Black via CompositionLocal so existing
- * call sites that set explicit white text/icon colours stay readable.
- * Used for the main action (Play / selected tab / primary CTA) only.
+ * Primary pill CTA button using MaterialTheme primary / onPrimary tokens.
  */
 @Composable
 fun AccentPillButton(
@@ -140,16 +130,18 @@ fun AccentPillButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = PillShape,
-        color = GlassColors.White,
-        contentColor = GlassColors.Black,
+        color = colors.primary,
+        contentColor = colors.onPrimary,
+        shadowElevation = if (ThemeStore.isLightCompose) 2.dp else 0.dp,
         modifier = modifier,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides GlassColors.Black,
+        CompositionLocalProvider(
+            LocalContentColor provides colors.onPrimary,
         ) { content() }
     }
 }

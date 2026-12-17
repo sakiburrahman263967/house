@@ -2,6 +2,7 @@ package com.sakib.mymoviehouse.data.model
 
 import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
+import com.sakib.mymoviehouse.util.MediaImageUrl
 
 /** GET /api/home single response. */
 @Immutable
@@ -142,34 +143,36 @@ data class Meta(
     val safeTrailers: List<TrailerSource> get() = (trailers as? List<TrailerSource>).orEmpty()
 
     val bestPoster: String?
-        get() = listOf(poster, image, posterPath, background, backdrop, backdropPath)
-            .firstNotNullOfOrNull(::normalizeMetaImageUrl)
+        get() = listOf(poster, image, posterPath).firstNotNullOfOrNull { MediaImageUrl.normalizePoster(it) }
+            ?: listOf(background, backdrop, backdropPath).firstNotNullOfOrNull { MediaImageUrl.normalizeBackdrop(it) }
 
     val bestBackdrop: String?
-        get() = listOf(background, backdrop, backdropPath, poster, image, posterPath)
-            .firstNotNullOfOrNull(::normalizeMetaImageUrl)
+        get() = listOf(background, backdrop, backdropPath).firstNotNullOfOrNull { MediaImageUrl.normalizeBackdrop(it) }
+            ?: listOf(poster, image, posterPath).firstNotNullOfOrNull { MediaImageUrl.normalizePoster(it) }
 
     fun withNormalizedFallbackFields(): Meta {
         val resolvedTitle = validTitleOrNull
-        val resolvedPoster = listOf(poster, image, posterPath).firstNotNullOfOrNull(::normalizeMetaImageUrl)
+        val resolvedPoster = listOf(poster, image, posterPath)
+            .firstNotNullOfOrNull { MediaImageUrl.normalizePoster(it) }
             ?: bestBackdrop
-        val resolvedBackdrop = listOf(background, backdrop, backdropPath).firstNotNullOfOrNull(::normalizeMetaImageUrl)
+        val resolvedBackdrop = listOf(background, backdrop, backdropPath)
+            .firstNotNullOfOrNull { MediaImageUrl.normalizeBackdrop(it) }
+        val normalizedCast = safeCast.map { member ->
+            val cleanPhoto = member.bestPhoto
+            if (cleanPhoto == member.photo) member else member.copy(photo = cleanPhoto)
+        }
         return copy(
             name = resolvedTitle ?: name,
             title = title?.takeIf { it.isNotBlank() && !it.equals("Untitled", ignoreCase = true) } ?: resolvedTitle ?: title,
-            poster = resolvedPoster ?: poster,
-            background = resolvedBackdrop ?: background,
+            poster = resolvedPoster,
+            background = resolvedBackdrop,
+            cast = normalizedCast,
         )
     }
 }
 
-internal fun normalizeMetaImageUrl(raw: String?): String? {
-    val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    return when {
-        trimmed.startsWith("//") -> "https:$trimmed"
-        else -> trimmed
-    }
-}
+internal fun normalizeMetaImageUrl(raw: String?): String? =
+    MediaImageUrl.normalizePoster(raw)
 
 @Immutable
 data class TrailerSource(
@@ -184,7 +187,62 @@ data class CastMember(
     val name: String = "",
     val character: String? = null,
     val photo: String? = null,
-)
+) {
+    val bestPhoto: String?
+        get() = MediaImageUrl.normalizeCastPhoto(photo)
+}
+
+/**
+ * Merges two cast lists by case-insensitive actor name, preserving [primary] order while
+ * enriching missing photos and character names from [secondary].
+ */
+fun mergeCastLists(primary: List<CastMember>, secondary: List<CastMember>): List<CastMember> {
+    fun keyOf(member: CastMember): String = member.name.trim().lowercase()
+    fun clean(member: CastMember): CastMember {
+        val p = member.bestPhoto
+        val c = member.character?.trim()?.takeIf { it.isNotEmpty() }
+        return member.copy(name = member.name.trim(), character = c, photo = p)
+    }
+
+    val cleanSecondary = secondary.filter { it.name.isNotBlank() }.map(::clean)
+    val secondaryByKey = LinkedHashMap<String, CastMember>(cleanSecondary.size)
+    for (member in cleanSecondary) {
+        val key = keyOf(member)
+        val existing = secondaryByKey[key]
+        secondaryByKey[key] = if (existing == null) {
+            member
+        } else {
+            existing.copy(
+                character = existing.character ?: member.character,
+                photo = existing.photo ?: member.photo,
+            )
+        }
+    }
+
+    if (primary.isEmpty()) return secondaryByKey.values.toList()
+
+    val result = ArrayList<CastMember>(primary.size + secondaryByKey.size)
+    val seen = HashSet<String>(primary.size + secondaryByKey.size)
+    for (raw in primary) {
+        if (raw.name.isBlank()) continue
+        val member = clean(raw)
+        val key = keyOf(member)
+        if (!seen.add(key)) continue
+        val extra = secondaryByKey[key]
+        result.add(
+            if (extra == null) member else member.copy(
+                character = member.character ?: extra.character,
+                photo = member.photo ?: extra.photo,
+            )
+        )
+    }
+    for ((key, member) in secondaryByKey) {
+        if (seen.add(key)) {
+            result.add(member)
+        }
+    }
+    return result
+}
 
 @Immutable
 data class Video(

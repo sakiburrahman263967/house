@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializer
 import com.sakib.mymoviehouse.data.model.CastMember
 import com.sakib.mymoviehouse.data.local.cache.HttpCacheEngine
+import com.sakib.mymoviehouse.util.MediaImageUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -58,10 +59,13 @@ object HttpClients {
                     }
                     return null
                 }
+                val rawPhoto = pickStr("photo", "profilePath", "profile_path", "image", "avatar", "poster")
+                val normalizedPhoto = MediaImageUrl.normalizeCastPhoto(rawPhoto)
+                    ?: rawPhoto?.takeIf { it.startsWith("/") && it.indexOf('/', 1) > 0 }
                 CastMember(
                     name = pickStr("name", "actor", "title").orEmpty(),
                     character = pickStr("character", "role", "characterName"),
-                    photo = pickStr("photo", "profilePath", "profile_path", "image", "avatar", "poster"),
+                    photo = normalizedPhoto,
                 )
             }
             else -> CastMember()

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
 
 /** Reusable 2:3 VisionOS Liquid Glass poster card for rows and grids. */
@@ -54,7 +56,7 @@ fun PosterGlassCard(
     modifier: Modifier = Modifier,
     cardWidth: Dp? = 132.dp,
 ) {
-    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
     val colModifier = if (cardWidth != null) {
         modifier.width(cardWidth).clickable(onClick = onClick)
     } else {
@@ -73,38 +75,16 @@ fun PosterGlassCard(
             },
             shape = RoundedCornerShape(20.dp),
             contentPadding = 0.dp,
-            borderColor = GlassColors.GlassBorder,
+            borderColor = colors.outline,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                val img = meta.bestPoster
-                if (!img.isNullOrBlank()) {
-                    val imageRequest = remember(context, img) {
-                        ImageRequest.Builder(context)
-                            .data(img)
-                            .size(300, 450)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = meta.displayTitle,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Movie,
-                            contentDescription = null,
-                            tint = GlassColors.TextTertiary,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
-                }
+                MediaPosterImage(
+                    url = meta.bestPoster,
+                    title = meta.displayTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    widthPx = 300,
+                    heightPx = 450,
+                )
 
                 // Type Pill (Series / Movie)
                 Box(
@@ -112,12 +92,12 @@ fun PosterGlassCard(
                         .align(Alignment.TopStart)
                         .padding(7.dp)
                         .clip(PillShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(HeroOverlayColors.PillContainer)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (meta.type == "series" || meta.type == "tv") "TV" else "FILM",
-                        color = Color.White,
+                        color = HeroOverlayColors.TextPrimary,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -131,7 +111,7 @@ fun PosterGlassCard(
                             .align(Alignment.TopEnd)
                             .padding(7.dp)
                             .clip(PillShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .background(HeroOverlayColors.PillContainer)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(
@@ -141,12 +121,12 @@ fun PosterGlassCard(
                             Icon(
                                 imageVector = Icons.Filled.Star,
                                 contentDescription = null,
-                                tint = GlassColors.Gold,
+                                tint = HeroOverlayColors.Star,
                                 modifier = Modifier.size(10.dp),
                             )
                             Text(
                                 text = rating,
-                                color = Color.White,
+                                color = HeroOverlayColors.TextPrimary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -159,7 +139,7 @@ fun PosterGlassCard(
         Column(modifier = Modifier.padding(horizontal = 4.dp)) {
             Text(
                 text = meta.displayTitle,
-                color = GlassColors.TextPrimary,
+                color = colors.onSurface,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -169,7 +149,7 @@ fun PosterGlassCard(
             if (sub.isNotBlank()) {
                 Text(
                     text = sub,
-                    color = GlassColors.TextTertiary,
+                    color = colors.onSurfaceVariant,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -246,7 +226,7 @@ fun BackendErrorCard(
                     AccentPillButton(onClick = onRetry) {
                         Text(
                             text = "Retry",
-                            color = GlassColors.Black,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -276,14 +256,14 @@ fun LandscapePlatformCard(
     modifier: Modifier = Modifier,
     cardWidth: Dp? = 228.dp,
 ) {
-    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
     val baseMod = if (cardWidth != null) modifier.width(cardWidth) else modifier.fillMaxWidth()
 
     GlassCard(
         modifier = baseMod,
         shape = RoundedCornerShape(18.dp),
         contentPadding = 0.dp,
-        borderColor = GlassColors.GlassBorder,
+        borderColor = colors.outline,
         onClick = onClick,
     ) {
         Column {
@@ -291,32 +271,16 @@ fun LandscapePlatformCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(GlassColors.GlassFill),
+                    .background(colors.surfaceVariant),
             ) {
-                val img = meta.bestBackdrop ?: meta.bestPoster
-                if (!img.isNullOrBlank()) {
-                    val imageRequest = remember(context, img) {
-                        ImageRequest.Builder(context)
-                            .data(img)
-                            .size(480, 270)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = meta.displayTitle,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Movie, null, tint = GlassColors.TextTertiary, modifier = Modifier.size(30.dp))
-                    }
-                }
+                MediaPosterImage(
+                    url = meta.bestBackdrop ?: meta.bestPoster,
+                    title = meta.displayTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    widthPx = 480,
+                    heightPx = 270,
+                    isBackdrop = true,
+                )
 
                 // Type badge
                 Box(
@@ -324,7 +288,7 @@ fun LandscapePlatformCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(PillShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(HeroOverlayColors.PillContainer)
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     val badgeText = when {
@@ -332,7 +296,7 @@ fun LandscapePlatformCard(
                         meta.type == "series" || meta.type == "tv" -> "SERIES"
                         else -> "MOVIE"
                     }
-                    Text(badgeText, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(badgeText, color = HeroOverlayColors.TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                 }
 
                 val rating = meta.displayRating
@@ -342,15 +306,15 @@ fun LandscapePlatformCard(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .clip(PillShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .background(HeroOverlayColors.PillContainer)
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Icon(Icons.Filled.Star, null, tint = GlassColors.Gold, modifier = Modifier.size(10.dp))
-                            Text(rating, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Star, null, tint = HeroOverlayColors.Star, modifier = Modifier.size(10.dp))
+                            Text(rating, color = HeroOverlayColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -362,7 +326,7 @@ fun LandscapePlatformCard(
             ) {
                 Text(
                     text = meta.displayTitle,
-                    color = GlassColors.TextPrimary,
+                    color = colors.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -371,7 +335,7 @@ fun LandscapePlatformCard(
                 if (meta.displayYear.isNotBlank()) {
                     Text(
                         text = meta.displayYear,
-                        color = GlassColors.TextTertiary,
+                        color = colors.onSurfaceVariant,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )

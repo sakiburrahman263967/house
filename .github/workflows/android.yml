@@ -93,9 +93,27 @@ jobs:
         path: android-native/app/build/outputs/apk/debug/*.apk
         if-no-files-found: error
 
-    - name: Build debug-keystore-signed release APKs
+    - name: Decode release keystore (if configured)
       if: github.event_name == 'push'
-      run: ./gradlew assembleRelease --no-daemon -PrustEnabled=true
+      env:
+        RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      run: |
+        if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_FILE"
+          echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "Release signing keystore decoded."
+        else
+          echo "::warning::RELEASE_KEYSTORE_BASE64 is not set; release APKs will use an ephemeral debug keystore and cannot upgrade in-place across CI builds."
+        fi
+
+    - name: Build release APKs
+      if: github.event_name == 'push'
+      env:
+        RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      run: ./gradlew assembleRelease --no-daemon -PrustEnabled=true -PversionCode=${{ github.run_number }} -PversionName=2.0.${{ github.run_number }}
       working-directory: android-native
 
     - name: Upload release APKs to workflow artifacts
