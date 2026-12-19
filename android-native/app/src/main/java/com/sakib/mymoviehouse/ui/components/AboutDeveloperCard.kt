@@ -181,7 +181,7 @@ private fun FlatSocialLinkButton(
                 }
                 .clip(CircleShape)
                 .background(
-                    if (isPressed) Color.White.copy(alpha = 0.10f) else GlassColors.SecondaryContainer,
+                    if (isPressed) GlassColors.TextPrimary.copy(alpha = 0.10f) else GlassColors.SecondaryContainer,
                     CircleShape,
                 )
                 .clickable(

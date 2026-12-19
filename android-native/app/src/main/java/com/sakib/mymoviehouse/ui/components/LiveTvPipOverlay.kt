@@ -78,6 +78,7 @@ import com.sakib.mymoviehouse.data.remote.IptvClient
 import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.viewmodel.detectLiveCategory
@@ -618,7 +619,7 @@ private fun ExpandedLiveInlineOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF050505))
+            .background(GlassColors.Background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -629,8 +630,8 @@ private fun ExpandedLiveInlineOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF101012))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .background(GlassColors.Surface)
+                .border(1.dp, GlassColors.GlassBorder, RoundedCornerShape(18.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -649,7 +650,7 @@ private fun ExpandedLiveInlineOverlay(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = channel.name,
-                        color = Color.White,
+                        color = GlassColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
@@ -657,7 +658,7 @@ private fun ExpandedLiveInlineOverlay(
                     )
                     Text(
                         text = listOfNotNull("LIVE", currentCategory, channel.playlistName).joinToString(" • "),
-                        color = GlassColors.AccentCyan,
+                        color = GlassColors.TextSecondary,
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -672,16 +673,16 @@ private fun ExpandedLiveInlineOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Filled.PictureInPictureAlt, null, tint = GlassColors.AccentCyan, modifier = Modifier.size(14.dp))
-                        Text("Mini PiP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.PictureInPictureAlt, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(14.dp))
+                        Text("Mini PiP", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 GlassPillButton(
                     onClick = onClose,
-                    containerColor = GlassColors.Rose.copy(alpha = 0.25f),
+                    containerColor = GlassColors.Rose.copy(alpha = 0.18f),
                     borderColor = GlassColors.Rose.copy(alpha = 0.55f),
                 ) {
-                    Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.padding(7.dp).size(16.dp))
+                    Icon(Icons.Filled.Close, "Close", tint = GlassColors.Rose, modifier = Modifier.padding(7.dp).size(16.dp))
                 }
             }
         }
@@ -741,14 +742,18 @@ private fun ExpandedLiveInlineOverlay(
                         modifier = Modifier.padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        GlassPillButton(onClick = onRetry) {
+                        GlassPillButton(
+                            onClick = onRetry,
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
+                        ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Retry", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Refresh, null, tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(15.dp))
+                                Text("Retry", color = HeroOverlayColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         AccentPillButton(onClick = onOpenFullscreenLandscape) {
@@ -782,15 +787,15 @@ private fun ExpandedLiveInlineOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Filled.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Prev", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.SkipPrevious, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(16.dp))
+                        Text("Prev", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 GlassPillButton(onClick = onTogglePlayPause) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = "Play or Pause",
-                        tint = Color.White,
+                        tint = GlassColors.TextPrimary,
                         modifier = Modifier.padding(8.dp).size(18.dp),
                     )
                 }
@@ -803,8 +808,8 @@ private fun ExpandedLiveInlineOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Next", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Icon(Icons.Filled.SkipNext, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Next", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.SkipNext, null, tint = GlassColors.TextPrimary, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -814,7 +819,7 @@ private fun ExpandedLiveInlineOverlay(
                     Icon(
                         imageVector = if (session.isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                         contentDescription = "Mute",
-                        tint = Color.White,
+                        tint = GlassColors.TextPrimary,
                         modifier = Modifier.padding(8.dp).size(18.dp),
                     )
                 }

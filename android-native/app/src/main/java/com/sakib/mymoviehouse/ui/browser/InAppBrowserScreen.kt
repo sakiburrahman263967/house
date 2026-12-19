@@ -1,6 +1,5 @@
 package com.sakib.mymoviehouse.ui.browser
 
-import androidx.compose.animation.core.animateFloat
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager

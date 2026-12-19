@@ -183,6 +183,7 @@ import com.sakib.mymoviehouse.ui.player.VideoColorEffectApplier
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.util.AppLogger
 import com.sakib.mymoviehouse.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
@@ -2430,11 +2431,15 @@ fun VideoPlayerScreen(
                             textAlign = TextAlign.Center,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassPillButton(onClick = {
-                                playbackError = null
-                                isBuffering = true
-                                reloadNonce++
-                            }) {
+                            GlassPillButton(
+                                containerColor = HeroOverlayColors.PillContainer,
+                                borderColor = HeroOverlayColors.PillBorder,
+                                onClick = {
+                                    playbackError = null
+                                    isBuffering = true
+                                    reloadNonce++
+                                },
+                            ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -2444,7 +2449,11 @@ fun VideoPlayerScreen(
                                     Text("Retry", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            GlassPillButton(onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) }) {
+                            GlassPillButton(
+                                containerColor = HeroOverlayColors.PillContainer,
+                                borderColor = HeroOverlayColors.PillBorder,
+                                onClick = { openSettingsAt(PlayerSettingsTab.SERVERS) },
+                            ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -3006,7 +3015,11 @@ private fun VolumePopup(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPillButton(onClick = onToggleMute) {
+                GlassPillButton(
+                    onClick = onToggleMute,
+                    containerColor = HeroOverlayColors.PillContainer,
+                    borderColor = HeroOverlayColors.PillBorder,
+                ) {
                     Text(
                         text = if (isMuted) "Unmute" else "Mute",
                         color = Color.White,
@@ -3015,7 +3028,11 @@ private fun VolumePopup(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
-                GlassPillButton(onClick = onDismiss) {
+                GlassPillButton(
+                    onClick = onDismiss,
+                    containerColor = HeroOverlayColors.PillContainer,
+                    borderColor = HeroOverlayColors.PillBorder,
+                ) {
                     Text(
                         text = "Close",
                         color = Color.White,
@@ -3106,13 +3123,25 @@ private fun PlayerOverlayPopupContent(
                         fontSize = 12.sp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassPillButton(onClick = onMarkA) {
+                        GlassPillButton(
+                            onClick = onMarkA,
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
+                        ) {
                             Text("Set A (${formatDuration(positionMs)})", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
-                        GlassPillButton(onClick = onMarkB) {
+                        GlassPillButton(
+                            onClick = onMarkB,
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
+                        ) {
                             Text("Set B", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
-                        GlassPillButton(onClick = onClearLoop) {
+                        GlassPillButton(
+                            onClick = onClearLoop,
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
+                        ) {
                             Text("Clear", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }

@@ -198,13 +198,13 @@ export default function App() {
       <>
         <SplashScreen visible={splashVisible} />
 
-        <div className="relative min-h-screen text-white select-none selection:bg-blue-500/30">
+        <div className="relative min-h-screen text-slate-900 dark:text-white select-none selection:bg-blue-500/30">
         <div className="spatial-room" aria-hidden="true" />
 
         <div className="relative z-10 flex min-h-screen flex-col items-center justify-between p-2 sm:p-4 md:p-5 lg:p-6">
           <div className="spatial-window flex w-full max-w-[1540px] flex-1 flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 py-2 text-xs">
-              <span className="text-white/60">Website Mode</span>
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 bg-white/90 dark:bg-[#0b1020]/90 px-4 py-2 text-xs">
+              <span className="text-slate-600 dark:text-white/60">Website Mode</span>
               <button
                 type="button"
                 onClick={() => switchViewMode('app')}

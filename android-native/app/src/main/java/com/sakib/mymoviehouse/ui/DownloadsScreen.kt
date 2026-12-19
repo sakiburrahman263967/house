@@ -301,7 +301,7 @@ fun DownloadsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.ThemedDanger, modifier = Modifier.size(14.dp))
                                 Text("Retry Failed", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -529,15 +529,15 @@ fun DownloadsScreen(
                         GlassPillButton(
                             onClick = { showBulkDeleteConfirm = true },
                             enabled = selectedIds.isNotEmpty(),
-                            containerColor = PlayerDesignTokens.Danger.copy(alpha = 0.22f),
-                            borderColor = if (selectedIds.isNotEmpty()) PlayerDesignTokens.Danger else GlassColors.GlassBorder,
+                            containerColor = PlayerDesignTokens.ThemedDanger.copy(alpha = 0.22f),
+                            borderColor = if (selectedIds.isNotEmpty()) PlayerDesignTokens.ThemedDanger else GlassColors.GlassBorder,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.Danger, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.ThemedDanger, modifier = Modifier.size(13.dp))
                                 Text(
                                     "Delete (${selectedIds.size})",
                                     color = GlassColors.TextPrimary,
@@ -600,7 +600,7 @@ fun DownloadsScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = 10.dp,
-                borderColor = if ((verifySummary?.invalidEntries?.size ?: 0) > 0) PlayerDesignTokens.Amber else GlassColors.Emerald,
+                borderColor = if ((verifySummary?.invalidEntries?.size ?: 0) > 0) PlayerDesignTokens.ThemedAmber else GlassColors.Emerald,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -629,12 +629,12 @@ fun DownloadsScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = 10.dp,
-                borderColor = PlayerDesignTokens.Danger,
+                borderColor = PlayerDesignTokens.ThemedDanger,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = bannerMsg,
-                        color = PlayerDesignTokens.Danger,
+                        color = PlayerDesignTokens.ThemedDanger,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -679,7 +679,7 @@ fun DownloadsScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = 12.dp,
-                borderColor = if (summary.skippedItems.isNotEmpty()) PlayerDesignTokens.Amber else Color(0xFF10B981),
+                borderColor = if (summary.skippedItems.isNotEmpty()) PlayerDesignTokens.ThemedAmber else GlassColors.Emerald,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -698,7 +698,7 @@ fun DownloadsScreen(
                             )
                             Text(
                                 text = "Started ${summary.startedCount} of ${summary.totalSelected} episodes",
-                                color = if (summary.startedCount > 0) Color(0xFF10B981) else PlayerDesignTokens.Danger,
+                                color = if (summary.startedCount > 0) GlassColors.Emerald else PlayerDesignTokens.ThemedDanger,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -707,12 +707,12 @@ fun DownloadsScreen(
                             if (summary.skippedItems.isNotEmpty() && summary.repositoryRef != null) {
                                 GlassPillButton(
                                     onClick = { DownloadManager.retrySkippedBatchItems(context) },
-                                    containerColor = PlayerDesignTokens.AmberTint,
-                                    borderColor = PlayerDesignTokens.Amber,
+                                    containerColor = PlayerDesignTokens.ThemedAmberTint,
+                                    borderColor = PlayerDesignTokens.ThemedAmber,
                                 ) {
                                     Text(
                                         text = "Retry Skipped (${summary.skippedItems.size})",
-                                        color = PlayerDesignTokens.Amber,
+                                        color = PlayerDesignTokens.ThemedAmber,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -733,7 +733,7 @@ fun DownloadsScreen(
                         summary.skippedItems.take(4).forEach { skipped ->
                             Text(
                                 text = "• ${skipped.epTag}: ${skipped.reason}",
-                                color = PlayerDesignTokens.Amber,
+                                color = PlayerDesignTokens.ThemedAmber,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1140,7 +1140,7 @@ fun DownloadsScreen(
                         report.videoCodec?.let { DetailRow("Video codec", it) }
                         report.audioCodec?.let { DetailRow("Audio codec", it) }
                         report.containerDetails.forEach { detail -> Text(detail, color = GlassColors.TextSecondary, fontSize = 10.sp) }
-                        report.problems.forEach { problem -> Text("• ${problem.message}", color = if (problem.blocking) PlayerDesignTokens.Danger else GlassColors.TextSecondary, fontSize = 11.sp) }
+                        report.problems.forEach { problem -> Text("• ${problem.message}", color = if (problem.blocking) PlayerDesignTokens.ThemedDanger else GlassColors.TextSecondary, fontSize = 11.sp) }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GlassPillButton(onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -1171,7 +1171,7 @@ fun DownloadsScreen(
                                 Text("Re-download / Resume", color = GlassColors.TextPrimary, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
                             }
                             GlassPillButton(onClick = { pendingFileDelete = target }) {
-                                Text("Delete", color = PlayerDesignTokens.Danger, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
+                                Text("Delete", color = PlayerDesignTokens.ThemedDanger, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
                             }
                         }
                     }
@@ -1202,7 +1202,7 @@ fun DownloadsScreen(
                             pendingFileDelete = null
                             fileInfoTarget = null
                         }) {
-                            Text("Delete", color = PlayerDesignTokens.Danger, modifier = Modifier.padding(10.dp))
+                            Text("Delete", color = PlayerDesignTokens.ThemedDanger, modifier = Modifier.padding(10.dp))
                         }
                     }
                 }
@@ -1253,8 +1253,8 @@ fun DownloadsScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            containerColor = PlayerDesignTokens.Danger.copy(alpha = 0.25f),
-                            borderColor = PlayerDesignTokens.Danger,
+                            containerColor = PlayerDesignTokens.ThemedDanger.copy(alpha = 0.25f),
+                            borderColor = PlayerDesignTokens.ThemedDanger,
                         ) {
                             Text("Delete All", color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
                         }
@@ -1380,7 +1380,7 @@ fun DownloadsScreen(
                     }
 
                     modalError?.let { err ->
-                        Text(err, color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(err, color = PlayerDesignTokens.ThemedDanger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
 
                     Row(
@@ -1573,10 +1573,10 @@ private fun DownloadItemCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(PlayerDesignTokens.AmberTint)
+                                .background(PlayerDesignTokens.ThemedAmberTint)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(item.resolutionLabel ?: item.quality, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(item.resolutionLabel ?: item.quality, color = PlayerDesignTokens.ThemedAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
 
                         if (!item.videoCodec.isNullOrBlank()) {
@@ -1650,7 +1650,7 @@ private fun DownloadItemCard(
                             val pct = moveProgressPct ?: 0
                             Text(
                                 text = "Moving to chosen folder ($pct%)",
-                                color = PlayerDesignTokens.Amber,
+                                color = PlayerDesignTokens.ThemedAmber,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -1689,14 +1689,14 @@ private fun DownloadItemCard(
                             }
                         }
                         DownloadStatus.PAUSED -> {
-                            Text("Paused • Tap ▶ to resume", color = PlayerDesignTokens.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Paused • Tap ▶ to resume", color = PlayerDesignTokens.ThemedAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         DownloadStatus.FAILED -> {
                             val errText = item.errorMessage?.takeIf { it.isNotBlank() } ?: "Download failed"
                             val kindLabel = item.containerFormat.ifBlank { "UNKNOWN" }
                             Text(
                                 text = "Failed: $errText • Detected: $kindLabel",
-                                color = PlayerDesignTokens.Danger,
+                                color = PlayerDesignTokens.ThemedDanger,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -1714,8 +1714,8 @@ private fun DownloadItemCard(
                                 },
                                 color = when (badge) {
                                     FileBadge.OK -> GlassColors.Emerald
-                                    FileBadge.PARTIAL -> PlayerDesignTokens.Amber
-                                    FileBadge.BROKEN -> PlayerDesignTokens.Danger
+                                    FileBadge.PARTIAL -> PlayerDesignTokens.ThemedAmber
+                                    FileBadge.BROKEN -> PlayerDesignTokens.ThemedDanger
                                     null -> GlassColors.TextTertiary
                                 },
                                 fontSize = 10.sp,
@@ -1751,7 +1751,7 @@ private fun DownloadItemCard(
                             if (isAutoFallbackWifiOnly && !isUserMarkedWifiOnly) {
                                 Text(
                                     text = "Auto Wi-Fi fallback",
-                                    color = PlayerDesignTokens.Amber,
+                                    color = PlayerDesignTokens.ThemedAmber,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -1776,7 +1776,7 @@ private fun DownloadItemCard(
                         when {
                             doctorReport == null -> Text("Checking file…", color = GlassColors.TextTertiary, fontSize = 10.sp)
                             doctorReport.playableHint == PlayableHint.BLOCKED -> GlassPillButton(onClick = onOpenFileInfo) {
-                                Text("Why?", color = PlayerDesignTokens.Danger, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
+                                Text("Why?", color = PlayerDesignTokens.ThemedDanger, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
                             }
                             else -> AccentPillButton(onClick = onPlayOffline) {
                                 Row(
@@ -1802,14 +1802,14 @@ private fun DownloadItemCard(
                     } else if (item.status == DownloadStatus.FAILED) {
                         GlassPillButton(
                             onClick = onResume,
-                            borderColor = PlayerDesignTokens.Amber,
+                            borderColor = PlayerDesignTokens.ThemedAmber,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Refresh, "Retry", tint = PlayerDesignTokens.Amber, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Filled.Refresh, "Retry", tint = PlayerDesignTokens.ThemedAmber, modifier = Modifier.size(14.dp))
                                 Text("Retry", color = GlassColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -1828,8 +1828,8 @@ private fun DownloadItemCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
-                                Text("Delete", color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.ThemedDanger, modifier = Modifier.size(14.dp))
+                                Text("Delete", color = PlayerDesignTokens.ThemedDanger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     } else {
@@ -1847,7 +1847,7 @@ private fun DownloadItemCard(
                         }
 
                         GlassPillButton(onClick = onCancel) {
-                            Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Delete, "Delete", tint = PlayerDesignTokens.ThemedDanger, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -1870,7 +1870,7 @@ private fun DownloadItemCard(
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = if (item.status == DownloadStatus.MOVING) PlayerDesignTokens.Amber else GlassColors.AccentCyan,
+                        color = if (item.status == DownloadStatus.MOVING) PlayerDesignTokens.ThemedAmber else GlassColors.AccentCyan,
                         trackColor = GlassColors.GlassBorder,
                     )
                 } else {
@@ -1881,8 +1881,8 @@ private fun DownloadItemCard(
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp)),
                         color = when (item.status) {
-                            DownloadStatus.FAILED -> PlayerDesignTokens.Danger
-                            DownloadStatus.MOVING -> PlayerDesignTokens.Amber
+                            DownloadStatus.FAILED -> PlayerDesignTokens.ThemedDanger
+                            DownloadStatus.MOVING -> PlayerDesignTokens.ThemedAmber
                             else -> GlassColors.AccentCyan
                         },
                         trackColor = GlassColors.GlassBorder,
@@ -1921,7 +1921,7 @@ private fun SegmentBlockMap(segments: List<DownloadSegmentEntity>) {
                     .fillMaxHeight()
                     .background(
                         when {
-                            seg.isCompleted || segProgress >= 0.999f -> Color(0xFF10B981) // Finished Green
+                            seg.isCompleted || segProgress >= 0.999f -> GlassColors.Emerald // Finished Green
                             segProgress > 0f -> GlassColors.AccentCyan // Downloading Cyan
                             else -> GlassColors.SecondaryContainer // Pending Slate
                         }
@@ -2071,7 +2071,7 @@ private fun DeviceStorageBar(
                     modifier = Modifier
                         .weight(otherWeight)
                         .fillMaxHeight()
-                        .background(PlayerDesignTokens.Amber),
+                        .background(PlayerDesignTokens.ThemedAmber),
                 )
                 Box(
                     modifier = Modifier
@@ -2087,7 +2087,7 @@ private fun DeviceStorageBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StorageLegendDot(color = GlassColors.AccentCyan, label = String.format(Locale.US, "App %.2f GB", appUsedGb))
-                StorageLegendDot(color = PlayerDesignTokens.Amber, label = String.format(Locale.US, "Used %.1f GB", otherUsedGb))
+                StorageLegendDot(color = PlayerDesignTokens.ThemedAmber, label = String.format(Locale.US, "Used %.1f GB", otherUsedGb))
                 StorageLegendDot(color = GlassColors.TextTertiary.copy(alpha = 0.45f), label = String.format(Locale.US, "Free %.1f GB", freeGb))
             }
         }
@@ -2171,10 +2171,10 @@ private fun DownloadDetailBottomSheet(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(PlayerDesignTokens.AmberTint)
+                        .background(PlayerDesignTokens.ThemedAmberTint)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(item.quality, color = PlayerDesignTokens.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(item.quality, color = PlayerDesignTokens.ThemedAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -2261,7 +2261,7 @@ private fun DownloadDetailBottomSheet(
                             Text("Part ${idx + 1}", color = GlassColors.TextSecondary, fontSize = 11.sp)
                             Text(
                                 text = String.format(Locale.US, "%.1f / %.1f MB %s", segMb, totalSegMb, if (seg.isCompleted) "✓" else ""),
-                                color = if (seg.isCompleted) Color(0xFF10B981) else GlassColors.AccentCyan,
+                                color = if (seg.isCompleted) GlassColors.Emerald else GlassColors.AccentCyan,
                                 fontSize = 11.sp,
                             )
                         }
@@ -2339,8 +2339,8 @@ private fun DownloadDetailBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.Danger)
-                        Text("Delete", color = PlayerDesignTokens.Danger, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.Delete, null, tint = PlayerDesignTokens.ThemedDanger)
+                        Text("Delete", color = PlayerDesignTokens.ThemedDanger, fontWeight = FontWeight.Bold)
                     }
                 }
             }

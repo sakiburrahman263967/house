@@ -76,6 +76,7 @@ import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -123,15 +124,17 @@ fun ImageViewerScreen(
         ) {
             GlassPillButton(
                 onClick = onBack,
+                containerColor = HeroOverlayColors.PillContainer,
+                borderColor = HeroOverlayColors.PillBorder,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(16.dp),
             ) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
             Text(
                 text = "No downloaded images found.",
-                color = GlassColors.TextSecondary,
+                color = HeroOverlayColors.TextSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.align(Alignment.Center),
             )
@@ -219,8 +222,12 @@ fun ImageViewerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    GlassPillButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
+                    GlassPillButton(
+                        onClick = onBack,
+                        containerColor = HeroOverlayColors.PillContainer,
+                        borderColor = HeroOverlayColors.PillBorder,
+                    ) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(18.dp))
                     }
                     Column {
                         Text(
@@ -231,7 +238,7 @@ fun ImageViewerScreen(
                         )
                         Text(
                             text = currentItem.title,
-                            color = GlassColors.TextSecondary,
+                            color = HeroOverlayColors.TextSecondary,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -241,6 +248,8 @@ fun ImageViewerScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassPillButton(
+                        containerColor = HeroOverlayColors.PillContainer,
+                        borderColor = HeroOverlayColors.PillBorder,
                         onClick = {
                             scope.launch {
                                 val target = currentItem.finalUri?.takeIf { it.isNotBlank() }
@@ -270,10 +279,14 @@ fun ImageViewerScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share", tint = GlassColors.AccentCyan, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Filled.Share, contentDescription = "Share", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(17.dp))
                     }
 
-                    GlassPillButton(onClick = { confirmDeleteItem = currentItem }) {
+                    GlassPillButton(
+                        onClick = { confirmDeleteItem = currentItem },
+                        containerColor = HeroOverlayColors.PillContainer,
+                        borderColor = HeroOverlayColors.PillBorder,
+                    ) {
                         Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = PlayerDesignTokens.Danger, modifier = Modifier.size(17.dp))
                     }
                 }

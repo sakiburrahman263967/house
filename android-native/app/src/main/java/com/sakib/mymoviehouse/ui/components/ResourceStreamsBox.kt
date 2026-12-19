@@ -1281,7 +1281,7 @@ private fun ResourceStreamRow(
                     .clip(CircleShape)
                     .background(
                         when {
-                            isDone -> Color(0xFF10B981).copy(alpha = 0.18f)
+                            isDone -> GlassColors.Emerald.copy(alpha = 0.18f)
                             isDownloading || isQueued -> palette.AccentCyan.copy(alpha = 0.18f)
                             isFailed -> palette.DangerTint
                             isUnsupported -> Color.Transparent
@@ -1291,7 +1291,7 @@ private fun ResourceStreamRow(
                     .border(
                         1.dp,
                         when {
-                            isDone -> Color(0xFF10B981)
+                            isDone -> GlassColors.Emerald
                             isDownloading || isQueued -> palette.AccentCyan
                             isFailed -> palette.Danger
                             isUnsupported -> palette.Border.copy(alpha = 0.4f)
@@ -1335,7 +1335,7 @@ private fun ResourceStreamRow(
                         Icon(
                             imageVector = Icons.Filled.Check,
                             contentDescription = "Downloaded • Tap to play",
-                            tint = Color(0xFF10B981),
+                            tint = GlassColors.Emerald,
                             modifier = Modifier.size(18.dp),
                         )
                     }

@@ -1036,7 +1036,7 @@ fun DetailScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            CircularProgressIndicator(color = GlassColors.AccentCyan, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                            CircularProgressIndicator(color = HeroOverlayColors.TextPrimary, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
                                             Text("Loading trailer...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -2245,10 +2245,10 @@ private fun MovieDownloadBottomSheet(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .background(PlayerDesignTokens.AmberTint)
+                                                .background(PlayerDesignTokens.ThemedAmberTint)
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
-                                            Text(activeTruth?.realQuality ?: activeStream.qualityBadge, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text(activeTruth?.realQuality ?: activeStream.qualityBadge, color = PlayerDesignTokens.ThemedAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
@@ -2272,7 +2272,7 @@ private fun MovieDownloadBottomSheet(
                             if (manualStream == null) {
                                 Text(
                                     text = "Auto-pick: ${planned.reason}",
-                                    color = if (planned.status == EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE) PlayerDesignTokens.Amber else GlassColors.AccentCyan,
+                                    color = if (planned.status == EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE) PlayerDesignTokens.ThemedAmber else GlassColors.AccentCyan,
                                     fontSize = 10.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -2281,7 +2281,7 @@ private fun MovieDownloadBottomSheet(
                             if (isDirty) {
                                 Text(
                                     text = "CAM / TS / HardSub warning: only low-grade print available.",
-                                    color = PlayerDesignTokens.Amber,
+                                    color = PlayerDesignTokens.ThemedAmber,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -2290,9 +2290,9 @@ private fun MovieDownloadBottomSheet(
                     }
 
                     if (unavailLoc != null) {
-                        Text(unavailLoc.reason, color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(unavailLoc.reason, color = PlayerDesignTokens.ThemedDanger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     } else if (spaceError != null) {
-                        Text(spaceError, color = PlayerDesignTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(spaceError, color = PlayerDesignTokens.ThemedDanger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     } else if (availLoc != null) {
                         val sizeText = if (activeEstBytes > 0L) DownloadEngine.formatReadableBytes(activeEstBytes) else "Unknown size"
                         Text(
@@ -2338,13 +2338,13 @@ private fun MovieDownloadBottomSheet(
                                             Text(altStream.serverLabel, color = GlassColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             Text(
                                                 text = listOfNotNull(altStream.sizeBadge, if (!altInRange) "Outside range" else null, altStream.detailsLine).joinToString(" • "),
-                                                color = if (!altInRange) PlayerDesignTokens.Amber else GlassColors.TextTertiary,
+                                                color = if (!altInRange) PlayerDesignTokens.ThemedAmber else GlassColors.TextTertiary,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        Text(altStream.qualityBadge, color = PlayerDesignTokens.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(altStream.qualityBadge, color = PlayerDesignTokens.ThemedAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -2359,7 +2359,7 @@ private fun MovieDownloadBottomSheet(
                         } else {
                             planned.reason.ifBlank { "No downloadable sources found." }
                         }
-                    Text(emptyMsg, color = PlayerDesignTokens.Danger, fontSize = 12.sp)
+                    Text(emptyMsg, color = PlayerDesignTokens.ThemedDanger, fontSize = 12.sp)
                 }
             }
 
@@ -2664,14 +2664,14 @@ private fun SeasonBatchDownloadSheet(
                                 manualOverrides = emptyMap()
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isSel) PlayerDesignTokens.AmberTint else GlassColors.GlassFill,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) PlayerDesignTokens.Amber else GlassColors.GlassBorder),
+                            color = if (isSel) PlayerDesignTokens.ThemedAmberTint else GlassColors.GlassFill,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) PlayerDesignTokens.ThemedAmber else GlassColors.GlassBorder),
                             modifier = Modifier.height(32.dp),
                         ) {
                             Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "All Seasons (${seasons.size})",
-                                    color = if (isSel) PlayerDesignTokens.Amber else GlassColors.TextSecondary,
+                                    color = if (isSel) PlayerDesignTokens.ThemedAmber else GlassColors.TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -2745,7 +2745,7 @@ private fun SeasonBatchDownloadSheet(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = 8.dp,
-                borderColor = if (lowStorage) PlayerDesignTokens.Danger else GlassColors.GlassBorder,
+                borderColor = if (lowStorage) PlayerDesignTokens.ThemedDanger else GlassColors.GlassBorder,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
@@ -2757,7 +2757,7 @@ private fun SeasonBatchDownloadSheet(
                         val freeStr = availLoc?.let { DownloadEngine.formatReadableBytes(it.freeBytes) } ?: "Unavailable"
                         Text(
                             text = "Est. total: $totalStr • Free (${availLoc?.displayLabel ?: "storage"}): $freeStr",
-                            color = if (lowStorage) PlayerDesignTokens.Danger else GlassColors.TextSecondary,
+                            color = if (lowStorage) PlayerDesignTokens.ThemedDanger else GlassColors.TextSecondary,
                             fontSize = 10.sp,
                             fontWeight = if (lowStorage) FontWeight.Bold else FontWeight.Medium,
                             modifier = Modifier.weight(1f),
@@ -2777,11 +2777,11 @@ private fun SeasonBatchDownloadSheet(
                         )
                     }
                     if (unavailLoc != null) {
-                        Text(unavailLoc.reason, color = PlayerDesignTokens.Danger, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(unavailLoc.reason, color = PlayerDesignTokens.ThemedDanger, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     } else if (batchSpaceErr != null) {
-                        Text(batchSpaceErr, color = PlayerDesignTokens.Danger, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(batchSpaceErr, color = PlayerDesignTokens.ThemedDanger, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     } else if (!previewPlan.warningMessage.isNullOrBlank()) {
-                        Text(previewPlan.warningMessage, color = PlayerDesignTokens.Amber, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(previewPlan.warningMessage, color = PlayerDesignTokens.ThemedAmber, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -2797,13 +2797,13 @@ private fun SeasonBatchDownloadSheet(
                         PrefsStore.setDownloadQuality(altQ)
                     },
                     shape = RoundedCornerShape(10.dp),
-                    color = PlayerDesignTokens.AmberTint,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PlayerDesignTokens.Amber),
+                    color = PlayerDesignTokens.ThemedAmberTint,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, PlayerDesignTokens.ThemedAmber),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "No $selectedQuality sources found — Tap to switch to $altQ",
-                        color = PlayerDesignTokens.Amber,
+                        color = PlayerDesignTokens.ThemedAmber,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -2837,13 +2837,13 @@ private fun SeasonBatchDownloadSheet(
                         val isWaitingSlow = fetchState == EpisodeFetchState.WAITING_SLOW
 
                         val badgeColor = when {
-                            isWaitingSlow -> PlayerDesignTokens.Amber
+                            isWaitingSlow -> PlayerDesignTokens.ThemedAmber
                             isLoadingThis -> GlassColors.AccentCyan
-                            epPlan.status == EpisodePlanStatus.READY -> Color(0xFF10B981)
-                            epPlan.status == EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE -> PlayerDesignTokens.Amber
+                            epPlan.status == EpisodePlanStatus.READY -> GlassColors.Emerald
+                            epPlan.status == EpisodePlanStatus.OUT_OF_RANGE_FLEXIBLE -> PlayerDesignTokens.ThemedAmber
                             epPlan.status == EpisodePlanStatus.SKIPPED_STRICT_RANGE ||
                                 epPlan.status == EpisodePlanStatus.NO_DOWNLOADABLE_SOURCE ||
-                                epPlan.status == EpisodePlanStatus.LOAD_FAILED -> PlayerDesignTokens.Danger
+                                epPlan.status == EpisodePlanStatus.LOAD_FAILED -> PlayerDesignTokens.ThemedDanger
                             else -> GlassColors.TextTertiary
                         }
                         Surface(
@@ -2946,7 +2946,7 @@ private fun SeasonBatchDownloadSheet(
                                     }
                                     Text(
                                         text = subLine + if (epPlan.allCandidates.size > 1) " • Tap to change" else "",
-                                        color = if (isWaitingSlow || !epPlan.qualityWarning.isNullOrBlank()) PlayerDesignTokens.Amber else GlassColors.TextTertiary,
+                                        color = if (isWaitingSlow || !epPlan.qualityWarning.isNullOrBlank()) PlayerDesignTokens.ThemedAmber else GlassColors.TextTertiary,
                                         fontSize = 9.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -2977,15 +2977,15 @@ private fun SeasonBatchDownloadSheet(
                                             }
                                         },
                                         shape = RoundedCornerShape(6.dp),
-                                        color = PlayerDesignTokens.AmberTint,
+                                        color = PlayerDesignTokens.ThemedAmberTint,
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
-                                            Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.Amber, modifier = Modifier.size(11.dp))
-                                            Text("Retry", color = PlayerDesignTokens.Amber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            Icon(Icons.Filled.Refresh, null, tint = PlayerDesignTokens.ThemedAmber, modifier = Modifier.size(11.dp))
+                                            Text("Retry", color = PlayerDesignTokens.ThemedAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -3106,7 +3106,7 @@ private fun SeasonBatchDownloadSheet(
                                     )
                                     Text(
                                         text = "${cand.qualityBadge} • ${if (sz > 0L) DownloadEngine.formatReadableBytes(sz) else "Unknown"}",
-                                        color = if (inR) GlassColors.AccentCyan else PlayerDesignTokens.Amber,
+                                        color = if (inR) GlassColors.AccentCyan else PlayerDesignTokens.ThemedAmber,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                     )

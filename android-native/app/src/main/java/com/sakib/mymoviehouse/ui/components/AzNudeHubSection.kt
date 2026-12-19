@@ -74,6 +74,7 @@ import com.sakib.mymoviehouse.ui.theme.AccentPillButton
 import com.sakib.mymoviehouse.ui.theme.GlassCard
 import com.sakib.mymoviehouse.ui.theme.GlassColors
 import com.sakib.mymoviehouse.ui.theme.GlassPillButton
+import com.sakib.mymoviehouse.ui.theme.HeroOverlayColors
 import com.sakib.mymoviehouse.ui.theme.PillShape
 
 enum class AzNudeHubTab {
@@ -1251,20 +1252,25 @@ fun AzNudePhotoLightboxDialog(
                                     fallbackTitle = currentImg.movieTitle ?: currentImg.celebName ?: "AzNude Photo",
                                 )
                             },
-                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.25f),
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Download, "Download Image", tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Download", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Download, "Download Image", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.size(15.dp))
+                                Text("Download", color = HeroOverlayColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    GlassPillButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, "Close Gallery", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
+                    GlassPillButton(
+                        onClick = onDismiss,
+                        containerColor = HeroOverlayColors.PillContainer,
+                        borderColor = HeroOverlayColors.PillBorder,
+                    ) {
+                        Icon(Icons.Filled.Close, "Close Gallery", tint = HeroOverlayColors.TextPrimary, modifier = Modifier.padding(8.dp).size(18.dp))
                     }
                 }
             }
@@ -1295,7 +1301,7 @@ fun AzNudePhotoLightboxDialog(
                         )
                         val metaText = listOfNotNull(currentImg.celebName, currentImg.movieTitle).distinct().joinToString(" • ")
                         if (metaText.isNotBlank()) {
-                            Text(metaText, color = GlassColors.AccentCyan, fontSize = 11.sp)
+                            Text(metaText, color = HeroOverlayColors.TextSecondary, fontSize = 11.sp)
                         }
                     }
                     if (images.size > 1) {
@@ -1307,11 +1313,12 @@ fun AzNudePhotoLightboxDialog(
                                     fallbackTitle = currentImg.movieTitle ?: currentImg.celebName ?: "AzNude Gallery",
                                 )
                             },
-                            containerColor = GlassColors.AccentCyan.copy(alpha = 0.22f),
+                            containerColor = HeroOverlayColors.PillContainer,
+                            borderColor = HeroOverlayColors.PillBorder,
                         ) {
                             Text(
                                 text = "Download All (${images.size})",
-                                color = Color.White,
+                                color = HeroOverlayColors.TextPrimary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

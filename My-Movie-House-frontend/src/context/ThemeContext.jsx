@@ -11,7 +11,7 @@ export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
     try {
       const saved = localStorage.getItem('mmh_theme');
-      if (saved) return saved;
+      if (saved === THEMES.LIGHT || saved === THEMES.DARK) return saved;
       return window.matchMedia('(prefers-color-scheme: light)').matches ? THEMES.LIGHT : THEMES.DARK;
     } catch {
       return THEMES.DARK;

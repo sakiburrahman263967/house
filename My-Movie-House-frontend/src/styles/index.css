@@ -217,3 +217,97 @@ select optgroup {
 .animate-spatial-slide {
   animation: spatialContentSlide 0.3s ease forwards;
 }
+
+/* ---------- Light Theme Overrides (matches ThemeContext data-theme="light") ---------- */
+[data-theme="light"] {
+  color: #0f172a;
+  background: #eaeef3;
+}
+
+[data-theme="light"] body {
+  color: #0f172a;
+}
+
+[data-theme="light"] select,
+[data-theme="light"] select option,
+[data-theme="light"] select optgroup {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.22);
+}
+
+[data-theme="light"] .spatial-room {
+  background: linear-gradient(160deg, #eaeef3 0%, #f2f5f9 55%, #e5eaf1 100%);
+}
+
+[data-theme="light"] .spatial-window {
+  background: rgba(247, 249, 252, 0.98);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.10);
+}
+
+[data-theme="light"] .spatial-bar {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .spatial-card,
+[data-theme="light"] .glass,
+[data-theme="light"] .glass-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+[data-theme="light"] .spatial-card:hover,
+[data-theme="light"] .glass-card:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+[data-theme="light"] .glass-strong {
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+[data-theme="light"] .spatial-input,
+[data-theme="light"] .glass-input {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .spatial-input::placeholder,
+[data-theme="light"] .glass-input::placeholder {
+  color: #64748b;
+}
+
+[data-theme="light"] .spatial-pill,
+[data-theme="light"] .btn-glass,
+[data-theme="light"] .chip {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .spatial-pill:hover,
+[data-theme="light"] .btn-glass:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+[data-theme="light"] .spatial-grab-handle {
+  background: rgba(15, 23, 42, 0.22);
+}
+
+[data-theme="light"] .spatial-grab-handle:hover {
+  background: rgba(15, 23, 42, 0.42);
+}
+

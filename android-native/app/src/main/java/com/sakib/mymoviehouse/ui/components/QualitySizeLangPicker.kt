@@ -149,7 +149,7 @@ fun QualitySizeLangPicker(
                 if (pickedSizeBytes > 0L) {
                     Text(
                         text = "$canonicalQ • ${DownloadEngine.formatReadableBytes(pickedSizeBytes)}",
-                        color = PlayerDesignTokens.Amber,
+                        color = PlayerDesignTokens.ThemedAmber,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -187,10 +187,10 @@ fun QualitySizeLangPicker(
                             onQualitySelected(qCanon, nextSpec)
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSel) PlayerDesignTokens.AmberTint else GlassColors.GlassFill,
+                        color = if (isSel) PlayerDesignTokens.ThemedAmberTint else GlassColors.GlassFill,
                         border = BorderStroke(
                             1.dp,
-                            if (isSel) PlayerDesignTokens.Amber else GlassColors.GlassBorder,
+                            if (isSel) PlayerDesignTokens.ThemedAmber else GlassColors.GlassBorder,
                         ),
                         modifier = Modifier.height(34.dp),
                     ) {
@@ -200,7 +200,7 @@ fun QualitySizeLangPicker(
                         ) {
                             Text(
                                 text = "$qCanon$sizeHint",
-                                color = if (isSel) PlayerDesignTokens.Amber else GlassColors.TextPrimary,
+                                color = if (isSel) PlayerDesignTokens.ThemedAmber else GlassColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -265,7 +265,7 @@ fun QualitySizeLangPicker(
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = GlassColors.Black,
-                                checkedTrackColor = PlayerDesignTokens.Amber,
+                                checkedTrackColor = PlayerDesignTokens.ThemedAmber,
                             ),
                             modifier = Modifier.height(24.dp),
                         )
@@ -417,7 +417,7 @@ fun QualitySizeLangPicker(
             if (inRangeCount > 0 || outRangeCount > 0) {
                 Text(
                     text = "$inRangeCount sources in range, $outRangeCount outside",
-                    color = if (inRangeCount > 0) GlassColors.AccentCyan else PlayerDesignTokens.Amber,
+                    color = if (inRangeCount > 0) GlassColors.AccentCyan else PlayerDesignTokens.ThemedAmber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -425,7 +425,7 @@ fun QualitySizeLangPicker(
             if (!outOfRangeWarning.isNullOrBlank()) {
                 Text(
                     text = outOfRangeWarning,
-                    color = PlayerDesignTokens.Amber,
+                    color = PlayerDesignTokens.ThemedAmber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -438,12 +438,12 @@ fun QualitySizeLangPicker(
                     Icon(
                         imageVector = Icons.Filled.Warning,
                         contentDescription = null,
-                        tint = PlayerDesignTokens.Amber,
+                        tint = PlayerDesignTokens.ThemedAmber,
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
                         text = qualityWarning,
-                        color = PlayerDesignTokens.Amber,
+                        color = PlayerDesignTokens.ThemedAmber,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -495,10 +495,10 @@ fun QualitySizeLangPicker(
             Surface(
                 onClick = onOpenSaveLocationPicker,
                 shape = RoundedCornerShape(12.dp),
-                color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger.copy(alpha = 0.16f) else GlassColors.SurfaceVariant,
+                color = if (isSaveLocationUnavailable) PlayerDesignTokens.ThemedDanger.copy(alpha = 0.16f) else GlassColors.SurfaceVariant,
                 border = BorderStroke(
                     1.dp,
-                    if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else GlassColors.GlassBorder,
+                    if (isSaveLocationUnavailable) PlayerDesignTokens.ThemedDanger else GlassColors.GlassBorder,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -515,12 +515,12 @@ fun QualitySizeLangPicker(
                         Icon(
                             imageVector = if (isSaveLocationUnavailable) Icons.Filled.Warning else Icons.Filled.FolderOpen,
                             contentDescription = null,
-                            tint = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else GlassColors.AccentCyan,
+                            tint = if (isSaveLocationUnavailable) PlayerDesignTokens.ThemedDanger else GlassColors.AccentCyan,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = "Save to: ${saveLocationSummary ?: "Phone storage"}",
-                            color = if (isSaveLocationUnavailable) PlayerDesignTokens.Danger else GlassColors.TextPrimary,
+                            color = if (isSaveLocationUnavailable) PlayerDesignTokens.ThemedDanger else GlassColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -605,12 +605,12 @@ fun SaveLocationPickerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(PlayerDesignTokens.Danger.copy(alpha = 0.16f))
+                            .background(PlayerDesignTokens.ThemedDanger.copy(alpha = 0.16f))
                             .padding(10.dp),
                     ) {
                         Text(
                             text = unavailable.reason,
-                            color = PlayerDesignTokens.Danger,
+                            color = PlayerDesignTokens.ThemedDanger,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -687,7 +687,7 @@ fun SaveLocationPickerDialog(
                         Icon(
                             imageVector = Icons.Filled.Folder,
                             contentDescription = null,
-                            tint = PlayerDesignTokens.Amber,
+                            tint = PlayerDesignTokens.ThemedAmber,
                             modifier = Modifier.size(18.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -700,7 +700,7 @@ fun SaveLocationPickerDialog(
                             Text(
                                 text = safInfoLabel ?: "Pick Movies/, Download/, or an SD card folder (survives uninstall).",
                                 color = if (isSafSel && resolvedCurrent is ResolvedSaveLocation.Unavailable) {
-                                    PlayerDesignTokens.Danger
+                                    PlayerDesignTokens.ThemedDanger
                                 } else {
                                     GlassColors.TextTertiary
                                 },

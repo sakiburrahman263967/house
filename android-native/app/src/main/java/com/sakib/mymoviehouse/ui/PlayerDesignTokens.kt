@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sakib.mymoviehouse.ui.theme.ThemeStore
 
 @Immutable
 data class PlayerPalette(
@@ -121,6 +122,10 @@ object PlayerDesignTokens {
 
     fun palette(lightTheme: Boolean = false): PlayerPalette =
         if (lightTheme) LightPalette else DarkPalette
+
+    val ThemedAmber: Color get() = palette(ThemeStore.isLightCompose).Amber
+    val ThemedAmberTint: Color get() = palette(ThemeStore.isLightCompose).AmberTint
+    val ThemedDanger: Color get() = palette(ThemeStore.isLightCompose).Danger
 
     // Overlay Gradients (ui1: black 78%->0% top, 0%->86% bottom)
     val TopGradientStart = Color.Black.copy(alpha = 0.78f)

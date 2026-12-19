@@ -364,8 +364,21 @@ class IptvClient {
             headers = mapOf("User-Agent" to "IPTVSmarters/3.0.0"),
         ) ?: throw IllegalStateException("Failed to connect to Xtream Codes server.")
 
-        val arr = JsonParser.parseString(body).asJsonArray
+        val rootEl = runCatching { JsonParser.parseString(body) }.getOrNull()
+            ?: throw IllegalStateException("Xtream Codes returned invalid JSON.")
+        if (!rootEl.isJsonArray) {
+            val authFailed = rootEl.isJsonObject &&
+                rootEl.asJsonObject.getAsJsonObject("user_info")?.get("auth")?.let {
+                    !it.isJsonNull && it.asString == "0"
+                } == true
+            throw IllegalStateException(
+                if (authFailed) "Xtream Codes authentication failed. Check username/password."
+                else "Xtream Codes did not return a valid live stream list."
+            )
+        }
+        val arr = rootEl.asJsonArray
         return arr.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
             val obj = el.asJsonObject
             val streamId = obj.get("stream_id")?.takeIf { !it.isJsonNull }?.asString ?: return@mapNotNull null
             val name = obj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: "Live Channel"
